@@ -480,10 +480,13 @@
   "screen.checkEmail.resent": "Jeśli konto nadal czeka na weryfikację, wysłaliśmy nowy link.",
   "screen.checkEmail.loginLink": "Wróć do logowania",
   "screen.verifyEmail.title": "Weryfikacja adresu e-mail",
-  "screen.verifyEmail.verifying": "Weryfikujemy Twój adres e-mail…",
   "screen.verifyEmail.success": "Adres e-mail został zweryfikowany. Możesz się zalogować.",
   "screen.verifyEmail.loginLink": "Zaloguj się",
   "screen.verifyEmail.expired": "Ten link wygasł lub został już użyty. Poproś o nowy poniżej.",
   "screen.verifyEmail.failed": "Coś poszło nie tak. Spróbuj ponownie.",
+  "screen.verifyEmail.passwordPrompt": "Wpisz hasło wybrane przy rejestracji, aby potwierdzić adres e-mail.",
+  "screen.verifyEmail.submit": "Zweryfikuj e-mail",
+  "screen.verifyEmail.wrongPassword": "To hasło jest nieprawidłowe. Spróbuj ponownie.",
+  "screen.checkEmail.resendFailed": "Nie udało się wysłać e-maila. Sprawdź połączenie i spróbuj ponownie za chwilę.",
   "screen.login.error.emailNotVerified": "Twój adres e-mail nie został jeszcze zweryfikowany. Otwórz link z wiadomości lub poproś o nowy."
 }

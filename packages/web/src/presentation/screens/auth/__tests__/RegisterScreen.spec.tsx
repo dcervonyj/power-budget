@@ -92,4 +92,16 @@ describe('RegisterScreen errors', () => {
 
     expect(await screen.findByText(/Too many attempts/)).toBeInTheDocument();
   });
+
+  it('tells the user when the resend fails for another reason', async () => {
+    mockPost
+      .mockResolvedValueOnce({ status: 201, data: {}, headers: {} })
+      .mockRejectedValueOnce(apiError(500, 'internal'));
+    submit('long-enough-1');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Resend the email' }));
+
+    expect(await screen.findByText(/We could not send the email/)).toBeInTheDocument();
+    expect(screen.queryByText(/Too many attempts/)).not.toBeInTheDocument();
+  });
 });

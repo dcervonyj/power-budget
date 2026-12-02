@@ -980,6 +980,8 @@ export interface components {
     VerifyEmailDto: {
       /** @description Verification token from the email link */
       token: string;
+      /** @description Password chosen at registration; checked before the token is spent */
+      password: string;
     };
     ResendVerificationDto: {
       /** @example user@example.com */
@@ -1898,6 +1900,13 @@ export interface operations {
     responses: {
       /** @description Email verified; the user can log in now */
       204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Wrong password; the token stays valid (code invalid_credentials) */
+      401: {
         headers: {
           [name: string]: unknown;
         };

@@ -39,16 +39,20 @@ export function RegisterScreen(): React.JSX.Element {
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
   const [resent, setResent] = useState(false);
   const [resendTooMany, setResendTooMany] = useState(false);
+  const [resendFailed, setResendFailed] = useState(false);
 
   const resendVerification = async (): Promise<void> => {
     setIsLoading(true);
     setResent(false);
     setResendTooMany(false);
+    setResendFailed(false);
     try {
       await apiClient.post('/auth/verify-email/resend', { email });
       setResent(true);
     } catch (err) {
-      setResendTooMany(readApiError(err).status === 429);
+      const tooMany = readApiError(err).status === 429;
+      setResendTooMany(tooMany);
+      setResendFailed(!tooMany);
     } finally {
       setIsLoading(false);
     }
@@ -87,6 +91,7 @@ export function RegisterScreen(): React.JSX.Element {
         loading={isLoading}
         resent={resent}
         tooManyAttempts={resendTooMany}
+        resendFailed={resendFailed}
         linkState={location.state}
         onResend={() => void resendVerification()}
       />

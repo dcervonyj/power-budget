@@ -2,10 +2,11 @@ import { Inject } from '@nestjs/common';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { UserId } from '@power-budget/core';
-import type { User, NewUser, LocaleCode } from '../../domain/auth/entities.js';
+import type { User, NewUser, NewHousehold, LocaleCode } from '../../domain/auth/entities.js';
 import type { UserRepository } from '../../domain/auth/ports.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
 import { insertedRow } from '../database/row-values.js';
+import { ensureOwnHousehold } from './verification-rows.js';
 import * as schema from '../../../drizzle/schema.js';
 
 export class DrizzleUserRepository implements UserRepository {
@@ -51,17 +52,7 @@ export class DrizzleUserRepository implements UserRepository {
       .where(eq(schema.users.id, id));
   }
 
-  async markEmailVerified(id: UserId, at: Date): Promise<boolean> {
-    const rows = await this.db
-      .update(schema.users)
-      .set({ emailVerifiedAt: at, updatedAt: at })
-      .where(and(eq(schema.users.id, id), isNull(schema.users.emailVerifiedAt)))
-      .returning({ id: schema.users.id });
-
-    return rows.length > 0;
-  }
-
-  async claimUnverifiedAccount(id: UserId, at: Date): Promise<boolean> {
+  async claimUnverifiedAccount(id: UserId, at: Date, household: NewHousehold): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       const rows = await tx
         .update(schema.users)
@@ -72,6 +63,10 @@ export class DrizzleUserRepository implements UserRepository {
         return false;
       }
       await tx.delete(schema.totpSecrets).where(eq(schema.totpSecrets.userId, id));
+      await tx
+        .delete(schema.emailVerificationTokens)
+        .where(eq(schema.emailVerificationTokens.userId, id));
+      await ensureOwnHousehold(tx, id, household, at);
 
       return true;
     });

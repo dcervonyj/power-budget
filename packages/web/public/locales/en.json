@@ -480,10 +480,13 @@
   "screen.checkEmail.resent": "If the account is still waiting for verification, we sent a new link.",
   "screen.checkEmail.loginLink": "Back to log in",
   "screen.verifyEmail.title": "Email verification",
-  "screen.verifyEmail.verifying": "Verifying your email…",
   "screen.verifyEmail.success": "Your email is verified. You can log in now.",
   "screen.verifyEmail.loginLink": "Log in",
   "screen.verifyEmail.expired": "This link has expired or was already used. Request a new one below.",
   "screen.verifyEmail.failed": "Something went wrong. Please try again.",
+  "screen.verifyEmail.passwordPrompt": "Enter the password you chose when you registered to confirm your email.",
+  "screen.verifyEmail.submit": "Verify email",
+  "screen.verifyEmail.wrongPassword": "That password is not right. Try again.",
+  "screen.checkEmail.resendFailed": "We could not send the email. Check your connection and try again in a moment.",
   "screen.login.error.emailNotVerified": "Your email is not verified yet. Open the link we emailed you, or request a new one."
 }

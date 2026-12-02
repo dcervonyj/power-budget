@@ -135,4 +135,12 @@ describe('LoginPolicy', () => {
       expect(jwtIssuer.issue).toHaveBeenCalledWith({ userId: USER_ID, householdId: null });
     });
   });
+
+  describe('revokeSessions', () => {
+    it('drops every refresh token of the user', async () => {
+      await policy.revokeSessions(USER_ID);
+
+      expect(refreshTokenStore.revokeAllForUser).toHaveBeenCalledWith(USER_ID);
+    });
+  });
 });

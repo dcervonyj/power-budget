@@ -57,6 +57,14 @@ export class VerifyEmailDto {
   @IsString()
   @IsNotEmpty()
   token!: string;
+
+  @ApiProperty({
+    type: String,
+    description: 'Password chosen at registration; checked before the token is spent',
+  })
+  @IsString()
+  @IsNotEmpty()
+  password!: string;
 }
 
 export class ResendVerificationDto {

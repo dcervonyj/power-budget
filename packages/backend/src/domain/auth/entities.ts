@@ -45,10 +45,26 @@ export interface NewHousehold {
   readonly baseCurrency: string;
 }
 
-/** A new account with its own household, of which the user is the owner (CLN-033). */
+/** A verification token and the queued email that carries it (AUTH-002). */
+export interface NewVerification {
+  /** SHA-256 of the raw token; the raw token travels only inside `notification.payload`. */
+  readonly tokenHash: string;
+  readonly expiresAt: Date;
+  readonly notification: {
+    readonly dedupeKey: string;
+    readonly payload: Record<string, unknown>;
+  };
+}
+
+/**
+ * A new account (CLN-033). `household` is set for an account that is verified from the start
+ * (Google); a password account gets its household only once verified (AUTH-002), and
+ * `verification` then is written in the same transaction as the user.
+ */
 export interface NewUserRegistration {
   readonly user: NewUser;
-  readonly household: NewHousehold;
+  readonly household?: NewHousehold;
+  readonly verification?: NewVerification;
   /** Google `sub` to link in the same transaction (Google sign-up). */
   readonly googleSubject?: string;
 }

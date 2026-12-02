@@ -60,6 +60,11 @@ export class LoginPolicy {
     await this.attemptCounter.reset(key);
   }
 
+  /** Drops every refresh token of the user, e.g. when an unverified account is claimed. */
+  async revokeSessions(userId: UserId): Promise<void> {
+    await this.refreshTokenStore.revokeAllForUser(userId);
+  }
+
   async issueSession(userId: UserId): Promise<SessionTokens> {
     const household = await this.householdRepo.findByUserId(userId);
     const householdId: HouseholdId | null = household !== null ? household.id : null;

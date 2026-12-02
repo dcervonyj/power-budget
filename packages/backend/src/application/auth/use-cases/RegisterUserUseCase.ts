@@ -1,6 +1,6 @@
 // eslint-disable-next-line no-restricted-imports -- CLN-061 allow-list (temporary, see eslint.layers.js)
 import { uuidv7 } from 'uuidv7';
-import { UserId, HouseholdId } from '@power-budget/core';
+import { UserId } from '@power-budget/core';
 import type {
   UserRepository,
   UserRegistrationRepository,
@@ -40,11 +40,12 @@ export class RegisterUserUseCase {
 
     const passwordHash = await this.passwordHashing.hash(input.password);
     const userId = UserId.of(uuidv7());
-    const householdId = HouseholdId.of(uuidv7());
     const displayName = emailLocalPart(input.email);
 
-    // User, household and owner membership in one transaction: a failure leaves no rows.
-    await this.registrationRepo.register({
+    // User, verification token and queued email in one transaction: a failure leaves no rows,
+    // so a retry registers again instead of hitting 409. The household comes with the
+    // verification (AUTH-002).
+    const queued = await this.registrationRepo.register({
       user: {
         id: userId,
         email: input.email,
@@ -52,10 +53,9 @@ export class RegisterUserUseCase {
         defaultLocale: input.locale ?? 'en',
         passwordHash,
       },
-      household: { id: householdId, name: `${displayName}'s household`, baseCurrency: 'PLN' },
+      verification: this.verificationMailer.prepare(userId),
     });
-
-    await this.verificationMailer.send(userId);
+    await this.verificationMailer.dispatch(queued);
 
     return { userId };
   }

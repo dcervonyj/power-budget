@@ -4,6 +4,7 @@ import type {
   EncryptedString,
   HouseholdExportId,
   HouseholdInviteId,
+  NotificationEventId,
 } from '@power-budget/core';
 import type {
   User,
@@ -19,6 +20,7 @@ import type {
   LocaleCode,
   TotpSecret,
   NewUserRegistration,
+  NewVerification,
 } from './entities.js';
 
 export interface HouseholdScope {
@@ -30,15 +32,14 @@ export interface UserRepository {
   findByEmail(email: string): Promise<User | null>;
   create(user: NewUser): Promise<User>;
   updateLocalePreference(id: UserId, locale: LocaleCode): Promise<void>;
-  /** Stamps `emailVerifiedAt` if still null. False when it was already verified. */
-  markEmailVerified(id: UserId, at: Date): Promise<boolean>;
   /**
    * The real owner of the address proved it (magic link or Google) while the account was
    * still unverified, so whoever registered it is not trusted (AUTH-002, pre-hijack): in one
-   * transaction clears the password, deletes the TOTP secret and stamps `emailVerifiedAt`.
+   * transaction clears the password, deletes the TOTP secret and the open verification tokens,
+   * stamps `emailVerifiedAt` and gives the user a household if it has none.
    * False when the account was already verified (nothing changed).
    */
-  claimUnverifiedAccount(id: UserId, at: Date): Promise<boolean>;
+  claimUnverifiedAccount(id: UserId, at: Date, household: NewHousehold): Promise<boolean>;
 }
 
 export interface HouseholdRepository {
@@ -59,11 +60,12 @@ export interface HouseholdRepository {
 
 export interface UserRegistrationRepository {
   /**
-   * Inserts the user, the household and the owner membership in one transaction: all or
-   * nothing (CLN-033). Throws EmailAlreadyRegisteredError when the email is taken, also when
-   * a concurrent registration took it first.
+   * Inserts the user, the household and owner membership (when given) and the verification
+   * token with its queued email (when given) in one transaction: all or nothing (CLN-033,
+   * AUTH-002). Throws EmailAlreadyRegisteredError when the email is taken, also when a
+   * concurrent registration took it first. Returns the queued outbox row, to be scheduled.
    */
-  register(registration: NewUserRegistration): Promise<void>;
+  register(registration: NewUserRegistration): Promise<NotificationEventId | null>;
 }
 
 /** What one purge removed (CLN-022). */
@@ -141,6 +143,8 @@ export interface RefreshTokenStore {
   /** Atomic: of two concurrent rotations of the same token only one succeeds. */
   rotate(oldToken: string): Promise<{ userId: UserId; newToken: string } | null>;
   revoke(token: string): Promise<void>;
+  /** Drops every refresh token of the user (account claim, AUTH-002). */
+  revokeAllForUser(userId: UserId): Promise<void>;
 }
 
 export interface TotpSecretRepository {
@@ -213,10 +217,26 @@ export interface MagicLinkTokenRepository {
 }
 
 export interface EmailVerificationTokenRepository {
-  /** Replaces the user's open tokens with this one, so only the newest link works. */
-  replaceForUser(token: { tokenHash: string; userId: UserId; expiresAt: Date }): Promise<void>;
-  /** Atomically deletes a live token and returns its user; null if expired, unknown or used. */
-  consume(tokenHash: string): Promise<{ userId: UserId } | null>;
+  /**
+   * In one transaction replaces the user's open tokens with this one (only the newest link
+   * works) and queues the email. Returns the queued outbox row, to be scheduled.
+   */
+  replaceForUser(
+    userId: UserId,
+    verification: NewVerification,
+  ): Promise<NotificationEventId | null>;
+  /** The user a live token belongs to, without spending it; null if expired, unknown or used. */
+  find(tokenHash: string): Promise<{ userId: UserId } | null>;
+  /**
+   * In one transaction spends a live token, stamps the user verified and gives it a household
+   * if it has none, so a failure leaves the link usable. Null if the token is expired,
+   * unknown or already used.
+   */
+  consumeAndVerify(
+    tokenHash: string,
+    at: Date,
+    household: NewHousehold,
+  ): Promise<{ userId: UserId } | null>;
 }
 
 export interface Encryption {

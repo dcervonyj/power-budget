@@ -480,10 +480,13 @@
   "screen.checkEmail.resent": "Якщо обліковий запис досі очікує підтвердження, ми надіслали нове посилання.",
   "screen.checkEmail.loginLink": "Назад до входу",
   "screen.verifyEmail.title": "Підтвердження електронної пошти",
-  "screen.verifyEmail.verifying": "Підтверджуємо вашу пошту…",
   "screen.verifyEmail.success": "Пошту підтверджено. Тепер можна увійти.",
   "screen.verifyEmail.loginLink": "Увійти",
   "screen.verifyEmail.expired": "Посилання прострочене або вже використане. Запросіть нове нижче.",
   "screen.verifyEmail.failed": "Щось пішло не так. Спробуйте ще раз.",
+  "screen.verifyEmail.passwordPrompt": "Введіть пароль, який ви обрали під час реєстрації, щоб підтвердити пошту.",
+  "screen.verifyEmail.submit": "Підтвердити пошту",
+  "screen.verifyEmail.wrongPassword": "Пароль неправильний. Спробуйте ще раз.",
+  "screen.checkEmail.resendFailed": "Не вдалося надіслати лист. Перевірте з'єднання та спробуйте ще раз за мить.",
   "screen.login.error.emailNotVerified": "Вашу пошту ще не підтверджено. Відкрийте посилання з листа або запросіть нове."
 }

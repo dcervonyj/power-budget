@@ -152,6 +152,7 @@ describe('ConsumeMagicLinkUseCase', () => {
     await useCase.execute({ token: RAW_TOKEN });
 
     expect(userRepo.claimUnverifiedAccount).not.toHaveBeenCalled();
+    expect(loginPolicy.revokeSessions).not.toHaveBeenCalled();
   });
 
   it('proves an unverified account by the link: wipes the registrant, skips their TOTP', async () => {
@@ -165,7 +166,13 @@ describe('ConsumeMagicLinkUseCase', () => {
 
     expect(result).toEqual(SESSION);
     expect(loginPolicy.assertSecondFactor).not.toHaveBeenCalled();
-    expect(userRepo.claimUnverifiedAccount).toHaveBeenCalledWith(TEST_USER_ID, expect.any(Date));
+    expect(userRepo.claimUnverifiedAccount).toHaveBeenCalledWith(TEST_USER_ID, expect.any(Date), {
+      id: expect.any(String),
+      name: expect.stringContaining("'s household"),
+      baseCurrency: 'PLN',
+    });
+    // Every session the registrant may hold dies with the claim.
+    expect(loginPolicy.revokeSessions).toHaveBeenCalledWith(TEST_USER_ID);
   });
 
   it('does not touch the unverified account when the link was already spent', async () => {

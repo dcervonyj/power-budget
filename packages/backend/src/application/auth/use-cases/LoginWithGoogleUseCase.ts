@@ -124,7 +124,13 @@ export class LoginWithGoogleUseCase {
     // address. Google just did, so the registrant is dropped: password and TOTP go, the email
     // is verified (AUTH-002, pre-hijack).
     if (user.emailVerifiedAt === null) {
-      await this.userRepo.claimUnverifiedAccount(user.id, new Date());
+      const displayName = emailLocalPart(user.email);
+      await this.userRepo.claimUnverifiedAccount(user.id, new Date(), {
+        id: HouseholdId.of(uuidv7()),
+        name: `${displayName}'s household`,
+        baseCurrency: 'PLN',
+      });
+      await this.loginPolicy.revokeSessions(user.id);
     }
     await this.authMethodRepo.linkGoogle(user.id, identity.subject);
     // The DB allows one Google subject per user; of two concurrent links only one row wins.

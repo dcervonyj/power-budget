@@ -18,6 +18,7 @@ import { DrizzleEmailVerificationTokenRepository } from '../../infrastructure/au
 import { DrizzleTotpSecretRepository } from '../../infrastructure/auth/DrizzleTotpSecretRepository.js';
 import { DrizzleHouseholdInviteRepository } from '../../infrastructure/auth/DrizzleHouseholdInviteRepository.js';
 import { NotificationsModule } from '../../infrastructure/notifications/NotificationsModule.js';
+import { BullMQNotificationDispatchQueue } from '../../infrastructure/notifications/BullMQNotificationDispatchQueue.js';
 import { NOTIFICATION_OUTBOX } from '../../infrastructure/notifications/notification-tokens.js';
 import type { NotificationOutbox } from '../../domain/notifications/ports.js';
 import { Argon2PasswordHashing } from '../../infrastructure/auth/Argon2PasswordHashing.js';
@@ -163,12 +164,16 @@ import { DrizzleUserProfileRepository } from '../../infrastructure/auth/DrizzleU
     },
     {
       provide: EmailVerificationMailer,
-      inject: [DrizzleEmailVerificationTokenRepository, NOTIFICATION_OUTBOX, AppConfigAdapter],
+      inject: [
+        DrizzleEmailVerificationTokenRepository,
+        BullMQNotificationDispatchQueue,
+        AppConfigAdapter,
+      ],
       useFactory: (
         tokenRepo: DrizzleEmailVerificationTokenRepository,
-        outbox: NotificationOutbox,
+        dispatchQueue: BullMQNotificationDispatchQueue,
         config: AppConfigAdapter,
-      ) => new EmailVerificationMailer(tokenRepo, outbox, config),
+      ) => new EmailVerificationMailer(tokenRepo, dispatchQueue, config),
     },
     {
       provide: RegisterUserUseCase,
@@ -187,11 +192,16 @@ import { DrizzleUserProfileRepository } from '../../infrastructure/auth/DrizzleU
     },
     {
       provide: VerifyEmailUseCase,
-      inject: [DrizzleEmailVerificationTokenRepository, DrizzleUserRepository],
+      inject: [
+        DrizzleEmailVerificationTokenRepository,
+        DrizzleUserRepository,
+        Argon2PasswordHashing,
+      ],
       useFactory: (
         tokenRepo: DrizzleEmailVerificationTokenRepository,
         userRepo: DrizzleUserRepository,
-      ) => new VerifyEmailUseCase(tokenRepo, userRepo),
+        passwordHashing: Argon2PasswordHashing,
+      ) => new VerifyEmailUseCase(tokenRepo, userRepo, passwordHashing),
     },
     {
       provide: ResendEmailVerificationUseCase,

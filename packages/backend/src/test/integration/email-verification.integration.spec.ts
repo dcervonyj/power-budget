@@ -4,6 +4,8 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
 import { startContainers, stopContainers, resetState, getPool } from './setup.js';
 import { createTestApp } from './app.js';
+import { REDIS_CLIENT } from '../../infrastructure/auth/RedisRefreshTokenStore.js';
+import type { Redis } from 'ioredis';
 
 interface AuthResponse {
   accessToken: string;
@@ -43,8 +45,8 @@ describe('Email verification (AUTH-002)', () => {
     return app.inject({ method: 'POST', url: '/auth/login', payload: { email, password } });
   }
 
-  function verify(token: string): Promise<LightMyRequestResponse> {
-    return app.inject({ method: 'POST', url: '/auth/verify-email', payload: { token } });
+  function verify(token: string, password = PASSWORD): Promise<LightMyRequestResponse> {
+    return app.inject({ method: 'POST', url: '/auth/verify-email', payload: { token, password } });
   }
 
   function resend(email: string): Promise<LightMyRequestResponse> {
@@ -195,5 +197,187 @@ describe('Email verification (AUTH-002)', () => {
     const attacker = await login(VICTIM, attackerPassword);
     expect(attacker.statusCode).toBe(401);
     expect(attacker.body).not.toContain('accessToken');
+  });
+
+  describe('pre-hijack through the verification link (F1)', () => {
+    it('the owner who never registered cannot verify the attacker account: no password, no verification', async () => {
+      const attackerPassword = 'Att4ckerPass!';
+      const userId = await registerUnverified(VICTIM, attackerPassword);
+      const [token = ''] = await mailedTokens(userId);
+
+      // The victim opens the mailed link; they do not know the attacker's password.
+      const guess = await verify(token, 'victims-own-password');
+
+      expect(guess.statusCode).toBe(401);
+      expect(guess.json()).toMatchObject({ code: 'invalid_credentials' });
+      expect((await userRow(userId)).email_verified_at).toBeNull();
+      expect((await login(VICTIM, attackerPassword)).statusCode).toBe(403);
+      // The wrong password did not spend the link: the registrant can still use it.
+      const own = await verify(token, attackerPassword);
+      expect(own.statusCode).toBe(204);
+    });
+
+    it('the victim then claims the unverified account by magic link and the attacker is locked out', async () => {
+      const attackerPassword = 'Att4ckerPass!';
+      const userId = await registerUnverified(VICTIM, attackerPassword);
+      const [token = ''] = await mailedTokens(userId);
+      expect((await verify(token, 'victims-own-password')).statusCode).toBe(401);
+
+      const owner = await consumeMagicLink(await insertMagicLink(userId));
+
+      expect(owner.statusCode).toBe(201);
+      expect((await userRow(userId)).password_hash).toBeNull();
+      expect((await login(VICTIM, attackerPassword)).statusCode).toBe(401);
+      // The claim also spent the open verification link.
+      expect((await verify(token, attackerPassword)).statusCode).toBe(410);
+    });
+  });
+
+  describe('sessions of an unverified account (F2)', () => {
+    function redis(): Redis {
+      return app.get<Redis>(REDIS_CLIENT, { strict: false });
+    }
+
+    async function planSession(userId: string): Promise<string> {
+      const refresh = randomBytes(32).toString('hex');
+      const hash = createHash('sha256').update(refresh).digest('hex');
+      await redis().set(`refresh:${hash}`, userId, 'EX', 3600);
+      await redis().sadd(`refresh-user:${userId}`, hash);
+
+      return refresh;
+    }
+
+    function refresh(token: string): Promise<LightMyRequestResponse> {
+      return app.inject({ method: 'POST', url: '/auth/refresh', payload: { refreshToken: token } });
+    }
+
+    it('no login path hands an unverified account a token', async () => {
+      const userId = await registerUnverified('nosession@example.com');
+
+      const password = await login('nosession@example.com');
+      const wrong = await login('nosession@example.com', 'Wr0ngPass!!');
+      const resent = await resend('nosession@example.com');
+
+      expect(password.statusCode).toBe(403);
+      expect(password.body).not.toContain('accessToken');
+      expect(password.body).not.toContain('refreshToken');
+      expect(wrong.body).not.toContain('accessToken');
+      expect(resent.body).not.toContain('accessToken');
+      expect(await redis().keys(`refresh-user:${userId}`)).toEqual([]);
+    });
+
+    it('claiming by magic link revokes every refresh token the account held', async () => {
+      const userId = await registerUnverified('claimed@example.com');
+      const stale = await planSession(userId);
+      expect((await refresh(stale)).statusCode).toBe(201);
+      const stale2 = await planSession(userId);
+
+      const owner = await consumeMagicLink(await insertMagicLink(userId));
+
+      expect(owner.statusCode).toBe(201);
+      expect((await refresh(stale2)).statusCode).toBe(401);
+      expect((await refresh(owner.json<AuthResponse>().refreshToken)).statusCode).toBe(201);
+    });
+  });
+
+  describe('household and atomicity (F3-F5)', () => {
+    async function householdsOf(userId: string): Promise<number> {
+      const result = await getPool().query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM household_users WHERE user_id = $1',
+        [userId],
+      );
+
+      return result.rows[0]?.n ?? 0;
+    }
+
+    async function withTrigger(
+      table: string,
+      when: string,
+      run: () => Promise<void>,
+    ): Promise<void> {
+      await getPool().query(
+        `CREATE OR REPLACE FUNCTION f_inject_failure() RETURNS trigger AS $$
+         BEGIN RAISE EXCEPTION 'injected failure'; END; $$ LANGUAGE plpgsql`,
+      );
+      await getPool().query(
+        `CREATE TRIGGER t_inject BEFORE ${when} ON ${table}
+         FOR EACH ROW EXECUTE FUNCTION f_inject_failure()`,
+      );
+      try {
+        await run();
+      } finally {
+        await getPool().query(`DROP TRIGGER IF EXISTS t_inject ON ${table}`);
+      }
+    }
+
+    it('F3: registration creates no household; verification creates exactly one', async () => {
+      const userId = await registerUnverified('home@example.com');
+      expect(await householdsOf(userId)).toBe(0);
+      const [token = ''] = await mailedTokens(userId);
+
+      expect((await verify(token)).statusCode).toBe(204);
+
+      expect(await householdsOf(userId)).toBe(1);
+    });
+
+    it('F3: the magic-link claim creates the household', async () => {
+      const userId = await registerUnverified('home-magic@example.com');
+      expect(await householdsOf(userId)).toBe(0);
+
+      expect((await consumeMagicLink(await insertMagicLink(userId))).statusCode).toBe(201);
+
+      expect(await householdsOf(userId)).toBe(1);
+    });
+
+    it('F3: a verified account that claims nothing keeps one household when the link is used afterwards', async () => {
+      const userId = await registerUnverified('home-twice@example.com');
+      const [token = ''] = await mailedTokens(userId);
+      expect((await consumeMagicLink(await insertMagicLink(userId))).statusCode).toBe(201);
+
+      // The claim spent the open link; a second verification attempt creates nothing more.
+      expect((await verify(token)).statusCode).toBe(410);
+      expect(await householdsOf(userId)).toBe(1);
+    });
+
+    it('F4: an outbox failure during registration leaves nothing behind and a retry succeeds', async () => {
+      await withTrigger('notifications_outbox', 'INSERT', async () => {
+        const failed = await register('retry@example.com');
+        expect(failed.statusCode).toBe(500);
+      });
+      const leftovers = await getPool().query(
+        `SELECT (SELECT count(*) FROM users WHERE email = 'retry@example.com')::int AS users,
+                (SELECT count(*) FROM email_verification_tokens)::int AS tokens`,
+      );
+      expect(leftovers.rows[0]).toEqual({ users: 0, tokens: 0 });
+
+      const retry = await register('retry@example.com');
+
+      expect(retry.statusCode).toBe(201);
+      expect(await mailedTokens(retry.json<RegisterResponse>().userId)).toHaveLength(1);
+    });
+
+    it('F4: an outbox failure on resend keeps the previous link working', async () => {
+      const userId = await registerUnverified('resend-fail@example.com');
+      const [first = ''] = await mailedTokens(userId);
+
+      await withTrigger('notifications_outbox', 'INSERT', async () => {
+        expect((await resend('resend-fail@example.com')).statusCode).toBe(500);
+      });
+
+      expect((await verify(first)).statusCode).toBe(204);
+    });
+
+    it('F5: a failure after the token is spent leaves the link usable', async () => {
+      const userId = await registerUnverified('atomic@example.com');
+      const [token = ''] = await mailedTokens(userId);
+
+      await withTrigger('users', 'UPDATE', async () => {
+        expect((await verify(token)).statusCode).toBe(500);
+      });
+
+      expect((await userRow(userId)).email_verified_at).toBeNull();
+      expect((await verify(token)).statusCode).toBe(204);
+      expect((await login('atomic@example.com')).statusCode).toBe(201);
+    });
   });
 });

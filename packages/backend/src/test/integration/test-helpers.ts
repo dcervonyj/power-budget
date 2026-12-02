@@ -121,10 +121,10 @@ export async function insertTestHousehold(
 }
 
 /**
- * Registers a password user and returns the response of their first login, shaped like the
- * pre-AUTH-002 register response (`{ userId, accessToken, refreshToken }`): registration now
- * only creates an unverified account, and password login needs a verified email. The email is
- * verified straight in the database, as the emailed token's raw value is never stored.
+ * Registers a password user, follows the emailed verification link and returns the response of
+ * their first login, shaped like the pre-AUTH-002 register response (`{ userId, accessToken,
+ * refreshToken }`): registration now only creates an unverified account, and password login
+ * needs a verified email. The link's raw token is read from the queued mail's payload.
  */
 export async function registerVerified(
   app: Pick<NestFastifyApplication, 'inject'>,
@@ -134,9 +134,21 @@ export async function registerVerified(
   if (registered.statusCode !== 201) {
     return registered;
   }
-  await getPool().query('UPDATE users SET email_verified_at = now() WHERE lower(email) = $1', [
-    payload.email.toLowerCase(),
-  ]);
+  const mail = await getPool().query<{ payload: { link: string } }>(
+    `SELECT payload FROM notifications_outbox
+     WHERE kind = 'email_verification'
+       AND recipient_user_id IN (SELECT id FROM users WHERE lower(email) = $1)`,
+    [payload.email.toLowerCase()],
+  );
+  const token = new URL(mail.rows[0]?.payload.link ?? '').searchParams.get('token');
+  const verified = await app.inject({
+    method: 'POST',
+    url: '/auth/verify-email',
+    payload: { token, password: payload.password },
+  });
+  if (verified.statusCode !== 204) {
+    return verified;
+  }
   // The registration queued a verification mail; this helper stands in for the user following
   // it, so drop it and keep specs that count captured mail (invites, ...) about their own mail.
   await getPool().query(

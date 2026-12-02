@@ -10,13 +10,14 @@ import {
   AuthStatus,
 } from './AuthParts.js';
 
-export type VerifyEmailStage = 'verifying' | 'verified' | 'expired' | 'failed';
+export type VerifyEmailStage = 'password' | 'verified' | 'expired' | 'failed';
 
 export interface CheckEmailViewProps {
   readonly email: string;
   readonly loading: boolean;
   readonly resent: boolean;
   readonly tooManyAttempts: boolean;
+  readonly resendFailed: boolean;
   readonly linkState?: unknown;
   readonly onResend: () => void;
 }
@@ -38,6 +39,7 @@ export function CheckEmailView(props: CheckEmailViewProps): React.JSX.Element {
       <div style={AUTH_FORM_STYLE}>
         {props.resent && <ResentStatus />}
         {props.tooManyAttempts && <TooManyNotice />}
+        {props.resendFailed && <ResendFailedNotice />}
         <Button type="button" variant="secondary" loading={props.loading} onClick={props.onResend}>
           <FormattedMessage id="screen.checkEmail.resend" defaultMessage="Resend the email" />
         </Button>
@@ -54,10 +56,15 @@ export function CheckEmailView(props: CheckEmailViewProps): React.JSX.Element {
 export interface VerifyEmailViewProps {
   readonly stage: VerifyEmailStage;
   readonly email: string;
+  readonly password: string;
+  readonly wrongPassword: boolean;
   readonly loading: boolean;
   readonly resent: boolean;
   readonly tooManyAttempts: boolean;
+  readonly resendFailed: boolean;
   readonly onEmailChange: (value: string) => void;
+  readonly onPasswordChange: (value: string) => void;
+  readonly onVerifySubmit: (event: React.FormEvent) => void;
   readonly onResendSubmit: (event: React.FormEvent) => void;
 }
 
@@ -70,14 +77,7 @@ export function VerifyEmailView(props: VerifyEmailViewProps): React.JSX.Element 
           <FormattedMessage id="screen.verifyEmail.title" defaultMessage="Email verification" />
         }
       />
-      {props.stage === 'verifying' && (
-        <AuthStatus>
-          <FormattedMessage
-            id="screen.verifyEmail.verifying"
-            defaultMessage="Verifying your email…"
-          />
-        </AuthStatus>
-      )}
+      {props.stage === 'password' && <PasswordBody {...props} />}
       {props.stage === 'verified' && <VerifiedBody />}
       {props.stage === 'failed' && (
         <AuthNotice
@@ -91,6 +91,49 @@ export function VerifyEmailView(props: VerifyEmailViewProps): React.JSX.Element 
       )}
       {props.stage === 'expired' && <ExpiredBody {...props} />}
     </div>
+  );
+}
+
+/**
+ * The link alone does not verify (AUTH-002, pre-hijack): the registrant confirms with the
+ * password chosen at registration, so someone who registered another person's address cannot
+ * be made its verified owner by that person opening the mail.
+ */
+function PasswordBody(props: VerifyEmailViewProps): React.JSX.Element {
+  const intl = useIntl();
+
+  return (
+    <form onSubmit={props.onVerifySubmit} style={AUTH_FORM_STYLE}>
+      <AuthStatus>
+        <FormattedMessage
+          id="screen.verifyEmail.passwordPrompt"
+          defaultMessage="Enter the password you chose when you registered to confirm your email."
+        />
+      </AuthStatus>
+      <Input
+        id="verify-email-password"
+        type="password"
+        label={intl.formatMessage({
+          id: 'screen.register.password.label',
+          defaultMessage: 'Password',
+        })}
+        value={props.password}
+        onChange={props.onPasswordChange}
+      />
+      {props.wrongPassword && (
+        <AuthNotice
+          message={
+            <FormattedMessage
+              id="screen.verifyEmail.wrongPassword"
+              defaultMessage="That password is not right. Try again."
+            />
+          }
+        />
+      )}
+      <Button type="submit" loading={props.loading}>
+        <FormattedMessage id="screen.verifyEmail.submit" defaultMessage="Verify email" />
+      </Button>
+    </form>
   );
 }
 
@@ -138,6 +181,7 @@ function ExpiredBody(props: VerifyEmailViewProps): React.JSX.Element {
         />
         {props.resent && <ResentStatus />}
         {props.tooManyAttempts && <TooManyNotice />}
+        {props.resendFailed && <ResendFailedNotice />}
         <Button type="submit" loading={props.loading}>
           <FormattedMessage id="screen.checkEmail.resend" defaultMessage="Resend the email" />
         </Button>
@@ -164,6 +208,19 @@ function TooManyNotice(): React.JSX.Element {
         <FormattedMessage
           id="auth.error.tooManyAttempts"
           defaultMessage="Too many attempts. Please wait a few minutes and try again."
+        />
+      }
+    />
+  );
+}
+
+function ResendFailedNotice(): React.JSX.Element {
+  return (
+    <AuthNotice
+      message={
+        <FormattedMessage
+          id="screen.checkEmail.resendFailed"
+          defaultMessage="We could not send the email. Check your connection and try again in a moment."
         />
       }
     />

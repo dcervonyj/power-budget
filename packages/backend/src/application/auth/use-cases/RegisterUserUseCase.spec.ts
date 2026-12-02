@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
-import { UserId, HouseholdId } from '@power-budget/core';
+import { UserId, NotificationEventId } from '@power-budget/core';
 import type {
   UserRepository,
   UserRegistrationRepository,
@@ -9,8 +9,14 @@ import type {
 import { RegisterUserUseCase } from './RegisterUserUseCase.js';
 import { EmailAlreadyRegisteredError } from '../../../domain/auth/errors.js';
 import type { EmailVerificationMailer } from '../services/EmailVerificationMailer.js';
-import type { NewUserRegistration, User } from '../../../domain/auth/entities.js';
+import type { NewUserRegistration, NewVerification, User } from '../../../domain/auth/entities.js';
 
+const QUEUED = NotificationEventId.of('01900000-0000-7000-8000-0000000000aa');
+const VERIFICATION: NewVerification = {
+  tokenHash: 'hash',
+  expiresAt: new Date('2026-12-03T00:00:00Z'),
+  notification: { dedupeKey: 'k', payload: { link: 'l' } },
+};
 const TEST_USER_ID = UserId.of('01900000-0000-7000-8000-000000000001');
 
 function makeUser(overrides: Partial<User> = {}): User {
@@ -52,10 +58,11 @@ describe('RegisterUserUseCase', () => {
     return registration;
   }
 
-  it('writes user, household and membership in one registration and sends the verification email, with no session', async () => {
+  it('writes user, verification token and queued mail in one registration, with no household and no session', async () => {
     userRepo.findByEmail.mockResolvedValue(null);
     passwordHashing.hash.mockResolvedValue('hashed');
-    registrationRepo.register.mockResolvedValue();
+    registrationRepo.register.mockResolvedValue(QUEUED);
+    mailer.prepare.mockReturnValue(VERIFICATION);
 
     const result = await useCase.execute({
       email: 'alice@example.com',
@@ -64,9 +71,8 @@ describe('RegisterUserUseCase', () => {
     });
 
     expect(registrationRepo.register).toHaveBeenCalledOnce();
-    const { user, household } = registeredWith();
+    const { user, household, verification } = registeredWith();
     expect(UserId.isValid(user.id)).toBe(true);
-    expect(HouseholdId.isValid(household.id)).toBe(true);
     expect(user).toEqual({
       id: user.id,
       email: 'alice@example.com',
@@ -74,13 +80,12 @@ describe('RegisterUserUseCase', () => {
       defaultLocale: 'pl',
       passwordHash: 'hashed',
     });
-    expect(household).toEqual({
-      id: household.id,
-      name: "alice's household",
-      baseCurrency: 'PLN',
-    });
+    // The household waits for verification (AUTH-002).
+    expect(household).toBeUndefined();
+    expect(verification).toBe(VERIFICATION);
     expect(passwordHashing.hash).toHaveBeenCalledWith('password123');
-    expect(mailer.send).toHaveBeenCalledWith(user.id);
+    expect(mailer.prepare).toHaveBeenCalledWith(user.id);
+    expect(mailer.dispatch).toHaveBeenCalledWith(QUEUED);
     expect(result).toEqual({ userId: user.id });
   });
 
@@ -102,6 +107,6 @@ describe('RegisterUserUseCase', () => {
     await expect(
       useCase.execute({ email: 'alice@example.com', password: 'password123' }),
     ).rejects.toThrow(EmailAlreadyRegisteredError);
-    expect(mailer.send).not.toHaveBeenCalled();
+    expect(mailer.dispatch).not.toHaveBeenCalled();
   });
 });

@@ -143,7 +143,13 @@ describe('LoginWithGoogleUseCase', () => {
 
     await useCase.execute({ idToken: 't' });
 
-    expect(userRepo.claimUnverifiedAccount).toHaveBeenCalledWith(USER_ID, expect.any(Date));
+    expect(userRepo.claimUnverifiedAccount).toHaveBeenCalledWith(USER_ID, expect.any(Date), {
+      id: expect.any(String),
+      name: "alice's household",
+      baseCurrency: 'PLN',
+    });
+    // Every session the registrant may hold dies with the claim.
+    expect(loginPolicy.revokeSessions).toHaveBeenCalledWith(USER_ID);
     expect(authMethodRepo.linkGoogle).toHaveBeenCalledWith(USER_ID, 'google-sub-1');
     expect(loginPolicy.issueSession).toHaveBeenCalledWith(USER_ID);
   });
@@ -154,6 +160,7 @@ describe('LoginWithGoogleUseCase', () => {
     await useCase.execute({ idToken: 't' });
 
     expect(userRepo.claimUnverifiedAccount).not.toHaveBeenCalled();
+    expect(loginPolicy.revokeSessions).not.toHaveBeenCalled();
   });
 
   it('refuses an account already linked to a different Google subject', async () => {
@@ -213,7 +220,7 @@ describe('LoginWithGoogleUseCase', () => {
     expect(registration?.user.email).toBe('alice@example.com');
     expect(registration?.user.passwordHash).toBeNull();
     expect(registration?.user.emailVerifiedAt).toBeInstanceOf(Date);
-    expect(registration?.household.baseCurrency).toBe('PLN');
+    expect(registration?.household?.baseCurrency).toBe('PLN');
   });
 
   it('applies the shared login policy: TOTP required means no session and the nonce survives', async () => {

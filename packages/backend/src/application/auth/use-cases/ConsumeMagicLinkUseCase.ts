@@ -1,6 +1,8 @@
 // eslint-disable-next-line no-restricted-imports -- CLN-061 allow-list (temporary, see eslint.layers.js)
 import { createHash } from 'node:crypto';
-import type { UserId } from '@power-budget/core';
+// eslint-disable-next-line no-restricted-imports -- CLN-061 allow-list (temporary, see eslint.layers.js)
+import { uuidv7 } from 'uuidv7';
+import { HouseholdId, type UserId } from '@power-budget/core';
 import type {
   FailedAttemptCounter,
   MagicLinkTokenRepository,
@@ -11,6 +13,7 @@ import {
   TotpInvalidError,
   UserNotFoundError,
 } from '../../../domain/auth/errors.js';
+import { emailLocalPart } from '../../../domain/auth/email-local-part.js';
 import type { LoginPolicy } from '../services/LoginPolicy.js';
 
 export interface ConsumeMagicLinkInput {
@@ -65,11 +68,22 @@ export class ConsumeMagicLinkUseCase {
     }
 
     if (unverified) {
-      // The link proves the address: drop the registrant's password and TOTP, mark it verified.
-      await this.userRepo.claimUnverifiedAccount(consumed.userId, new Date());
+      // The link proves the address: drop the registrant's password, TOTP and every session
+      // they may hold, mark it verified and give it its household.
+      await this.claim(user.id, user.email);
     }
 
     return this.loginPolicy.issueSession(consumed.userId);
+  }
+
+  private async claim(userId: UserId, email: string): Promise<void> {
+    const displayName = emailLocalPart(email);
+    await this.userRepo.claimUnverifiedAccount(userId, new Date(), {
+      id: HouseholdId.of(uuidv7()),
+      name: `${displayName}'s household`,
+      baseCurrency: 'PLN',
+    });
+    await this.loginPolicy.revokeSessions(userId);
   }
 
   private async assertSecondFactor(

@@ -105,9 +105,13 @@ export class AuthController {
     status: 410,
     description: 'Token invalid, already used or expired (code email_verification_expired)',
   })
+  @ApiResponse({
+    status: 401,
+    description: 'Wrong password; the token stays valid (code invalid_credentials)',
+  })
   @ApiResponse({ status: 429, description: 'Too many attempts' })
   async verifyEmailEndpoint(@Body() dto: VerifyEmailDto): Promise<void> {
-    await this.verifyEmail.execute({ token: dto.token });
+    await this.verifyEmail.execute({ token: dto.token, password: dto.password });
   }
 
   @Post('verify-email/resend')

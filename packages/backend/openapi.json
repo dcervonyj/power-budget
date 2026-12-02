@@ -75,6 +75,9 @@
           "204": {
             "description": "Email verified; the user can log in now"
           },
+          "401": {
+            "description": "Wrong password; the token stays valid (code invalid_credentials)"
+          },
           "410": {
             "description": "Token invalid, already used or expired (code email_verification_expired)"
           },
@@ -2890,9 +2893,13 @@
           "token": {
             "type": "string",
             "description": "Verification token from the email link"
+          },
+          "password": {
+            "type": "string",
+            "description": "Password chosen at registration; checked before the token is spent"
           }
         },
-        "required": ["token"]
+        "required": ["token", "password"]
       },
       "ResendVerificationDto": {
         "type": "object",
