@@ -1,0 +1,5 @@
+{
+  "code": 422,
+  "message": "Anonymised EXPIRED_AUTHORIZATION_CODE",
+  "error": "EXPIRED_AUTHORIZATION_CODE"
+}

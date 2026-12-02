@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   BankConsentEndedError,
+  BankConsentFlowError,
   BankProviderAuthError,
   BankProviderDataError,
   BankPsuContextError,
@@ -205,7 +206,31 @@ describe('EnableBankingClient PSU headers', () => {
   });
 });
 
+const ERROR_FIXTURES: readonly (readonly [string, number, Error])[] = [
+  ['error-aspsp-rate-limit-exceeded.json', 429, new BankRateLimitedError(null)],
+  ['error-expired-session.json', 422, new BankConsentEndedError('expired')],
+  ['error-revoked-session.json', 422, new BankConsentEndedError('revoked')],
+  ['error-closed-session.json', 422, new BankConsentEndedError('closed')],
+  ['error-psu-header-not-provided.json', 400, new BankPsuContextError('missing')],
+  ['error-psu-header-invalid.json', 400, new BankPsuContextError('invalid')],
+  [
+    'error-expired-authorization-code.json',
+    422,
+    new BankConsentFlowError('expired_authorization_code'),
+  ],
+  ['error-wrong-session-status.json', 422, new BankConsentFlowError('wrong_session_status')],
+];
+
 describe('EnableBankingClient failures', () => {
+  it.each(ERROR_FIXTURES)(
+    '%s through the client maps to the §1.9 domain error',
+    async (name, status, expected) => {
+      const { client } = clientWith([jsonResponse(fixture(name), status)]);
+
+      await expect(client.getSession(SESSION_ID)).rejects.toEqual(expected);
+    },
+  );
+
   it('maps an EB error body to the domain error', async () => {
     const { client } = clientWith([jsonResponse(fixture('error-expired-session.json'), 422)]);
 
