@@ -330,11 +330,13 @@ describe('BankSyncProcessor provider requests (BNK-006 round 3)', () => {
     it('F1/F15: five concurrent attended discoveries list the connection once', async () => {
       clock = at(6);
 
-      await Promise.all(
+      const results = await Promise.allSettled(
         [1, 2, 3, 4, 5].map(() =>
           processor.process(job({ trigger: 'manual', attended: true, psu: PSU })),
         ),
       );
+      // The four that lost the lease are retried by BullMQ, not dropped.
+      expect(results.filter((r) => r.status === 'rejected')).toHaveLength(4);
 
       expect(bank.count(`/sessions/${SESSION}`)).toBe(1);
       expect(bank.requests.length).toBeLessThanOrEqual(4);
@@ -350,6 +352,22 @@ describe('BankSyncProcessor provider requests (BNK-006 round 3)', () => {
       expect(bank.requests).toHaveLength(0);
       expect(syncRunRepo.start).not.toHaveBeenCalled();
       expect(leaseHeld).toBe(true);
+    });
+
+    it('F18: an attended job that finds the lease taken is retried, makes no request, and lists after the release', async () => {
+      leaseHeld = true;
+      const attended = job({ trigger: 'manual', attended: true, psu: PSU });
+
+      await expect(processor.process(attended)).rejects.toThrow('attended sync retries');
+      expect(bank.requests).toHaveLength(0);
+      expect(syncRunRepo.start).not.toHaveBeenCalled();
+
+      leaseHeld = false; // the running sync ended: BullMQ runs the job again
+      await processor.process(attended);
+
+      expect(bank.count(`/sessions/${SESSION}`)).toBe(1);
+      expect(accounts.accounts).toHaveLength(1);
+      expectRequestsEqualReservations();
     });
 
     it('F1: the lease is released when the sync fails', async () => {

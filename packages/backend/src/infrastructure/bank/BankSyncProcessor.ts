@@ -119,10 +119,17 @@ export class BankSyncProcessor extends WorkerHost {
     }
 
     // One sync per connection at a time (F1/F2/F15): a job that finds the lease taken sends no
-    // provider request and ends quietly (the running sync does the work; it is no failure).
+    // provider request; an unattended job ends quietly (the running sync does the work), an attended
+    // one is retried after the lease is released (F18).
     const lease = new Date(this.now().getTime() + BankSyncProcessor.SYNC_LOCK_MS);
     if (!(await this.connectionRepo.tryAcquireSyncLock(connection.id, lease, scope))) {
       this.logger.warn(`Sync of connection ${connection.id} skipped: another sync is running`);
+      if (runOptions.attended) {
+        // F18: the user is present now, so the attended work (discovery, PSU-headed refresh) must
+        // not be dropped. A retryable error makes BullMQ run the job again after its backoff, with
+        // no provider request made meanwhile; the next attempt finds the lease released.
+        throw new Error(`Sync of connection ${connection.id} is running: attended sync retries`);
+      }
 
       return;
     }

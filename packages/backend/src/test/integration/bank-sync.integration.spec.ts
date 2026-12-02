@@ -45,8 +45,10 @@ const ACCOUNT_EXTERNAL_ID = 'ext-1';
 class RecordingConnector extends InMemoryBankConnector {
   readonly fetches: FetchTransactionsInput[] = [];
   listAccountsError: Error | null = null;
+  listCalls = 0;
 
   override async listAccounts(): Promise<RawBankAccount[]> {
+    this.listCalls += 1;
     if (this.listAccountsError !== null) {
       throw this.listAccountsError;
     }
@@ -443,6 +445,29 @@ describe('Integration: bank sync pipeline, processor to transactions (CLN-055)',
         )
       ).rows[0]?.sync_lock_until ?? null,
     ).toBeNull();
+  });
+
+  it('BNK-006 F15/F18: five concurrent first syncs (mixed attended and unattended) list once and stay within 4 requests per account', async () => {
+    script([SALARY, GROCERIES]);
+    await fixtures.query(`DELETE FROM bank_accounts WHERE connection_id = $1`, [connectionId]);
+
+    const results = await Promise.allSettled([
+      runJob(undefined, true),
+      runJob(),
+      runJob(undefined, true),
+      runJob(),
+      runJob(),
+    ]);
+
+    expect(connector.listCalls).toBe(1);
+    // A losing attended job is not dropped: it fails retryably, so BullMQ runs it again.
+    const rejected = results.filter((r) => r.status === 'rejected');
+    expect(rejected.length).toBeGreaterThanOrEqual(1);
+    expect(rejected.every((r) => String(r.reason).includes('attended sync retries'))).toBe(true);
+    const unattended = await fixtures.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM bank_fetch_ledger WHERE attended = false GROUP BY account_id`,
+    );
+    expect(unattended.rows.every((r) => Number(r.n) <= 4)).toBe(true);
   });
 
   it('BNK-006 F13/F17: an unattended first sync with no known account makes no request and flags the connection', async () => {
