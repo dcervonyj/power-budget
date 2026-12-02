@@ -115,6 +115,10 @@ export class BankController {
   @ApiResponse({ status: 201, description: 'Consent link returned', type: BankConsentLinkDto })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 403, description: 'Connection to this bank already exists' })
+  @ApiResponse({
+    status: 422,
+    description: 'No connector is configured for this provider (bank_provider_not_configured)',
+  })
   async initiateBankConnection(
     @Body() dto: InitiateBankConnectionDto,
     @CurrentUser() user: AuthenticatedUser,

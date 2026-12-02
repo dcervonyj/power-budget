@@ -33,6 +33,14 @@ export class BankConnectionInvalidStateError extends Error {
   }
 }
 
+/** No connector is registered for the provider (not configured here, or not built yet). */
+export class BankProviderNotConfiguredError extends Error {
+  constructor(readonly provider: string) {
+    super(`BANK_PROVIDER_NOT_CONFIGURED: ${provider}`);
+    this.name = 'BankProviderNotConfiguredError';
+  }
+}
+
 // ── BankConnector failures (plan-banking.md §1.9) ────────────────────────────
 
 export type BankConnectorErrorCode =

@@ -1401,6 +1401,9 @@
           },
           "403": {
             "description": "Connection to this bank already exists"
+          },
+          "422": {
+            "description": "No connector is configured for this provider (bank_provider_not_configured)"
           }
         },
         "security": [

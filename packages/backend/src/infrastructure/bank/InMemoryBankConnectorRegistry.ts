@@ -1,3 +1,4 @@
+import { BankProviderNotConfiguredError } from '../../domain/bank/errors.js';
 import type { BankProvider } from '../../domain/bank/entities.js';
 import type { BankConnector, BankConnectorRegistry } from '../../domain/bank/ports.js';
 
@@ -11,7 +12,7 @@ export class InMemoryBankConnectorRegistry implements BankConnectorRegistry {
   resolve(provider: BankProvider): BankConnector {
     const c = this.connectors.get(provider);
     if (!c) {
-      throw new Error(`No connector registered for provider: ${provider}`);
+      throw new BankProviderNotConfiguredError(provider);
     }
 
     return c;

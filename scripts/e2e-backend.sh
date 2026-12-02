@@ -23,6 +23,8 @@ export KEK_BASE64='BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc='
 export CORS_ORIGINS="${E2E_WEB_URL:-http://localhost:4173}"
 export APP_BASE_URL="${E2E_WEB_URL:-http://localhost:4173}"
 export START_WORKER=true
+# The e2e suite connects banks through the in-memory mock connector (CLN-092).
+export BANK_MOCK_ENABLED=true
 export RESEND_API_KEY=re_e2e_fake_key
 export RESEND_BASE_URL="${E2E_FAKE_RESEND_URL:-http://localhost:3901}"
 # Fixture calls spread over client addresses (X-Forwarded-For) so the per-IP auth
