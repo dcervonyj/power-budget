@@ -287,6 +287,27 @@ export interface paths {
     patch: operations['UsersController_updateLocalePreference'];
     trace?: never;
   };
+  '/households/notification-settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Over-budget email thresholds of the household (owner only) */
+    get: operations['HouseholdsController_notificationSettings'];
+    /**
+     * Set the over-budget email thresholds (owner only)
+     * @description 1 to 3 different whole numbers from 1 to 200, percent of the category plan. Each level sends one email per category per plan period.
+     */
+    put: operations['HouseholdsController_saveNotificationSettings'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/households': {
     parameters: {
       query?: never;
@@ -1133,6 +1154,16 @@ export interface components {
        * @enum {string}
        */
       locale: 'en' | 'uk' | 'ru' | 'pl';
+    };
+    HouseholdNotificationSettingsDto: {
+      /**
+       * @description Percent of a category plan at which an over-budget email is sent: 1 to 3 different whole numbers from 1 to 200
+       * @example [
+       *       80,
+       *       100
+       *     ]
+       */
+      overBudgetThresholds: number[];
     };
     CreateHouseholdDto: {
       /** @example Smith Family */
@@ -2425,6 +2456,83 @@ export interface operations {
       };
       /** @description Unauthorized */
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  HouseholdsController_notificationSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HouseholdNotificationSettingsDto'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Caller is not the owner (household_owner_required) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  HouseholdsController_saveNotificationSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['HouseholdNotificationSettingsDto'];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HouseholdNotificationSettingsDto'];
+        };
+      };
+      /** @description Malformed list */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Caller is not the owner (household_owner_required) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Duplicate values (invalid_over_budget_thresholds) */
+      422: {
         headers: {
           [name: string]: unknown;
         };

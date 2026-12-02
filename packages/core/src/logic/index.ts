@@ -63,3 +63,15 @@ export type {
   MatchHintFormValues,
   MatchHintWire,
 } from './match-hint-form.js';
+export {
+  DEFAULT_OVER_BUDGET_THRESHOLDS,
+  OVER_BUDGET_THRESHOLD_MIN,
+  OVER_BUDGET_THRESHOLD_MAX,
+  OVER_BUDGET_THRESHOLDS_MAX_COUNT,
+  validateOverBudgetThresholds,
+  parseOverBudgetThresholdsInput,
+} from './over-budget-thresholds.js';
+export type {
+  OverBudgetThresholdsError,
+  OverBudgetThresholdsResult,
+} from './over-budget-thresholds.js';

@@ -10,6 +10,7 @@ import { DashboardStore } from './application/dashboard/DashboardStore.js';
 import { PlanDashboardStore } from './application/dashboard/PlanDashboardStore.js';
 import { HouseholdCategoryStore } from './application/household/HouseholdCategoryStore.js';
 import { HouseholdStore } from './application/household/HouseholdStore.js';
+import { OverBudgetThresholdsStore } from './application/settings/OverBudgetThresholdsStore.js';
 import { SettingsStore } from './application/settings/SettingsStore.js';
 import { ShellStore } from './application/shell/ShellStore.js';
 import { BulkTransactionActions } from './application/transactions/BulkTransactionActions.js';
@@ -58,6 +59,8 @@ export const referenceCatalogue = new ReferenceCatalogue(plansApi, categoriesApi
 clientSession.register(referenceCatalogue);
 export const settingsStore = new SettingsStore(apiClient, new LocalStorageKeyValueStore());
 clientSession.register(settingsStore);
+export const overBudgetThresholdsStore = new OverBudgetThresholdsStore(householdsApi);
+clientSession.register(overBudgetThresholdsStore);
 export const bankConnectionStore = new BankConnectionStore(apiClient);
 clientSession.register(bankConnectionStore);
 export const householdCategoryStore = new HouseholdCategoryStore(apiClient);

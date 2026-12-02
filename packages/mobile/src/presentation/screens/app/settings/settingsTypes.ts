@@ -1,3 +1,4 @@
+import type { OverBudgetThresholdsError } from '@power-budget/core';
 import type { UserProfileDto } from '@power-budget/shared-app/contract';
 import type { ThemePreference } from '../../../theme/index.js';
 
@@ -59,4 +60,21 @@ export interface SettingsViewProps {
   readonly onCurrencyChange: (currency: SettingsCurrency) => void;
   readonly onBiometricChange: (enabled: boolean) => void;
   readonly onSignOut: () => void;
+  /** Household email alert thresholds; the section is hidden when absent. */
+  readonly thresholds?: OverBudgetThresholdsProps;
+}
+
+export type OverBudgetThresholdsLoadState = 'loading' | 'ready' | 'not_owner' | 'failed';
+
+export type OverBudgetThresholdsSaveError = OverBudgetThresholdsError | 'not_owner' | 'save_failed';
+
+export interface OverBudgetThresholdsProps {
+  readonly loadState: OverBudgetThresholdsLoadState;
+  readonly input: string;
+  readonly saving: boolean;
+  readonly saved: boolean;
+  readonly error: OverBudgetThresholdsSaveError | null;
+  readonly onRetry: () => void;
+  readonly onInputChange: (text: string) => void;
+  readonly onSave: () => void;
 }

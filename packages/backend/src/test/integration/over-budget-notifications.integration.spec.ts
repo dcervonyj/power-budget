@@ -31,6 +31,14 @@ import { DrizzlePlannedItemRepository } from '../../infrastructure/plans/Drizzle
 import { DrizzlePlanActivityReader } from '../../infrastructure/plans/DrizzlePlanActivityReader.js';
 import { DrizzleCategoryRepository } from '../../infrastructure/categories/DrizzleCategoryRepository.js';
 import { DrizzleFxRateRepository } from '../../infrastructure/fx/DrizzleFxRateRepository.js';
+import { DrizzleOverBudgetThresholdRepository } from '../../infrastructure/notifications/DrizzleOverBudgetThresholdRepository.js';
+import { RetryPendingOverBudgetEvaluationsUseCase } from '../../application/notifications/use-cases/RetryPendingOverBudgetEvaluationsUseCase.js';
+import { DrizzleHouseholdRepository } from '../../infrastructure/auth/DrizzleHouseholdRepository.js';
+import { HouseholdAccess } from '../../application/auth/services/HouseholdAccess.js';
+import {
+  GetHouseholdNotificationSettingsUseCase,
+  UpdateHouseholdNotificationSettingsUseCase,
+} from '../../application/auth/use-cases/HouseholdNotificationSettingsUseCases.js';
 import { DrizzleNotificationRepository } from '../../infrastructure/notifications/DrizzleNotificationRepository.js';
 import { DrizzleNotificationOutbox } from '../../infrastructure/notifications/DrizzleNotificationOutbox.js';
 import { MjmlTemplateRenderer } from '../../infrastructure/notifications/MjmlTemplateRenderer.js';
@@ -92,6 +100,10 @@ let controlMap: MapTransactionUseCase;
 
 function asHousehold<T>(fn: () => Promise<T>): Promise<T> {
   return runInDbScope({ kind: 'household', householdId: F.householdId, userId: F.ann }, fn);
+}
+
+function asWorker<T>(fn: () => Promise<T>): Promise<T> {
+  return runInDbScope({ kind: 'system', reason: 'worker' }, fn);
 }
 
 async function seed(): Promise<Fixture> {
@@ -243,6 +255,12 @@ async function outboxKinds(): Promise<string[]> {
   return rows.map((row) => row.kind);
 }
 
+let thresholdRepo: DrizzleOverBudgetThresholdRepository;
+let getSettings: GetHouseholdNotificationSettingsUseCase;
+let saveSettings: UpdateHouseholdNotificationSettingsUseCase;
+let saveWithFailingCheck: UpdateHouseholdNotificationSettingsUseCase;
+let retryPending: RetryPendingOverBudgetEvaluationsUseCase;
+
 describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
   beforeAll(async () => {
     const containers = await startContainers();
@@ -257,6 +275,9 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     const planItems = new DrizzlePlannedItemRepository(db);
     const planRepo = new DrizzlePlanRepository(db);
     notificationRepo = new DrizzleNotificationRepository(adminDb);
+    thresholdRepo = new DrizzleOverBudgetThresholdRepository(adminDb);
+    const access = new HouseholdAccess(new DrizzleHouseholdRepository(adminDb));
+    getSettings = new GetHouseholdNotificationSettingsUseCase(thresholdRepo, access);
     const outbox = new DrizzleNotificationOutbox(
       adminDb,
       { schedule: async () => undefined },
@@ -273,12 +294,19 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
       ),
       new DrizzleCategoryRepository(db),
       notificationRepo,
+      thresholdRepo,
       new OverBudgetDetectorUseCase(new EnqueueNotificationUseCase(outbox)),
       { now: () => NOW },
       (message) => {
         throw new Error(message);
       },
     );
+    saveSettings = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, evaluator);
+    saveWithFailingCheck = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, {
+      ...evaluator,
+      evaluateHousehold: async () => false,
+    });
+    retryPending = new RetryPendingOverBudgetEvaluationsUseCase(thresholdRepo, evaluator);
     const memory = new LearnMerchantRuleUseCase(
       rules,
       items,
@@ -334,7 +362,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
 
     const sent = await dispatchPending();
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.subject).toBe('Budget almost used — Power Budget');
+    expect(sent[0]?.subject).toBe('Budget alert — Power Budget');
     expect(sent[0]?.to).toBe(`ann-${F.ann}@example.com`);
     expect(sent[0]?.html).toContain('Groceries');
     expect(sent[0]?.html).toContain('850.00');
@@ -348,7 +376,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     await mapTo(await ingestRow('2026-11-04', 'a-2', 200), F.novPersonalGroceries);
     const afterExceeded = await dispatchPending();
     expect(afterExceeded.map((mail) => mail.subject)).toEqual([
-      'Budget almost used — Power Budget',
+      'Budget alert — Power Budget',
       'Over Budget Alert — Power Budget',
     ]);
 
@@ -363,7 +391,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
 
     expect(await outboxKinds()).toEqual(['over_budget', 'over_budget_warning']);
     expect((await dispatchPending()).map((mail) => mail.subject).sort()).toEqual([
-      'Budget almost used — Power Budget',
+      'Budget alert — Power Budget',
       'Over Budget Alert — Power Budget',
     ]);
   });
@@ -408,10 +436,10 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     );
     const bobMail = sent.find((mail) => mail.to.startsWith('bob-'));
     const annMail = sent.find((mail) => mail.to.startsWith('ann-'));
-    expect(bobMail?.subject).toBe('Budżet prawie wykorzystany — Power Budget');
-    expect(annMail?.subject).toBe('Budget almost used — Power Budget');
-    expect(bobMail?.html).toContain('Budżet prawie wykorzystany');
-    expect(annMail?.html).toContain('Budget almost used');
+    expect(bobMail?.subject).toBe('Alert budżetowy — Power Budget');
+    expect(annMail?.subject).toBe('Budget alert — Power Budget');
+    expect(bobMail?.html).toContain('Alert budżetowy: osiągnięto 80% planu');
+    expect(annMail?.html).toContain('Budget alert: 80% of plan reached');
   });
 
   it('a user who cannot receive email (bouncing) gets none while the partner still does', async () => {
@@ -481,6 +509,173 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     const after = await fixtures.query(`SELECT sent_at, attempts FROM notifications_outbox`);
     expect(after.rows[0]).toMatchObject({ attempts: 2 });
     expect(after.rows[0].sent_at).not.toBeNull();
+  });
+
+  describe('REQ-003B: household thresholds', () => {
+    it('AC5: a household that never touched the setting has 80 and 100', async () => {
+      expect(await getSettings.execute({ userId: F.ann, householdId: F.householdId })).toEqual({
+        overBudgetThresholds: [80, 100],
+      });
+    });
+
+    it('AC1: the owner saves thresholds, stored sorted per household and read back', async () => {
+      const saved = await saveSettings.execute({
+        userId: F.ann,
+        householdId: F.householdId,
+        overBudgetThresholds: [150, 50],
+      });
+
+      expect(saved.overBudgetThresholds).toEqual([50, 150]);
+      expect(await thresholdRepo.find(F.householdId)).toEqual([50, 150]);
+    });
+
+    it('AC2: an invalid list is rejected and nothing is saved', async () => {
+      await expect(
+        saveSettings.execute({
+          userId: F.ann,
+          householdId: F.householdId,
+          overBudgetThresholds: [80, 80],
+        }),
+      ).rejects.toThrow('INVALID_OVER_BUDGET_THRESHOLDS');
+
+      expect(await thresholdRepo.find(F.householdId)).toEqual([80, 100]);
+    });
+
+    it('a member cannot read or change the thresholds, and another household is untouched', async () => {
+      await expect(
+        saveSettings.execute({
+          userId: F.bob,
+          householdId: F.householdId,
+          overBudgetThresholds: [10],
+        }),
+      ).rejects.toThrow('HOUSEHOLD_OWNER_REQUIRED');
+      await expect(
+        getSettings.execute({ userId: F.bob, householdId: F.householdId }),
+      ).rejects.toThrow('HOUSEHOLD_OWNER_REQUIRED');
+
+      const other = HouseholdId.of(uuidv7());
+      await fixtures.query(
+        `INSERT INTO households (id, name, base_currency) VALUES ($1, 'o', 'PLN')`,
+        [other],
+      );
+      await expect(
+        saveSettings.execute({ userId: F.ann, householdId: other, overBudgetThresholds: [10] }),
+      ).rejects.toThrow('HOUSEHOLD_OWNER_REQUIRED');
+      expect(await thresholdRepo.find(other)).toEqual([80, 100]);
+    });
+
+    it('AC3: the job sends at the saved levels, each once per category and period', async () => {
+      await saveSettings.execute({
+        userId: F.ann,
+        householdId: F.householdId,
+        overBudgetThresholds: [50, 150],
+      });
+
+      await mapTo(await ingestRow('2026-11-03', 'b-1', 400), F.novPersonalGroceries);
+      expect(await dispatchPending()).toHaveLength(0);
+      await mapTo(await ingestRow('2026-11-04', 'b-2', 150), F.novPersonalGroceries);
+      await mapTo(await ingestRow('2026-11-05', 'b-3', 50), F.novPersonalGroceries);
+      expect(await dispatchPending()).toHaveLength(1);
+      await mapTo(await ingestRow('2026-11-06', 'b-4', 1000), F.novPersonalGroceries);
+
+      expect((await dispatchPending()).map((mail) => mail.subject)).toEqual([
+        'Budget alert — Power Budget',
+        'Over Budget Alert — Power Budget',
+      ]);
+      await mapTo(await ingestRow('2026-11-07', 'b-5', 10), F.novPersonalGroceries);
+      expect(await dispatchPending()).toHaveLength(2);
+    });
+
+    it('AC4: a change mid-period does not resend a sent level and sends a new crossed level once', async () => {
+      await mapTo(await ingestRow('2026-11-03', 'c-1', 900), F.novPersonalGroceries);
+      expect(await dispatchPending()).toHaveLength(1);
+
+      await saveSettings.execute({
+        userId: F.ann,
+        householdId: F.householdId,
+        overBudgetThresholds: [60, 80],
+      });
+      await mapTo(await ingestRow('2026-11-04', 'c-2', 10), F.novPersonalGroceries);
+      expect(await dispatchPending()).toHaveLength(2);
+      await mapTo(await ingestRow('2026-11-05', 'c-3', 10), F.novPersonalGroceries);
+
+      expect(await dispatchPending()).toHaveLength(2);
+      expect(await outboxKinds()).toEqual(['over_budget_warning', 'over_budget_warning']);
+    });
+  });
+
+  it('F1: saving a threshold the spend already crossed sends it without another transaction or plan edit', async () => {
+    await mapTo(await ingestRow('2026-11-03', 'f-1', 900), F.novPersonalGroceries);
+    expect(await dispatchPending()).toHaveLength(1);
+
+    await asHousehold(() =>
+      saveSettings.execute({
+        userId: F.ann,
+        householdId: F.householdId,
+        overBudgetThresholds: [60, 80],
+      }),
+    );
+
+    expect(await dispatchPending()).toHaveLength(2);
+    expect(await outboxKinds()).toEqual(['over_budget_warning', 'over_budget_warning']);
+  });
+
+  it('F4: a check that failed after the save stays pending and the retry sends the crossed level once', async () => {
+    await mapTo(await ingestRow('2026-11-03', 'g-1', 900), F.novPersonalGroceries);
+    expect(await dispatchPending()).toHaveLength(1);
+
+    await asHousehold(() =>
+      saveWithFailingCheck.execute({
+        userId: F.ann,
+        householdId: F.householdId,
+        overBudgetThresholds: [60, 80],
+      }),
+    );
+
+    expect(await thresholdRepo.findPendingEvaluation(10, null)).toEqual([F.householdId]);
+    expect(await dispatchPending()).toHaveLength(1);
+
+    await asWorker(() => retryPending.execute());
+
+    expect(await thresholdRepo.findPendingEvaluation(10, null)).toEqual([]);
+    expect(await dispatchPending()).toHaveLength(2);
+    await asWorker(() => retryPending.execute());
+    expect(await dispatchPending()).toHaveLength(2);
+  });
+
+  it('F5: a check of an older save A cannot clear the pending mark of a later A -> B -> A', async () => {
+    const first = await thresholdRepo.save(F.householdId, [60, 80]);
+    await thresholdRepo.save(F.householdId, [80, 100]);
+    await thresholdRepo.save(F.householdId, [60, 80]);
+
+    await thresholdRepo.markEvaluated(F.householdId, first);
+
+    expect(await thresholdRepo.findPendingEvaluation(10, null)).toEqual([F.householdId]);
+    expect(await thresholdRepo.findPendingEvaluation(10, F.householdId)).toEqual([]);
+    await thresholdRepo.markEvaluated(
+      F.householdId,
+      await thresholdRepo.saveVersion(F.householdId),
+    );
+    expect(await thresholdRepo.findPendingEvaluation(10, null)).toEqual([]);
+  });
+
+  it('F2: custom levels name their own percentage in the email, a 1 % level is not "almost used"', async () => {
+    await saveSettings.execute({
+      userId: F.ann,
+      householdId: F.householdId,
+      overBudgetThresholds: [1, 120],
+    });
+    await mapTo(await ingestRow('2026-11-03', 'g-1', 1300), F.novPersonalGroceries);
+
+    const mails = await dispatchPending();
+
+    expect(mails.map((mail) => mail.subject)).toEqual([
+      'Budget alert — Power Budget',
+      'Over Budget Alert — Power Budget',
+    ]);
+    expect(mails[0]?.html).toContain('Budget alert: 1% of plan reached');
+    expect(mails[0]?.html).not.toContain('almost used');
+    expect(mails[1]?.html).toContain('has reached 120% of the planned amount');
   });
 
   it('positive control: without the evaluator wiring no email is queued', async () => {

@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Delete,
+  Put,
   HttpCode,
   HttpStatus,
   UseGuards,
@@ -46,6 +47,11 @@ import {
   toHouseholdExportRequestedDto,
   toHouseholdExportStatusDto,
 } from './dto/households-response.dto.js';
+import { HouseholdNotificationSettingsDto } from './dto/household-notification-settings.dto.js';
+import {
+  GetHouseholdNotificationSettingsUseCase,
+  UpdateHouseholdNotificationSettingsUseCase,
+} from '../../application/auth/use-cases/HouseholdNotificationSettingsUseCases.js';
 import { CreateHouseholdUseCase } from '../../application/auth/use-cases/CreateHouseholdUseCase.js';
 import { InviteToHouseholdUseCase } from '../../application/auth/use-cases/InviteToHouseholdUseCase.js';
 import { AcceptInviteUseCase } from '../../application/auth/use-cases/AcceptInviteUseCase.js';
@@ -79,7 +85,47 @@ export class HouseholdsController {
     @Inject(GetHouseholdExportStatusUseCase)
     private readonly exportStatus: GetHouseholdExportStatusUseCase,
     @Inject(DeleteHouseholdUseCase) private readonly scheduleDelete: DeleteHouseholdUseCase,
+    @Inject(GetHouseholdNotificationSettingsUseCase)
+    private readonly getNotificationSettings: GetHouseholdNotificationSettingsUseCase,
+    @Inject(UpdateHouseholdNotificationSettingsUseCase)
+    private readonly updateNotificationSettings: UpdateHouseholdNotificationSettingsUseCase,
   ) {}
+
+  @Get('notification-settings')
+  @ApiOperation({ summary: 'Over-budget email thresholds of the household (owner only)' })
+  @ApiResponse({ status: 200, type: HouseholdNotificationSettingsDto })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Caller is not the owner (household_owner_required)' })
+  async notificationSettings(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<HouseholdNotificationSettingsDto> {
+    return this.getNotificationSettings.execute({
+      userId: user.userId,
+      householdId: this.householdOf(user),
+    });
+  }
+
+  @Put('notification-settings')
+  @ApiOperation({
+    summary: 'Set the over-budget email thresholds (owner only)',
+    description:
+      '1 to 3 different whole numbers from 1 to 200, percent of the category plan. Each level sends one email per category per plan period.',
+  })
+  @ApiBody({ type: HouseholdNotificationSettingsDto })
+  @ApiResponse({ status: 200, type: HouseholdNotificationSettingsDto })
+  @ApiResponse({ status: 400, description: 'Malformed list' })
+  @ApiResponse({ status: 403, description: 'Caller is not the owner (household_owner_required)' })
+  @ApiResponse({ status: 422, description: 'Duplicate values (invalid_over_budget_thresholds)' })
+  async saveNotificationSettings(
+    @Body() dto: HouseholdNotificationSettingsDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<HouseholdNotificationSettingsDto> {
+    return this.updateNotificationSettings.execute({
+      userId: user.userId,
+      householdId: this.householdOf(user),
+      overBudgetThresholds: dto.overBudgetThresholds,
+    });
+  }
 
   @Post()
   @ApiOperation({ summary: 'Create a new household' })

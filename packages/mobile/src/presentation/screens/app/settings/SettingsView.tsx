@@ -2,6 +2,7 @@ import { NO_SELECTION } from '../../../../domain/display.js';
 import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useIntl } from 'react-intl';
+import type { IntlShape } from 'react-intl';
 import { Avatar } from '../../../glass/atoms/Avatar.js';
 import { FilterChips } from '../../../glass/controls/FilterChips.js';
 import { SegmentedControl } from '../../../glass/controls/SegmentedControl.js';
@@ -15,7 +16,12 @@ import { Input } from '../../../components/Input.js';
 import { makeStyles } from '../../../theme/index.js';
 import type { ThemePreference } from '../../../theme/index.js';
 import { LOCALE_NAMES, SETTINGS_CURRENCIES, SETTINGS_LOCALES } from './settingsTypes.js';
-import type { SettingsProfile, SettingsViewProps } from './settingsTypes.js';
+import type {
+  OverBudgetThresholdsProps,
+  OverBudgetThresholdsSaveError,
+  SettingsProfile,
+  SettingsViewProps,
+} from './settingsTypes.js';
 
 const PREFERENCES: readonly ThemePreference[] = ['system', 'dark', 'light'];
 
@@ -67,6 +73,7 @@ export function SettingsView(props: SettingsViewProps): React.JSX.Element {
       {props.profile === null ? null : <ProfileSection {...props} profile={props.profile} />}
       <AppearanceSection {...props} />
       {props.profile === null ? null : <PreferencesSection {...props} profile={props.profile} />}
+      {props.thresholds === undefined ? null : <ThresholdsSection {...props.thresholds} />}
       {props.biometricAvailable ? <BiometricSection {...props} /> : null}
       {signOut}
     </ScrollView>
@@ -258,6 +265,109 @@ function BiometricSection({
             defaultMessage: 'Could not change biometric unlock. Please try again.',
           })}
         </Text>
+      ) : null}
+    </GlassPanel>
+  );
+}
+
+function thresholdsErrorText(intl: IntlShape, error: OverBudgetThresholdsSaveError): string {
+  switch (error) {
+    case 'empty':
+      return intl.formatMessage({
+        id: 'settings.notifications.error.empty',
+        defaultMessage: 'Enter at least one percentage.',
+      });
+    case 'too_many':
+      return intl.formatMessage({
+        id: 'settings.notifications.error.tooMany',
+        defaultMessage: 'Enter at most 3 percentages.',
+      });
+    case 'not_integer':
+      return intl.formatMessage({
+        id: 'settings.notifications.error.notInteger',
+        defaultMessage: 'Use whole numbers only, for example 80, 100.',
+      });
+    case 'out_of_range':
+      return intl.formatMessage({
+        id: 'settings.notifications.error.outOfRange',
+        defaultMessage: 'Each percentage must be between 1 and 200.',
+      });
+    case 'duplicate':
+      return intl.formatMessage({
+        id: 'settings.notifications.error.duplicate',
+        defaultMessage: 'Each percentage can appear only once.',
+      });
+    case 'not_owner':
+      return intl.formatMessage({
+        id: 'settings.notifications.error.notOwner',
+        defaultMessage: 'Only the household owner can change this.',
+      });
+    case 'save_failed':
+      return intl.formatMessage({
+        id: 'settings.saveError',
+        defaultMessage: 'Could not save. Please try again.',
+      });
+  }
+}
+
+function ThresholdsSection(props: OverBudgetThresholdsProps): React.JSX.Element {
+  const intl = useIntl();
+  const styles = useStyles();
+  const title = intl.formatMessage({
+    id: 'settings.notifications.title',
+    defaultMessage: 'Email alerts',
+  });
+
+  return (
+    <GlassPanel material="frosted" depth={1} contentStyle={styles.section}>
+      <Text accessibilityRole="header" style={styles.heading}>
+        {title}
+      </Text>
+      {props.loadState === 'not_owner' ? (
+        <Text accessibilityRole="alert" style={styles.note}>
+          {thresholdsErrorText(intl, 'not_owner')}
+        </Text>
+      ) : null}
+      {props.loadState === 'failed' ? (
+        <ErrorBanner
+          message={intl.formatMessage({
+            id: 'settings.notifications.loadError',
+            defaultMessage: 'Could not load the email alert settings.',
+          })}
+          onRetry={props.onRetry}
+        />
+      ) : null}
+      {props.loadState === 'ready' ? (
+        <>
+          <Text style={styles.note}>
+            {intl.formatMessage({
+              id: 'settings.notifications.description',
+              defaultMessage:
+                'We email you when a category reaches these percentages of its plan. Each percentage sends one email per category per plan period.',
+            })}
+          </Text>
+          <Input
+            label={intl.formatMessage({
+              id: 'settings.notifications.thresholds',
+              defaultMessage: 'Alert at (% of plan, up to 3, 1 to 200)',
+            })}
+            value={props.input}
+            onChangeText={props.onInputChange}
+          />
+          <Button variant="primary" loading={props.saving} onPress={props.onSave}>
+            {intl.formatMessage({ id: 'settings.profile.save', defaultMessage: 'Save changes' })}
+          </Button>
+          {props.saved ? (
+            <Text accessibilityRole="alert" style={styles.status}>
+              {intl.formatMessage({ id: 'settings.saved', defaultMessage: 'Saved' })}
+            </Text>
+          ) : null}
+          {props.error === null ? null : (
+            <Text accessibilityRole="alert" style={styles.statusError}>
+              {thresholdsErrorText(intl, props.error)}
+            </Text>
+          )}
+        </>
       ) : null}
     </GlassPanel>
   );

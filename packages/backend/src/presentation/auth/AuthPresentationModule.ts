@@ -1,3 +1,5 @@
+import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-cases/EvaluateOverBudgetUseCase.js';
+import { OverBudgetModule } from '../../infrastructure/notifications/OverBudgetModule.js';
 import { Module } from '@nestjs/common';
 import { ThrottlerModule } from '@nestjs/throttler';
 import type { Redis } from 'ioredis';
@@ -67,6 +69,11 @@ import { ListHouseholdMembersUseCase } from '../../application/auth/use-cases/Li
 import { EmailVerificationMailer } from '../../application/auth/services/EmailVerificationMailer.js';
 import { VerifyEmailUseCase } from '../../application/auth/use-cases/VerifyEmailUseCase.js';
 import { ResendEmailVerificationUseCase } from '../../application/auth/use-cases/ResendEmailVerificationUseCase.js';
+import {
+  GetHouseholdNotificationSettingsUseCase,
+  UpdateHouseholdNotificationSettingsUseCase,
+} from '../../application/auth/use-cases/HouseholdNotificationSettingsUseCases.js';
+import { DrizzleOverBudgetThresholdRepository } from '../../infrastructure/notifications/DrizzleOverBudgetThresholdRepository.js';
 import { HouseholdAccess } from '../../application/auth/services/HouseholdAccess.js';
 import { HouseholdInviteMailer } from '../../application/auth/services/HouseholdInviteMailer.js';
 import { GetHouseholdExportStatusUseCase } from '../../application/auth/use-cases/GetHouseholdExportStatusUseCase.js';
@@ -80,6 +87,7 @@ import { DrizzleUserProfileRepository } from '../../infrastructure/auth/DrizzleU
   imports: [
     AuthModule,
     NotificationsModule,
+    OverBudgetModule,
     // Per-IP and per-account limits on the credential endpoints, counted in Redis (audit H4).
     ThrottlerModule.forRootAsync({
       imports: [AuthModule],
@@ -374,6 +382,21 @@ import { DrizzleUserProfileRepository } from '../../infrastructure/auth/DrizzleU
       inject: [DrizzleHouseholdInviteRepository, HouseholdAccess],
       useFactory: (inviteRepo: DrizzleHouseholdInviteRepository, access: HouseholdAccess) =>
         new ListHouseholdInvitesUseCase(inviteRepo, access),
+    },
+    {
+      provide: GetHouseholdNotificationSettingsUseCase,
+      inject: [DrizzleOverBudgetThresholdRepository, HouseholdAccess],
+      useFactory: (thresholds: DrizzleOverBudgetThresholdRepository, access: HouseholdAccess) =>
+        new GetHouseholdNotificationSettingsUseCase(thresholds, access),
+    },
+    {
+      provide: UpdateHouseholdNotificationSettingsUseCase,
+      inject: [DrizzleOverBudgetThresholdRepository, HouseholdAccess, EvaluateOverBudgetUseCase],
+      useFactory: (
+        thresholds: DrizzleOverBudgetThresholdRepository,
+        access: HouseholdAccess,
+        overBudget: EvaluateOverBudgetUseCase,
+      ) => new UpdateHouseholdNotificationSettingsUseCase(thresholds, access, overBudget),
     },
     {
       provide: ListHouseholdMembersUseCase,

@@ -42,6 +42,7 @@ describe('worker topology against real Redis + Postgres', () => {
         'fx-daily-ingest',
         'household-purge',
         'outbox-relay',
+        'over-budget-retry',
         'period-close',
         'reconnect-reminders',
         'weekly-digest',

@@ -7,6 +7,7 @@ import { PlansModule } from '../plans/PlansModule.js';
 import { DrizzlePlanRepository } from '../plans/DrizzlePlanRepository.js';
 import { PlanActualsService } from '../../application/plans/PlanActualsService.js';
 import { NotificationsModule } from './NotificationsModule.js';
+import { OverBudgetModule } from './OverBudgetModule.js';
 import { DrizzleNotificationRepository } from './DrizzleNotificationRepository.js';
 import { ResendEmailChannel } from './ResendEmailChannel.js';
 import { MjmlTemplateRenderer } from './MjmlTemplateRenderer.js';
@@ -22,7 +23,7 @@ import { RunReconnectRemindersUseCase } from '../../application/notifications/us
  * reconnect-reminder and outbox-relay crons. Imported by WorkerModule only.
  */
 @Module({
-  imports: [QueueModule, NotificationsModule, PlansModule, SystemModule],
+  imports: [QueueModule, NotificationsModule, OverBudgetModule, PlansModule, SystemModule],
   providers: [
     {
       provide: ResendEmailChannel,

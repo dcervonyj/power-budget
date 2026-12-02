@@ -13,8 +13,8 @@
         <mj-divider border-color="#e53e3e" border-width="2px" />
         <mj-text>Cześć, {{name}}!</mj-text>
         <mj-text>
-          Twoje wydatki w kategorii <strong>{{category}}</strong> przekroczyły zaplanowaną
-          kwotę w planie <strong>{{planName}}</strong>.
+          Twoje wydatki w kategorii <strong>{{category}}</strong> osiągnęły {{percent}}% zaplanowanej
+          kwoty w planie <strong>{{planName}}</strong>.
         </mj-text>
         <mj-text>
           Aktualne wydatki: <strong>{{amount}} {{currency}}</strong>
