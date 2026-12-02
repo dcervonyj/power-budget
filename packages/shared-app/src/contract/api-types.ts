@@ -3033,6 +3033,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description No connector is configured for this provider (bank_provider_not_configured) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   BankController_completeBankConsent: {
