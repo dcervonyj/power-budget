@@ -9,6 +9,20 @@ type Database = NodePgDatabase<typeof schema>;
 export type AuthTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 
 /**
+ * LOCK ORDER (AUTH-002): every transaction that touches a user and that user's verification
+ * tokens takes the users row first and the token rows after it. Resend, verify, register and
+ * the account claim all follow it; a transaction taking them the other way round deadlocks
+ * (40P01) against a concurrent resend.
+ */
+export async function lockUser(tx: AuthTransaction, userId: UserId): Promise<void> {
+  await tx
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId))
+    .for('update');
+}
+
+/**
  * Replaces the user's open verification tokens with a new one and queues its email, inside
  * the caller's transaction (AUTH-002): a failure leaves neither a token without a mail nor a
  * mail without a token. Returns the outbox row to schedule once the transaction commits.
@@ -21,11 +35,7 @@ export async function insertVerification(
   const now = new Date();
   // Serialise replacements per user: a second concurrent resend waits here until the first
   // commits, so its delete sees (and removes) the first token and only the newest survives.
-  await tx
-    .select({ id: schema.users.id })
-    .from(schema.users)
-    .where(eq(schema.users.id, userId))
-    .for('update');
+  await lockUser(tx, userId);
   await tx
     .delete(schema.emailVerificationTokens)
     .where(eq(schema.emailVerificationTokens.userId, userId));

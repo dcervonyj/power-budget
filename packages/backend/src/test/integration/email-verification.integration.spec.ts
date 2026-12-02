@@ -367,6 +367,92 @@ describe('Email verification (AUTH-002)', () => {
     });
   });
 
+  describe('lock order of resend and verify (F10)', () => {
+    async function waitForBlockedBackend(): Promise<void> {
+      await vi.waitFor(
+        async () => {
+          const waiting = await getPool().query(
+            "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()",
+          );
+          expect(waiting.rowCount).toBeGreaterThan(0);
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+    }
+
+    async function seed(email: string): Promise<{ userId: string; token: string }> {
+      const userId = await registerUnverified(email);
+      const [token = ''] = await mailedTokens(userId);
+
+      return { userId, token };
+    }
+
+    it('verify waits for a resend holding the user row and both complete, no deadlock', async () => {
+      const { userId, token } = await seed('order@example.com');
+      const resendTx = await getPool().connect();
+      try {
+        // A resend mid-flight: user row locked, token rows not yet replaced.
+        await resendTx.query('BEGIN');
+        await resendTx.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
+
+        const verifying = verify(token);
+        await waitForBlockedBackend();
+        await resendTx.query('DELETE FROM email_verification_tokens WHERE user_id = $1', [userId]);
+        await resendTx.query('COMMIT');
+
+        // The resend replaced the token while verify waited: the old link is spent, not a 500.
+        expect((await verifying).statusCode).toBe(410);
+      } finally {
+        resendTx.release();
+      }
+    });
+
+    it('positive control: the old order (token row, then user row) deadlocks with the same resend', async () => {
+      const { userId, token } = await seed('control@example.com');
+      const resendTx = await getPool().connect();
+      const verifyTx = await getPool().connect();
+      try {
+        await resendTx.query('BEGIN');
+        await resendTx.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
+        await verifyTx.query('BEGIN');
+        await verifyTx.query('DELETE FROM email_verification_tokens WHERE token_hash = $1', [
+          createHash('sha256').update(token).digest('hex'),
+        ]);
+
+        const verifyStep = verifyTx.query('UPDATE users SET updated_at = now() WHERE id = $1', [
+          userId,
+        ]);
+        await waitForBlockedBackend();
+        const resendStep = resendTx.query(
+          'DELETE FROM email_verification_tokens WHERE user_id = $1',
+          [userId],
+        );
+        const settled = await Promise.allSettled([verifyStep, resendStep]);
+
+        const codes = settled.map((r) => (r.status === 'rejected' ? r.reason.code : 'ok'));
+        expect(codes).toContain('40P01');
+      } finally {
+        await resendTx.query('ROLLBACK').catch(() => undefined);
+        await verifyTx.query('ROLLBACK').catch(() => undefined);
+        resendTx.release();
+        verifyTx.release();
+      }
+    });
+
+    it('a burst of resends and verifies all finish without a 5xx', async () => {
+      const { token } = await seed('burst2@example.com');
+
+      const results = await Promise.all([
+        verify(token),
+        resend('burst2@example.com'),
+        resend('burst2@example.com'),
+        verify(token),
+      ]);
+
+      expect(results.map((r) => r.statusCode).filter((status) => status >= 500)).toEqual([]);
+    });
+  });
+
   describe('concurrent resends (F9)', () => {
     it('leave exactly one live token, the newest, whatever the interleaving', async () => {
       const userId = await registerUnverified('burst@example.com');

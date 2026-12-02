@@ -8,6 +8,7 @@ import { DRIZZLE_DB } from '../database/database.module.js';
 import {
   ensureOwnHousehold,
   insertVerification,
+  lockUser,
   type AuthTransaction,
 } from './verification-rows.js';
 import * as schema from '../../../drizzle/schema.js';
@@ -45,7 +46,19 @@ export class DrizzleEmailVerificationTokenRepository implements EmailVerificatio
     household: NewHousehold,
     tx: AuthTransaction,
   ): Promise<{ userId: UserId } | null> {
-    // DELETE ... RETURNING: the row goes to exactly one caller. It lives in the same
+    // Lock order: the user row first, then the token row (see lockUser), the order a resend
+    // takes. The token is read unlocked only to learn whose row to lock.
+    const owner = await tx
+      .select({ userId: schema.emailVerificationTokens.userId })
+      .from(schema.emailVerificationTokens)
+      .where(this.liveToken(tokenHash));
+    if (owner[0] === undefined) {
+      return null;
+    }
+    await lockUser(tx, owner[0].userId);
+
+    // DELETE ... RETURNING: the row goes to exactly one caller (a resend that replaced it
+    // while we waited for the user lock leaves nothing to delete). It lives in the same
     // transaction as the verification, so a failure below gives the token back.
     const rows = await tx
       .delete(schema.emailVerificationTokens)

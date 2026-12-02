@@ -49,12 +49,45 @@ async function expectJson<T>(res: Response, ok: number, what: string): Promise<T
   return (await res.json()) as T;
 }
 
+// AUTH-002: register issues no session; the account stays locked until the emailed link is
+// opened. The e2e stack has no mailbox here, so the link is read from the outbox row the
+// registration queued (owner connection, like the rest of this script), then spent through the
+// public verify endpoint with the password, exactly like the web screen does.
+async function verifyFromOutbox(): Promise<void> {
+  const pool = new Pool({ connectionString: process.env['DATABASE_URL'] });
+  try {
+    const mail = await pool.query<{ link: string }>(
+      `SELECT o.payload->>'link' AS link FROM notifications_outbox o
+         JOIN users u ON u.id = o.recipient_user_id
+        WHERE u.email = $1 AND o.kind = 'email_verification'
+        ORDER BY o.created_at DESC LIMIT 1`,
+      [EMAIL],
+    );
+    const link = mail.rows[0]?.link;
+    const token = link === undefined ? null : new URL(link).searchParams.get('token');
+    if (token === null) {
+      throw new Error('verify: no verification mail queued for the seed user');
+    }
+    const res = await call('/auth/verify-email', 'POST', { token, password: PASSWORD });
+    if (res.status !== 204) {
+      throw new Error(`verify: ${res.status} ${await res.text()}`);
+    }
+  } finally {
+    await pool.end();
+  }
+}
+
 async function registerOrLogin(): Promise<string> {
   const registered = await call('/auth/register', 'POST', { email: EMAIL, password: PASSWORD });
   if (registered.status === 201) {
-    return (await expectJson<Tokens>(registered, 201, 'register')).accessToken;
+    await verifyFromOutbox();
   }
-  const login = await call('/auth/login', 'POST', { email: EMAIL, password: PASSWORD });
+  let login = await call('/auth/login', 'POST', { email: EMAIL, password: PASSWORD });
+  if (login.status === 403) {
+    // Registered by an earlier, interrupted run and never verified.
+    await verifyFromOutbox();
+    login = await call('/auth/login', 'POST', { email: EMAIL, password: PASSWORD });
+  }
 
   return (await expectJson<Tokens>(login, 201, 'login')).accessToken;
 }
