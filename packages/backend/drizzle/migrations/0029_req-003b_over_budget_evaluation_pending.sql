@@ -1,0 +1,2 @@
+ALTER TABLE "households" ADD COLUMN "over_budget_evaluation_pending" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "households" ADD COLUMN "over_budget_save_version" integer DEFAULT 0 NOT NULL;

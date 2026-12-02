@@ -18,6 +18,7 @@ const TAB_MESSAGES = defineMessages({
   appearance: { id: 'settings.tab.appearance', defaultMessage: 'Appearance' },
   locale: { id: 'settings.tab.locale', defaultMessage: 'Language' },
   currency: { id: 'settings.tab.currency', defaultMessage: 'Currency' },
+  notifications: { id: 'settings.tab.notifications', defaultMessage: 'Email alerts' },
   data: { id: 'settings.tab.data', defaultMessage: 'Data & Privacy' },
 });
 
@@ -26,12 +27,12 @@ interface SettingsTabLink {
   readonly label: MessageDescriptor;
 }
 
-// No notifications tab: the API has no notification-preferences endpoint yet.
 const TABS: readonly SettingsTabLink[] = [
   { to: ROUTE_PATHS.settingsProfile, label: TAB_MESSAGES.profile },
   { to: ROUTE_PATHS.settingsAppearance, label: TAB_MESSAGES.appearance },
   { to: ROUTE_PATHS.settingsLocale, label: TAB_MESSAGES.locale },
   { to: ROUTE_PATHS.settingsCurrency, label: TAB_MESSAGES.currency },
+  { to: ROUTE_PATHS.settingsNotifications, label: TAB_MESSAGES.notifications },
   { to: ROUTE_PATHS.settingsData, label: TAB_MESSAGES.data },
 ];
 

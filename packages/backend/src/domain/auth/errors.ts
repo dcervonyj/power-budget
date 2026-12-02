@@ -171,3 +171,10 @@ export class CannotInviteSelfError extends Error {
     this.name = 'CannotInviteSelfError';
   }
 }
+
+export class InvalidOverBudgetThresholdsError extends Error {
+  constructor(readonly reason: string) {
+    super('INVALID_OVER_BUDGET_THRESHOLDS');
+    this.name = 'InvalidOverBudgetThresholdsError';
+  }
+}

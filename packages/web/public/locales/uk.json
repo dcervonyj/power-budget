@@ -488,5 +488,15 @@
   "screen.verifyEmail.submit": "Підтвердити пошту",
   "screen.verifyEmail.wrongPassword": "Пароль неправильний. Спробуйте ще раз.",
   "screen.checkEmail.resendFailed": "Не вдалося надіслати лист. Перевірте з'єднання та спробуйте ще раз за мить.",
-  "screen.login.error.emailNotVerified": "Вашу пошту ще не підтверджено. Відкрийте посилання з листа або запросіть нове."
+  "screen.login.error.emailNotVerified": "Вашу пошту ще не підтверджено. Відкрийте посилання з листа або запросіть нове.",
+  "settings.tab.notifications": "Email-сповіщення",
+  "settings.notifications.description": "Ми надсилаємо лист, коли категорія досягає цих відсотків плану. Кожен відсоток дає один лист на категорію за період плану.",
+  "settings.notifications.thresholds": "Сповіщати при (% плану, до 3, від 1 до 200)",
+  "settings.notifications.loadError": "Не вдалося завантажити налаштування email-сповіщень.",
+  "settings.notifications.error.empty": "Введіть хоча б один відсоток.",
+  "settings.notifications.error.tooMany": "Введіть не більше 3 відсотків.",
+  "settings.notifications.error.notInteger": "Лише цілі числа, наприклад 80, 100.",
+  "settings.notifications.error.outOfRange": "Кожне значення має бути від 1 до 200.",
+  "settings.notifications.error.duplicate": "Кожне значення можна вказати лише один раз.",
+  "settings.notifications.error.notOwner": "Змінити це може лише власник домогосподарства."
 }

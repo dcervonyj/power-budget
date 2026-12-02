@@ -1,6 +1,6 @@
 <mjml>
   <mj-head>
-    <mj-title>Budżet prawie wykorzystany</mj-title>
+    <mj-title>Alert budżetowy: osiągnięto {{percent}}% planu</mj-title>
     <mj-attributes>
       <mj-all font-family="Arial, sans-serif" />
       <mj-text font-size="16px" line-height="1.5" color="#333333" />
@@ -9,7 +9,7 @@
   <mj-body background-color="#f4f4f4">
     <mj-section background-color="#ffffff" padding="20px">
       <mj-column>
-        <mj-text font-size="22px" font-weight="bold" color="#e53e3e">⚠️ Budżet prawie wykorzystany</mj-text>
+        <mj-text font-size="22px" font-weight="bold" color="#e53e3e">⚠️ Alert budżetowy: osiągnięto {{percent}}% planu</mj-text>
         <mj-divider border-color="#e53e3e" border-width="2px" />
         <mj-text>Cześć, {{name}}!</mj-text>
         <mj-text>

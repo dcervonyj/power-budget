@@ -128,4 +128,25 @@ export interface OverBudgetEvaluator {
     readonly userId: UserId;
     readonly dates: readonly IsoDate[];
   }): Promise<void>;
+  /** Every active plan of the household (household plans and each member's personal plans), e.g. after the thresholds changed.
+   * Resolves true when every plan was checked, false when a lookup failed part-way (logged; the caller retries).
+   */
+  evaluateHousehold(input: { readonly householdId: HouseholdId }): Promise<boolean>;
+}
+
+/** The household's over-budget email thresholds, in percent of the planned amount (REQ-003B). */
+export interface OverBudgetThresholdRepository {
+  /** Ascending; the defaults (80, 100) until the owner saves others. Empty when the household is gone. */
+  find(householdId: HouseholdId): Promise<number[]>;
+  /**
+   * Stores the list, marks the household's over-budget check as pending and bumps the save
+   * version, in one write. Resolves the new version.
+   */
+  save(householdId: HouseholdId, thresholds: readonly number[]): Promise<number>;
+  /** The save version now stored; 0 when the household is gone. */
+  saveVersion(householdId: HouseholdId): Promise<number>;
+  /** Clears the pending mark, unless a newer save happened since `version` was read. */
+  markEvaluated(householdId: HouseholdId, version: number): Promise<void>;
+  /** Households whose last save was not checked yet, by id after `after` (keyset paging). */
+  findPendingEvaluation(limit: number, after: HouseholdId | null): Promise<HouseholdId[]>;
 }

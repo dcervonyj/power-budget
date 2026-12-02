@@ -84,6 +84,18 @@ export const households = pgTable('households', {
   id: uuid('id').$type<HouseholdId>().primaryKey(),
   name: varchar('name', { length: 255 }).notNull(),
   baseCurrency: char('base_currency', { length: 3 }).notNull(),
+  /** Percent of a planned item's amount at which an over-budget email is sent (REQ-003B). */
+  overBudgetThresholds: jsonb('over_budget_thresholds')
+    .$type<number[]>()
+    .notNull()
+    .default([80, 100]),
+  /**
+   * Set by the save of the thresholds, cleared once the household's plans were checked against
+   * them: a check that failed stays pending and the worker retries it (REQ-003B).
+   */
+  overBudgetEvaluationPending: boolean('over_budget_evaluation_pending').notNull().default(false),
+  /** Counts the saves of the thresholds: a check clears the pending mark only for the save it read. */
+  overBudgetSaveVersion: integer('over_budget_save_version').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
   deleteScheduledAt: timestamp('delete_scheduled_at', { withTimezone: true }),

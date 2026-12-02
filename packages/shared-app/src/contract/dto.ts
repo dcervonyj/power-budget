@@ -43,6 +43,7 @@ export type CreateHouseholdDto = Schemas['CreateHouseholdDto'];
 export type HouseholdCreatedDto = Schemas['HouseholdCreatedDto'];
 export type InviteToHouseholdDto = Schemas['InviteToHouseholdDto'];
 export type HouseholdInviteResponseDto = Schemas['HouseholdInviteResponseDto'];
+export type HouseholdNotificationSettingsDto = Schemas['HouseholdNotificationSettingsDto'];
 export type AcceptInviteDto = Schemas['AcceptInviteDto'];
 export type AcceptInviteResponseDto = Schemas['AcceptInviteResponseDto'];
 export type HouseholdMemberResponseDto = Schemas['HouseholdMemberResponseDto'];

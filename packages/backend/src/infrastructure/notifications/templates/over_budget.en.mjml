@@ -13,7 +13,7 @@
         <mj-divider border-color="#e53e3e" border-width="2px" />
         <mj-text>Hi {{name}},</mj-text>
         <mj-text>
-          Your spending in <strong>{{category}}</strong> has exceeded the planned amount in
+          Your spending in <strong>{{category}}</strong> has reached {{percent}}% of the planned amount in
           your plan <strong>{{planName}}</strong>.
         </mj-text>
         <mj-text>

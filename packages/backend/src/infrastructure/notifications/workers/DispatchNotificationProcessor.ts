@@ -25,10 +25,10 @@ export const SUBJECT_BY_KIND: Record<
   Record<SubjectLocale, string>
 > = {
   over_budget_warning: {
-    en: 'Budget almost used — Power Budget',
-    uk: 'Бюджет майже вичерпано — Power Budget',
-    ru: 'Бюджет почти исчерпан — Power Budget',
-    pl: 'Budżet prawie wykorzystany — Power Budget',
+    en: 'Budget alert — Power Budget',
+    uk: 'Сповіщення про бюджет — Power Budget',
+    ru: 'Уведомление о бюджете — Power Budget',
+    pl: 'Alert budżetowy — Power Budget',
   },
   over_budget: {
     en: 'Over Budget Alert — Power Budget',

@@ -6,6 +6,7 @@ import {
   RunWeeklyDigestUseCase,
 } from '../../../application/notifications/use-cases/RunWeeklyDigestUseCase.js';
 import { RunReconnectRemindersUseCase } from '../../../application/notifications/use-cases/RunReconnectRemindersUseCase.js';
+import { RetryPendingOverBudgetEvaluationsUseCase } from '../../../application/notifications/use-cases/RetryPendingOverBudgetEvaluationsUseCase.js';
 import type {
   NotificationDispatchQueue,
   NotificationRepository,
@@ -22,6 +23,8 @@ export class NotificationCronService {
     private readonly weeklyDigestUseCase: RunWeeklyDigestUseCase,
     @Inject(RunReconnectRemindersUseCase)
     private readonly reconnectRemindersUseCase: RunReconnectRemindersUseCase,
+    @Inject(RetryPendingOverBudgetEvaluationsUseCase)
+    private readonly retryOverBudget: RetryPendingOverBudgetEvaluationsUseCase,
     @Inject(DrizzleNotificationRepository)
     private readonly notificationRepo: NotificationRepository,
     @Inject(BullMQNotificationDispatchQueue)
@@ -54,6 +57,16 @@ export class NotificationCronService {
    */
   @Cron('*/5 * * * *', { name: 'outbox-relay' })
   async relayOutbox(): Promise<void> {
+    await this.relayPendingToQueue();
+  }
+
+  /**
+   * Every 5 minutes — re-check the households whose saved over-budget thresholds were not
+   * checked yet (the check right after the save failed), then relay what that queued.
+   */
+  @Cron('*/5 * * * *', { name: 'over-budget-retry' })
+  async retryOverBudgetChecks(): Promise<void> {
+    await this.retryOverBudget.execute();
     await this.relayPendingToQueue();
   }
 
