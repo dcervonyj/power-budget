@@ -1,6 +1,6 @@
 <mjml>
   <mj-head>
-    <mj-title>Бюджет почти исчерпан</mj-title>
+    <mj-title>Уведомление о бюджете: достигнуто {{percent}}% плана</mj-title>
     <mj-attributes>
       <mj-all font-family="Arial, sans-serif" />
       <mj-text font-size="16px" line-height="1.5" color="#333333" />
@@ -9,7 +9,7 @@
   <mj-body background-color="#f4f4f4">
     <mj-section background-color="#ffffff" padding="20px">
       <mj-column>
-        <mj-text font-size="22px" font-weight="bold" color="#e53e3e">⚠️ Бюджет почти исчерпан</mj-text>
+        <mj-text font-size="22px" font-weight="bold" color="#e53e3e">⚠️ Уведомление о бюджете: достигнуто {{percent}}% плана</mj-text>
         <mj-divider border-color="#e53e3e" border-width="2px" />
         <mj-text>Привет, {{name}}!</mj-text>
         <mj-text>

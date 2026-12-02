@@ -9,12 +9,14 @@ import { PlanActualsService } from '../../application/plans/PlanActualsService.j
 import { EnqueueNotificationUseCase } from '../../application/notifications/use-cases/EnqueueNotificationUseCase.js';
 import { OverBudgetDetectorUseCase } from '../../application/notifications/use-cases/OverBudgetDetectorUseCase.js';
 import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-cases/EvaluateOverBudgetUseCase.js';
+import { RetryPendingOverBudgetEvaluationsUseCase } from '../../application/notifications/use-cases/RetryPendingOverBudgetEvaluationsUseCase.js';
 import type { Clock } from '../../domain/shared/ports.js';
+import { DrizzleOverBudgetThresholdRepository } from './DrizzleOverBudgetThresholdRepository.js';
 import { DrizzleNotificationRepository } from './DrizzleNotificationRepository.js';
 import { NotificationsModule } from './NotificationsModule.js';
 
 /**
- * The 80 % / 100 % over-budget check (PRODUCT §4.10), shared by every process that changes
+ * The over-budget check (household thresholds, default 80 % / 100 %) (PRODUCT §4.10), shared by every process that changes
  * plan actuals: the API (map a transaction, edit a planned amount) and the worker (bank sync).
  */
 @Module({
@@ -33,6 +35,7 @@ import { NotificationsModule } from './NotificationsModule.js';
         PlanActualsService,
         DrizzleCategoryRepository,
         DrizzleNotificationRepository,
+        DrizzleOverBudgetThresholdRepository,
         OverBudgetDetectorUseCase,
         CLOCK,
       ],
@@ -42,6 +45,7 @@ import { NotificationsModule } from './NotificationsModule.js';
         actuals: PlanActualsService,
         categories: DrizzleCategoryRepository,
         notificationRepo: DrizzleNotificationRepository,
+        thresholds: DrizzleOverBudgetThresholdRepository,
         detector: OverBudgetDetectorUseCase,
         clock: Clock,
       ) =>
@@ -51,12 +55,21 @@ import { NotificationsModule } from './NotificationsModule.js';
           actuals,
           categories,
           notificationRepo,
+          thresholds,
           detector,
           clock,
           (message) => new Logger(EvaluateOverBudgetUseCase.name).error(message),
         ),
     },
+    {
+      provide: RetryPendingOverBudgetEvaluationsUseCase,
+      inject: [DrizzleOverBudgetThresholdRepository, EvaluateOverBudgetUseCase],
+      useFactory: (
+        thresholds: DrizzleOverBudgetThresholdRepository,
+        evaluate: EvaluateOverBudgetUseCase,
+      ) => new RetryPendingOverBudgetEvaluationsUseCase(thresholds, evaluate),
+    },
   ],
-  exports: [EvaluateOverBudgetUseCase],
+  exports: [EvaluateOverBudgetUseCase, RetryPendingOverBudgetEvaluationsUseCase],
 })
 export class OverBudgetModule {}

@@ -103,6 +103,11 @@ const BY_MESSAGE_CODE: Readonly<Record<string, HttpErrorMapping>> = {
     'household_owner_required',
     'Only the household owner can do this',
   ),
+  INVALID_OVER_BUDGET_THRESHOLDS: mapping(
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    'invalid_over_budget_thresholds',
+    'Use 1 to 3 different whole numbers from 1 to 200',
+  ),
   BANK_CONNECTION_NOT_FOUND: mapping(
     HttpStatus.NOT_FOUND,
     'bank_connection_not_found',

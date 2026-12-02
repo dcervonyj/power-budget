@@ -6,14 +6,12 @@ import {
 } from '../../../domain/notifications/entities.js';
 import type { EnqueueNotificationUseCase } from './EnqueueNotificationUseCase.js';
 
-export type OverBudgetThreshold = 80 | 100;
-
 export interface OverBudgetInput {
   readonly recipientUserId: UserId;
   readonly householdId: HouseholdId;
   readonly planId: PlanId;
   readonly plannedItemId: PlannedItemId;
-  readonly threshold: OverBudgetThreshold;
+  readonly threshold: number;
   readonly categoryName: string;
   readonly planName: string;
   readonly actualAmountFormatted: string;
@@ -50,7 +48,7 @@ export class OverBudgetDetectorUseCase {
     });
   }
 
-  private kindOf(threshold: OverBudgetThreshold): NotificationKind {
+  private kindOf(threshold: number): NotificationKind {
     return threshold >= OVER_BUDGET_EXCEEDED_PERCENT ? 'over_budget' : 'over_budget_warning';
   }
 }

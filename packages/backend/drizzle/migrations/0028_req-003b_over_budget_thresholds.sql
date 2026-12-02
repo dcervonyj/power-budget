@@ -1,0 +1,1 @@
+ALTER TABLE "households" ADD COLUMN "over_budget_thresholds" jsonb DEFAULT '[80,100]'::jsonb NOT NULL;

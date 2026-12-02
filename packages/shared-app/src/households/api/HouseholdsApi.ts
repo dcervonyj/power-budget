@@ -5,6 +5,7 @@ import type {
   HouseholdDashboardResponseDto,
   HouseholdInviteResponseDto,
   HouseholdMemberResponseDto,
+  HouseholdNotificationSettingsDto,
   InviteToHouseholdDto,
 } from '../../contract/dto.js';
 
@@ -54,6 +55,30 @@ export class HouseholdsApi {
   async acceptInvite(token: string): Promise<AcceptInviteResponseDto> {
     const body: AcceptInviteDto = { token };
     const res = await this.http.post<AcceptInviteResponseDto>('/households/invites/accept', body);
+
+    return res.data;
+  }
+
+  /** The over-budget email thresholds (percent of the category plan); owner only, a member gets 403. */
+  async notificationSettings(): Promise<HouseholdNotificationSettingsDto> {
+    const res = await this.http.get<HouseholdNotificationSettingsDto>(
+      '/households/notification-settings',
+    );
+
+    return res.data;
+  }
+
+  /** 422 `invalid_over_budget_thresholds` for duplicates; nothing is saved on any rejection. */
+  async saveNotificationSettings(
+    overBudgetThresholds: readonly number[],
+  ): Promise<HouseholdNotificationSettingsDto> {
+    const body: HouseholdNotificationSettingsDto = {
+      overBudgetThresholds: [...overBudgetThresholds],
+    };
+    const res = await this.http.put<HouseholdNotificationSettingsDto>(
+      '/households/notification-settings',
+      body,
+    );
 
     return res.data;
   }

@@ -13,7 +13,7 @@
         <mj-divider border-color="#e53e3e" border-width="2px" />
         <mj-text>Привіт, {{name}}!</mj-text>
         <mj-text>
-          Ваші витрати в категорії <strong>{{category}}</strong> перевищили заплановану суму
+          Ваші витрати в категорії <strong>{{category}}</strong> досягли {{percent}}% запланованої суми
           у плані <strong>{{planName}}</strong>.
         </mj-text>
         <mj-text>

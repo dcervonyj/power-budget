@@ -1,3 +1,4 @@
+import { noopOverBudgetEvaluator } from '../../../test/doubles/NoopOverBudgetEvaluator.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -24,6 +25,12 @@ import { RevokeHouseholdInviteUseCase } from '../../../application/auth/use-case
 import { ListHouseholdInvitesUseCase } from '../../../application/auth/use-cases/ListHouseholdInvitesUseCase.js';
 import { ListHouseholdMembersUseCase } from '../../../application/auth/use-cases/ListHouseholdMembersUseCase.js';
 import type { HouseholdInviteView } from '../../../application/auth/use-cases/HouseholdInviteView.js';
+import { HouseholdAccess } from '../../../application/auth/services/HouseholdAccess.js';
+import {
+  GetHouseholdNotificationSettingsUseCase,
+  UpdateHouseholdNotificationSettingsUseCase,
+} from '../../../application/auth/use-cases/HouseholdNotificationSettingsUseCases.js';
+import type { OverBudgetThresholdRepository } from '../../../domain/notifications/ports.js';
 import { AUTH_THROTTLERS } from '../throttling.js';
 import {
   EmailMismatchError,
@@ -74,6 +81,14 @@ function inviteProviders(mocks: InviteUseCaseMocks): Provider[] {
     { provide: RevokeHouseholdInviteUseCase, useValue: mocks.revoke },
     { provide: ListHouseholdInvitesUseCase, useValue: mocks.list },
     { provide: ListHouseholdMembersUseCase, useValue: mocks.members },
+    {
+      provide: GetHouseholdNotificationSettingsUseCase,
+      useValue: createMock<GetHouseholdNotificationSettingsUseCase>(),
+    },
+    {
+      provide: UpdateHouseholdNotificationSettingsUseCase,
+      useValue: createMock<UpdateHouseholdNotificationSettingsUseCase>(),
+    },
   ];
 }
 
@@ -540,3 +555,166 @@ describe('household invite endpoints (HTTP)', () => {
     },
   );
 });
+
+describe('household notification settings endpoints (HTTP, REQ-003B)', () => {
+  let app: HttpTestApp;
+  let householdRepo: ReturnType<typeof createMock<HouseholdRepository>>;
+  let thresholds: ReturnType<typeof createMock<OverBudgetThresholdRepository>>;
+  const headers = { authorization: bearerFor(ALICE, ALICE_HOUSEHOLD) };
+
+  beforeEach(async () => {
+    householdRepo = createMock<HouseholdRepository>();
+    householdRepo.findMembership.mockResolvedValue(makeMembership('owner'));
+    thresholds = createMock<OverBudgetThresholdRepository>();
+    thresholds.find.mockResolvedValue([80, 100]);
+    const access = new HouseholdAccess(householdRepo);
+    app = await createHttpTestApp({
+      controllers: [HouseholdsController],
+      providers: [
+        { provide: CreateHouseholdUseCase, useValue: createMock<CreateHouseholdUseCase>() },
+        ...inviteProviders(makeInviteMocks()).filter(
+          (provider) => !('provide' in provider) || !isSettingsToken(provider.provide),
+        ),
+        { provide: ExportHouseholdDataUseCase, useValue: createMock<ExportHouseholdDataUseCase>() },
+        {
+          provide: GetHouseholdExportStatusUseCase,
+          useValue: createMock<GetHouseholdExportStatusUseCase>(),
+        },
+        { provide: DeleteHouseholdUseCase, useValue: createMock<DeleteHouseholdUseCase>() },
+        {
+          provide: GetHouseholdNotificationSettingsUseCase,
+          useValue: new GetHouseholdNotificationSettingsUseCase(thresholds, access),
+        },
+        {
+          provide: UpdateHouseholdNotificationSettingsUseCase,
+          useValue: new UpdateHouseholdNotificationSettingsUseCase(
+            thresholds,
+            access,
+            noopOverBudgetEvaluator,
+          ),
+        },
+        { provide: RedisTotpStepUpStore, useValue: createMock<TotpStepUpStore>() },
+        { provide: DrizzleTotpSecretRepository, useValue: createMock<TotpSecretRepository>() },
+      ],
+      imports: [ThrottlerModule.forRoot({ throttlers: [...AUTH_THROTTLERS] })],
+    });
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('GET returns the stored thresholds to the owner', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/households/notification-settings',
+      headers,
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ overBudgetThresholds: [80, 100] });
+    expect(thresholds.find).toHaveBeenCalledWith(ALICE_HOUSEHOLD);
+  });
+
+  it('PUT saves the sorted list for the caller household only', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/households/notification-settings',
+      headers,
+      payload: { overBudgetThresholds: [120, 50] },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ overBudgetThresholds: [50, 120] });
+    expect(thresholds.save).toHaveBeenCalledWith(ALICE_HOUSEHOLD, [50, 120]);
+  });
+
+  it.each([
+    ['empty list', []],
+    ['four values', [1, 2, 3, 4]],
+    ['zero', [0]],
+    ['above 200', [201]],
+    ['a fraction', [80.5]],
+    ['a string', ['80']],
+    ['null', null],
+  ])('PUT rejects %s with 422 and saves nothing', async (_name, overBudgetThresholds) => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/households/notification-settings',
+      headers,
+      payload: { overBudgetThresholds },
+    });
+
+    expect(res.statusCode).toBe(422);
+    expect(thresholds.save).not.toHaveBeenCalled();
+  });
+
+  it('PUT rejects duplicates with 422 invalid_over_budget_thresholds and saves nothing', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/households/notification-settings',
+      headers,
+      payload: { overBudgetThresholds: [80, 80] },
+    });
+
+    expect(res.statusCode).toBe(422);
+    expect(res.json()).toMatchObject({ code: 'invalid_over_budget_thresholds' });
+    expect(thresholds.save).not.toHaveBeenCalled();
+  });
+
+  it('a member gets 403 household_owner_required on GET and PUT and saves nothing', async () => {
+    householdRepo.findMembership.mockResolvedValue(makeMembership('member'));
+
+    const read = await app.inject({
+      method: 'GET',
+      url: '/households/notification-settings',
+      headers,
+    });
+    const write = await app.inject({
+      method: 'PUT',
+      url: '/households/notification-settings',
+      headers,
+      payload: { overBudgetThresholds: [10] },
+    });
+
+    expect(read.statusCode).toBe(403);
+    expect(write.statusCode).toBe(403);
+    expect(write.json()).toMatchObject({ code: 'household_owner_required' });
+    expect(thresholds.save).not.toHaveBeenCalled();
+  });
+
+  it('a caller without a household gets 403 and the lookup never runs for another household', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/households/notification-settings',
+      headers: { authorization: bearerFor(ALICE, null) },
+    });
+
+    expect(res.statusCode).toBe(403);
+    expect(thresholds.find).not.toHaveBeenCalled();
+  });
+
+  it('is tenant isolated: the household comes from the token, never from the request', async () => {
+    householdRepo.findMembership.mockImplementation(async (householdId) =>
+      householdId === ALICE_HOUSEHOLD ? makeMembership('owner') : null,
+    );
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/households/notification-settings?householdId=${BOB_HOUSEHOLD}`,
+      headers,
+      payload: { overBudgetThresholds: [10], householdId: BOB_HOUSEHOLD },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(thresholds.save).toHaveBeenCalledTimes(1);
+    expect(thresholds.save).toHaveBeenCalledWith(ALICE_HOUSEHOLD, [10]);
+  });
+});
+
+function isSettingsToken(token: unknown): boolean {
+  return (
+    token === GetHouseholdNotificationSettingsUseCase ||
+    token === UpdateHouseholdNotificationSettingsUseCase
+  );
+}

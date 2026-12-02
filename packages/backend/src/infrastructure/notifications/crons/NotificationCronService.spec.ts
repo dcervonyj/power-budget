@@ -11,15 +11,18 @@ import {
   type RunWeeklyDigestUseCase,
 } from '../../../application/notifications/use-cases/RunWeeklyDigestUseCase.js';
 import type { RunReconnectRemindersUseCase } from '../../../application/notifications/use-cases/RunReconnectRemindersUseCase.js';
+import type { RetryPendingOverBudgetEvaluationsUseCase } from '../../../application/notifications/use-cases/RetryPendingOverBudgetEvaluationsUseCase.js';
 import { NotificationCronService } from './NotificationCronService.js';
 
 function makeService(pendingIds: NotificationEventId[]): {
   service: NotificationCronService;
   digest: ReturnType<typeof createMock<RunWeeklyDigestUseCase>>;
   queue: ReturnType<typeof createMock<NotificationDispatchQueue>>;
+  retry: ReturnType<typeof createMock<RetryPendingOverBudgetEvaluationsUseCase>>;
 } {
   const digest = createMock<RunWeeklyDigestUseCase>();
   digest.execute.mockResolvedValue({ skipped: [] });
+  const retry = createMock<RetryPendingOverBudgetEvaluationsUseCase>();
   const reminders = createMock<RunReconnectRemindersUseCase>();
   const repo = createMock<NotificationRepository>();
   repo.findPendingBatch.mockResolvedValue(
@@ -28,7 +31,12 @@ function makeService(pendingIds: NotificationEventId[]): {
   const queue = createMock<NotificationDispatchQueue>();
   queue.schedule.mockResolvedValue(undefined);
 
-  return { service: new NotificationCronService(digest, reminders, repo, queue), digest, queue };
+  return {
+    service: new NotificationCronService(digest, reminders, retry, repo, queue),
+    digest,
+    queue,
+    retry,
+  };
 }
 
 describe('NotificationCronService', () => {
@@ -61,6 +69,17 @@ describe('NotificationCronService', () => {
       ['01900000-5b16-7bff-801e-7f18bc3813b4'],
       ['01900000-b506-7e80-8d33-5ecb613c3710'],
     ]);
+  });
+
+  it('retries the pending over-budget checks, then relays what they queued', async () => {
+    const { service, retry, queue } = makeService([
+      NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db'),
+    ]);
+
+    await service.retryOverBudgetChecks();
+
+    expect(retry.execute).toHaveBeenCalledTimes(1);
+    expect(queue.schedule.mock.calls).toEqual([['01900000-81f9-798c-8571-3fded10a77db']]);
   });
 
   it('runs the weekly digest in the Europe/Warsaw zone', async () => {

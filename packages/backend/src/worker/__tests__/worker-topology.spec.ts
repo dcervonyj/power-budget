@@ -121,6 +121,7 @@ describe('worker topology', () => {
         'fx-daily-ingest',
         'household-purge',
         'outbox-relay',
+        'over-budget-retry',
         'period-close',
         'reconnect-reminders',
         'weekly-digest',

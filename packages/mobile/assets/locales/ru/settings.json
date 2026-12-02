@@ -16,5 +16,15 @@
   "settings.biometric.title": "Биометрическая разблокировка",
   "settings.biometric.description": "Запрашивать Face ID, отпечаток пальца или код при открытии приложения.",
   "settings.biometric.reason": "Подтвердите, чтобы включить биометрическую разблокировку",
-  "settings.biometric.error": "Не удалось изменить биометрическую разблокировку. Попробуйте ещё раз."
+  "settings.biometric.error": "Не удалось изменить биометрическую разблокировку. Попробуйте ещё раз.",
+  "settings.notifications.title": "Email-уведомления",
+  "settings.notifications.description": "Мы отправляем письмо, когда категория достигает этих процентов плана. Каждый процент даёт одно письмо на категорию за период плана.",
+  "settings.notifications.thresholds": "Уведомлять при (% плана, до 3, от 1 до 200)",
+  "settings.notifications.loadError": "Не удалось загрузить настройки email-уведомлений.",
+  "settings.notifications.error.empty": "Введите хотя бы один процент.",
+  "settings.notifications.error.tooMany": "Введите не более 3 процентов.",
+  "settings.notifications.error.notInteger": "Только целые числа, например 80, 100.",
+  "settings.notifications.error.outOfRange": "Каждое значение должно быть от 1 до 200.",
+  "settings.notifications.error.duplicate": "Каждое значение можно указать только один раз.",
+  "settings.notifications.error.notOwner": "Изменить это может только владелец домохозяйства."
 }
