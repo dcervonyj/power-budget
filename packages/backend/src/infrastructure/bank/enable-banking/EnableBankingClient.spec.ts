@@ -231,6 +231,23 @@ describe('EnableBankingClient failures', () => {
     },
   );
 
+  it.each(ERROR_FIXTURES)(
+    '%s maps by its error code even when the HTTP status is unrelated (418)',
+    async (name, _status, expected) => {
+      const { client } = clientWith([jsonResponse(fixture(name), 418)]);
+
+      await expect(client.getSession(SESSION_ID)).rejects.toEqual(expected);
+    },
+  );
+
+  it('maps ASPSP_RATE_LIMIT_EXCEEDED on a 422 and on a 500 (not only on 429)', async () => {
+    const body = fixture('error-aspsp-rate-limit-exceeded.json');
+    const { client } = clientWith([jsonResponse(body, 422), jsonResponse(body, 500)]);
+
+    await expect(client.getBalances(UID)).rejects.toEqual(new BankRateLimitedError(null));
+    await expect(client.getBalances(UID)).rejects.toEqual(new BankRateLimitedError(null));
+  });
+
   it('maps an EB error body to the domain error', async () => {
     const { client } = clientWith([jsonResponse(fixture('error-expired-session.json'), 422)]);
 
