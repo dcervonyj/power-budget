@@ -11,15 +11,13 @@
       <mj-column>
         <mj-text font-size="22px" font-weight="bold" color="#e53e3e">⚠️ Budget almost used</mj-text>
         <mj-divider border-color="#e53e3e" border-width="2px" />
-        <mj-text>Hi {{ name }},</mj-text>
+        <mj-text>Hi {{name}},</mj-text>
         <mj-text>
-          Your spending in <strong>{{ category }}</strong> has reached {{ percent }}% of the planned
-          amount in your plan <strong>{{ planName }}</strong
-          >.
+          Your spending in <strong>{{category}}</strong> has reached {{percent}}% of the planned amount in
+          your plan <strong>{{planName}}</strong>.
         </mj-text>
         <mj-text>
-          Current spend: <strong>{{ amount }} {{ currency }}</strong> of
-          <strong>{{ planned }} {{ currency }}</strong>
+          Current spend: <strong>{{amount}} {{currency}}</strong> of <strong>{{planned}} {{currency}}</strong>
         </mj-text>
         <mj-text color="#888888" font-size="13px">
           Log in to Power Budget to review your spending and adjust your plan.

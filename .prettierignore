@@ -4,3 +4,5 @@ dist
 coverage
 *.config.js
 pnpm-lock.yaml
+# Email templates: the renderer needs {{name}} without inner spaces
+*.mjml

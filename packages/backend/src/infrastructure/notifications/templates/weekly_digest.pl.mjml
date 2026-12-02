@@ -9,27 +9,21 @@
   <mj-body background-color="#f4f4f4">
     <mj-section background-color="#ffffff" padding="20px">
       <mj-column>
-        <mj-text font-size="22px" font-weight="bold" color="#2d6a4f"
-          >📊 Tygodniowe podsumowanie budżetu</mj-text
-        >
+        <mj-text font-size="22px" font-weight="bold" color="#2d6a4f">📊 Tygodniowe podsumowanie budżetu</mj-text>
         <mj-divider border-color="#2d6a4f" border-width="2px" />
-        <mj-text>Cześć, {{ name }}!</mj-text>
+        <mj-text>Cześć, {{name}}!</mj-text>
         <mj-text>
-          Oto Twoje podsumowanie wydatków dla <strong>{{ planName }}</strong> ({{ periodStart }} —
-          {{ periodEnd }}):
+          Oto Twoje podsumowanie wydatków dla <strong>{{planName}}</strong>
+          ({{periodStart}} — {{periodEnd}}):
         </mj-text>
         <mj-table>
-          <tr style="background: #f0f0f0">
-            <td style="padding: 8px">Wydano</td>
-            <td style="padding: 8px">
-              <strong>{{ totalSpent }}</strong>
-            </td>
+          <tr style="background:#f0f0f0">
+            <td style="padding:8px">Wydano</td>
+            <td style="padding:8px"><strong>{{totalSpent}}</strong></td>
           </tr>
           <tr>
-            <td style="padding: 8px">Zaplanowano</td>
-            <td style="padding: 8px">
-              <strong>{{ totalPlanned }}</strong>
-            </td>
+            <td style="padding:8px">Zaplanowano</td>
+            <td style="padding:8px"><strong>{{totalPlanned}}</strong></td>
           </tr>
         </mj-table>
         <mj-text color="#888888" font-size="13px">
