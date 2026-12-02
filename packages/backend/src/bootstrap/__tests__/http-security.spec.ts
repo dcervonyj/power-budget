@@ -109,6 +109,16 @@ describe('parseCorsOrigins / buildCorsOptions', () => {
     expect(policy.isAllowed('http://power-budget.pages.dev')).toBe(false);
   });
 
+  it('allows both the custom domain and the pages.dev origin from the render.yaml list', () => {
+    const policy = parseCorsOrigins(
+      'https://app.power-budget.com,https://power-budget.pages.dev,*.power-budget.pages.dev',
+    );
+
+    expect(policy.isAllowed('https://app.power-budget.com')).toBe(true);
+    expect(policy.isAllowed('https://power-budget.pages.dev')).toBe(true);
+    expect(policy.isAllowed('https://evil.power-budget.com')).toBe(false);
+  });
+
   it('does not allow credentials (bearer tokens only)', () => {
     expect(buildCorsOptions({ CORS_ORIGINS: 'https://power-budget.pages.dev' }).credentials).toBe(
       false,
@@ -180,6 +190,20 @@ describe('configureHttpSecurity (HTTP)', () => {
       'https://preview-1.power-budget.pages.dev',
     );
     expect(lookAlike.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('answers a CORS request from the custom domain', async () => {
+    app = await createApp({
+      CORS_ORIGINS: 'https://app.power-budget.com,https://power-budget.pages.dev',
+    });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/ping',
+      headers: { origin: 'https://app.power-budget.com' },
+    });
+
+    expect(res.headers['access-control-allow-origin']).toBe('https://app.power-budget.com');
   });
 
   it('does not answer localhost or other origins on a deployment', async () => {
