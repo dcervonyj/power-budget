@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BankConnectionDto } from '@power-budget/shared-app/contract';
 import { BankConnectionStore } from './BankConnectionStore.js';
-import { pendingConsent } from './consentRedirect.js';
 import { deferred } from '../../test/deferred.js';
 
 const mockGet = vi.fn();
@@ -124,7 +123,6 @@ describe('BankConnectionStore', () => {
       redirectUri: 'https://app/callback',
     });
     expect(consentUrl).toBe('https://bank.example/consent');
-    expect(pendingConsent()).toBe('conn-new');
   });
 
   it('reports a failed connect without clearing the list', async () => {
@@ -163,7 +161,6 @@ describe('BankConnectionStore', () => {
       redirectUri: 'https://app/callback',
     });
     expect(consentUrl).toBe('https://bank.example/renew');
-    expect(pendingConsent()).toBe('conn-anna');
   });
 
   it('marks a connection as refreshing until the refresh and reload are done', async () => {

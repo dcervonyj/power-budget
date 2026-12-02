@@ -1,7 +1,7 @@
 import { apiClient } from '../../../composition.js';
 import React, { useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { clearPendingConsent, pendingConsent } from '../../../application/bank/consentRedirect.js';
+import { connectionIdOfState } from '../../../application/bank/consentRedirect.js';
 import { BankConsentCallbackView } from './BankConsentCallbackView.js';
 
 const FAILED_PATH = '/bank-connections?error=consent_failed';
@@ -14,7 +14,7 @@ export function BankConsentCallbackScreen(): React.JSX.Element {
   const code = searchParams.get('code');
   const state = searchParams.get('state');
   const errorParam = searchParams.get('error');
-  const connectionId = pendingConsent();
+  const connectionId = state === null ? null : connectionIdOfState(state);
   const invalid = errorParam !== null || !code || !state || connectionId === null;
 
   useEffect(() => {
@@ -24,7 +24,6 @@ export function BankConsentCallbackScreen(): React.JSX.Element {
     didRun.current = true;
 
     if (errorParam !== null || !code || !state || connectionId === null) {
-      clearPendingConsent();
       void navigate(FAILED_PATH, { replace: true });
 
       return;
@@ -34,10 +33,8 @@ export function BankConsentCallbackScreen(): React.JSX.Element {
       try {
         const query = new URLSearchParams({ code, state }).toString();
         await apiClient.get(`/bank-connections/${connectionId}/complete?${query}`);
-        clearPendingConsent();
         void navigate('/bank-connections?connected=1', { replace: true });
       } catch {
-        clearPendingConsent();
         void navigate(FAILED_PATH, { replace: true });
       }
     };

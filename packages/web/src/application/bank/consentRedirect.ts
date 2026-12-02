@@ -11,18 +11,14 @@ export function goToConsent(consentUrl: string): void {
   window.location.assign(consentUrl);
 }
 
-const PENDING_CONSENT_KEY = 'pb.bank.pendingConsent';
+const STATE_CONNECTION_ID =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.[^.]+\.[^.]+$/i;
 
-/** The connection a consent is for: the bank's redirect carries only `code` and `state`. */
-export function rememberPendingConsent(connectionId: string): void {
-  window.sessionStorage.setItem(PENDING_CONSENT_KEY, connectionId);
-}
-
-/** The connection of the consent the user just came back from, or null when none is pending. */
-export function pendingConsent(): string | null {
-  return window.sessionStorage.getItem(PENDING_CONSENT_KEY);
-}
-
-export function clearPendingConsent(): void {
-  window.sessionStorage.removeItem(PENDING_CONSENT_KEY);
+/**
+ * The connection an Enable Banking callback belongs to. The bank returns only `code` and `state`;
+ * the state is `<connectionId>.<nonce>.<mac>` and the backend checks the mac, so each callback
+ * names its own connection, however many consents are open in the browser.
+ */
+export function connectionIdOfState(state: string): string | null {
+  return STATE_CONNECTION_ID.exec(state)?.[1] ?? null;
 }
