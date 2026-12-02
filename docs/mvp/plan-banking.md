@@ -508,8 +508,8 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 
 #### SPK-002: Wise personal token + `balances#update` webhook 👤
 - **Effort**: S (~1d)
-- **Description**: Both partners check `wise.com → Settings → API tokens` on their personal profiles. With a temporary Full token, create a `balances#update` subscription to a test HTTPS endpoint (on the VPS from HOST-002, or a temporary tunnel). Make a card payment and capture the payload. Revoke the Full token and check that the subscription still delivers. With a read-only token, call `/v1/profiles`, `/v4/profiles/{id}/balances?types=STANDARD` ⚠ and `/v1/profiles/{id}/activities`.
-- **Blocked by**: — (an HTTPS endpoint is needed: HOST-002 or a tunnel)
+- **Description**: Both partners check `wise.com → Settings → API tokens` on their personal profiles. With a temporary Full token, create a `balances#update` subscription to a test HTTPS endpoint (on `api.power-budget.com` on Render, or a temporary tunnel). Make a card payment and capture the payload. Revoke the Full token and check that the subscription still delivers. With a read-only token, call `/v1/profiles`, `/v4/profiles/{id}/balances?types=STANDARD` ⚠ and `/v1/profiles/{id}/activities`.
+- **Blocked by**: — (an HTTPS endpoint is needed: `api.power-budget.com` on Render (HOST-003) or a tunnel)
 - **Blocks**: WISE-001, WISE-003, WISE-004
 - **Acceptance criteria**:
   - Token availability per person recorded (yes, no, or needs a business profile).
@@ -545,19 +545,19 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 
 ### §3.1 Hosting (`HOST-`)
 
-#### HOST-001: ADR-003 — always-on EU VPS replaces Render free
+#### HOST-001: ADR-003 — Render Starter always-on (the VPS idea was dropped)
 - **Effort**: XS (~0.5d)
 - **Description**: Write the ADR (§2): it supersedes ADR-002's runtime choice and keeps Neon and Cloudflare Pages. Update `docs/mvp/ARCHITECTURE.md` §9/§10 and `CLAUDE.md` (all three agent-instruction files must stay in sync).
 - **Blocked by**: —
-- **Blocks**: HOST-002
+- **Blocks**: none
 - **Acceptance criteria**:
   - ADR merged with a cost table and the rejected alternatives; user sign-off recorded 👤.
 
-#### HOST-002: Provision VPS + Docker Compose deploy 👤
+#### HOST-002: Provision VPS + Docker Compose deploy (superseded 2026-12-02: Render + Cloudflare Pages, see BACKLOG.md)
 - **Effort**: M (~2.5d)
 - **Description**: The user buys the VPS. Set it up: firewall, non-root deploy user, unattended upgrades. Compose services `api`, `worker`, `redis` (AOF on) and `caddy`. A GitHub Actions job builds the image to GHCR and deploys over SSH (`docker compose pull && up -d`, then migrations). Secrets go in a root-only `.env` with mode 600, including the EB private key PEM. Nightly `pg_dump` of Neon to object storage.
 - **Blocked by**: HOST-001
-- **Blocks**: HOST-003, WISE-001, PKOE-002, SYNC-003
+- **Blocks**: none
 - **Acceptance criteria**:
   - `https://api.<domain>/health` is green; a deploy from main runs without manual steps.
   - The worker runs as a separate container; `START_WORKER` no longer needed.
@@ -566,8 +566,8 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 
 #### HOST-003: Domain, Cloudflare DNS, TLS, Email Routing 👤
 - **Effort**: XS (~0.5d)
-- **Description**: The user buys the domain. DNS on Cloudflare; `api.` → VPS (proxied off, or Full-strict TLS); `in.` MX via Email Routing.
-- **Blocked by**: HOST-002 (IP)
+- **Description**: The user buys the domain. DNS on Cloudflare; `app.` → Cloudflare Pages (proxied), `api.` → Render (CNAME, DNS only); `in.` MX via Email Routing.
+- **Blocked by**: none
 - **Blocks**: SPK-004, PKOE-001, BNK-005 (redirect URL host)
 - **Acceptance criteria**:
   - The Wise URL rules are met: HTTPS on 443, a domain, a trusted CA, no redirects.
@@ -576,7 +576,7 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 #### HOST-004: Uptime + ops alerting
 - **Effort**: S (~1d)
 - **Description**: An external uptime check (a free monitor) on `/health` and on the webhook route. Sentry alerts for the conditions in SYNC-009.
-- **Blocked by**: HOST-002
+- **Blocked by**: none
 - **Blocks**: —
 - **Acceptance criteria**:
   - Downtime longer than 5 min pages the user (email or Telegram).
@@ -713,7 +713,7 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
   - Job types for every trigger in §1.3; `jobId = sync:{connectionId}` (dedupe); per-account fetch → ingest v2 in a single DB transaction; freshness columns; the `sync_runs` extension.
   - PSU context only in the job payload, with a 2-minute TTL.
   - The retry policy from §1.9.
-- **Blocked by**: BNK-002, BNK-004, SYNC-002, HOST-002 (always-on)
+- **Blocked by**: BNK-002, BNK-004, SYNC-002
 - **Blocks**: BNK-006, SYNC-004, SYNC-007, M1
 - **Acceptance criteria**:
   - An integration test with the in-memory connector runs 3 scheduled slots and 5 attended refreshes in one day and records exactly 3 unattended units.
@@ -804,7 +804,7 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
   - `X-Delivery-Id` stored;
   - insert into `live_signals`, reply 200 within 1 s;
   - IP allow-list as defence in depth (`45.129.54.0/24`, `45.129.55.0/24`, plus the 3 listed hosts ✅ per research).
-- **Blocked by**: SYNC-008, HOST-002, SPK-002
+- **Blocked by**: SYNC-008, SPK-002
 - **Blocks**: WISE-003, M2
 - **Acceptance criteria**:
   - The fixture from SPK-002 verifies; a tampered body returns 400.
@@ -866,7 +866,7 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 #### PKOE-002: Email ingest endpoint
 - **Effort**: S (~1d)
 - **Description**: `POST /ingest/email`: verify the HMAC and timestamp (±5 min), dedupe on Message-ID, store the encrypted raw email in `live_signals (source = pko_email)`, enqueue the parse. Raw emails are purged after 30 days.
-- **Blocked by**: SYNC-008, HOST-002
+- **Blocked by**: SYNC-008
 - **Blocks**: PKOE-003
 - **Acceptance criteria**:
   - A bad HMAC or stale timestamp returns 401.
