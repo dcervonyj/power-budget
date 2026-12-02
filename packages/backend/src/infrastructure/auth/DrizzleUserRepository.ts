@@ -1,5 +1,5 @@
 import { Inject } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { UserId } from '@power-budget/core';
 import type { User, NewUser, LocaleCode } from '../../domain/auth/entities.js';
@@ -49,6 +49,32 @@ export class DrizzleUserRepository implements UserRepository {
       .update(schema.users)
       .set({ localePreference: locale, updatedAt: new Date() })
       .where(eq(schema.users.id, id));
+  }
+
+  async markEmailVerified(id: UserId, at: Date): Promise<boolean> {
+    const rows = await this.db
+      .update(schema.users)
+      .set({ emailVerifiedAt: at, updatedAt: at })
+      .where(and(eq(schema.users.id, id), isNull(schema.users.emailVerifiedAt)))
+      .returning({ id: schema.users.id });
+
+    return rows.length > 0;
+  }
+
+  async claimUnverifiedAccount(id: UserId, at: Date): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .update(schema.users)
+        .set({ emailVerifiedAt: at, passwordHash: null, updatedAt: at })
+        .where(and(eq(schema.users.id, id), isNull(schema.users.emailVerifiedAt)))
+        .returning({ id: schema.users.id });
+      if (rows.length === 0) {
+        return false;
+      }
+      await tx.delete(schema.totpSecrets).where(eq(schema.totpSecrets.userId, id));
+
+      return true;
+    });
   }
 
   private toEntity(row: schema.SelectUser): User {

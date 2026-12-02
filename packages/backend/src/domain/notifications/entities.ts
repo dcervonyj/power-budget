@@ -14,6 +14,7 @@ export type NotificationKind =
   | 'weekly_digest'
   | 'reconnect_reminder'
   | 'magic_link'
+  | 'email_verification'
   | 'household_invite';
 
 /**

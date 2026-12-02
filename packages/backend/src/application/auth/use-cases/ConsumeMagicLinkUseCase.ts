@@ -1,8 +1,16 @@
 // eslint-disable-next-line no-restricted-imports -- CLN-061 allow-list (temporary, see eslint.layers.js)
 import { createHash } from 'node:crypto';
 import type { UserId } from '@power-budget/core';
-import type { FailedAttemptCounter, MagicLinkTokenRepository } from '../../../domain/auth/ports.js';
-import { MagicLinkExpiredError, TotpInvalidError } from '../../../domain/auth/errors.js';
+import type {
+  FailedAttemptCounter,
+  MagicLinkTokenRepository,
+  UserRepository,
+} from '../../../domain/auth/ports.js';
+import {
+  MagicLinkExpiredError,
+  TotpInvalidError,
+  UserNotFoundError,
+} from '../../../domain/auth/errors.js';
 import type { LoginPolicy } from '../services/LoginPolicy.js';
 
 export interface ConsumeMagicLinkInput {
@@ -24,6 +32,7 @@ const LINK_ATTEMPT_WINDOW_SECONDS = 15 * 60;
 export class ConsumeMagicLinkUseCase {
   constructor(
     private readonly magicLinkTokenRepo: MagicLinkTokenRepository,
+    private readonly userRepo: UserRepository,
     private readonly loginPolicy: LoginPolicy,
     private readonly attemptCounter: FailedAttemptCounter,
   ) {}
@@ -35,14 +44,18 @@ export class ConsumeMagicLinkUseCase {
       throw new MagicLinkExpiredError();
     }
 
+    const user = await this.userRepo.findById(pending.userId);
+    if (user === null) {
+      throw new UserNotFoundError();
+    }
+    // An unverified account's TOTP and password belong to whoever registered the address
+    // first, not to the owner who just proved it by opening this link (AUTH-002), so the
+    // owner is not asked for that TOTP code; it is wiped below once the link is spent.
+    const unverified = user.emailVerifiedAt === null;
+
     // Second factor first: a missing TOTP code must not burn the link (audit H6).
-    try {
-      await this.loginPolicy.assertSecondFactor(pending.userId, input.totp);
-    } catch (error) {
-      if (error instanceof TotpInvalidError) {
-        await this.countWrongCode(tokenHash);
-      }
-      throw error;
+    if (!unverified) {
+      await this.assertSecondFactor(pending.userId, tokenHash, input.totp);
     }
 
     // Atomic consume: of two concurrent requests only one gets a session (audit M9).
@@ -51,7 +64,27 @@ export class ConsumeMagicLinkUseCase {
       throw new MagicLinkExpiredError();
     }
 
+    if (unverified) {
+      // The link proves the address: drop the registrant's password and TOTP, mark it verified.
+      await this.userRepo.claimUnverifiedAccount(consumed.userId, new Date());
+    }
+
     return this.loginPolicy.issueSession(consumed.userId);
+  }
+
+  private async assertSecondFactor(
+    userId: UserId,
+    tokenHash: string,
+    totp: string | undefined,
+  ): Promise<void> {
+    try {
+      await this.loginPolicy.assertSecondFactor(userId, totp);
+    } catch (error) {
+      if (error instanceof TotpInvalidError) {
+        await this.countWrongCode(tokenHash);
+      }
+      throw error;
+    }
   }
 
   /** After MAX_WRONG_CODES_PER_LINK wrong codes the link is gone; a new one must be requested. */

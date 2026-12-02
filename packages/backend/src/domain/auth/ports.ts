@@ -30,6 +30,15 @@ export interface UserRepository {
   findByEmail(email: string): Promise<User | null>;
   create(user: NewUser): Promise<User>;
   updateLocalePreference(id: UserId, locale: LocaleCode): Promise<void>;
+  /** Stamps `emailVerifiedAt` if still null. False when it was already verified. */
+  markEmailVerified(id: UserId, at: Date): Promise<boolean>;
+  /**
+   * The real owner of the address proved it (magic link or Google) while the account was
+   * still unverified, so whoever registered it is not trusted (AUTH-002, pre-hijack): in one
+   * transaction clears the password, deletes the TOTP secret and stamps `emailVerifiedAt`.
+   * False when the account was already verified (nothing changed).
+   */
+  claimUnverifiedAccount(id: UserId, at: Date): Promise<boolean>;
 }
 
 export interface HouseholdRepository {
@@ -200,6 +209,13 @@ export interface MagicLinkTokenRepository {
    * Atomically deletes a live token and returns its user. Null if expired, not
    * found, or already consumed (of two concurrent calls only one gets the user).
    */
+  consume(tokenHash: string): Promise<{ userId: UserId } | null>;
+}
+
+export interface EmailVerificationTokenRepository {
+  /** Replaces the user's open tokens with this one, so only the newest link works. */
+  replaceForUser(token: { tokenHash: string; userId: UserId; expiresAt: Date }): Promise<void>;
+  /** Atomically deletes a live token and returns its user; null if expired, unknown or used. */
   consume(tokenHash: string): Promise<{ userId: UserId } | null>;
 }
 

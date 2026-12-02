@@ -17,6 +17,7 @@ import { RedisRefreshTokenStore, REDIS_CLIENT } from './RedisRefreshTokenStore.j
 import { RedisTotpStepUpStore } from './RedisTotpStepUpStore.js';
 import { RedisFailedAttemptCounter } from './RedisFailedAttemptCounter.js';
 import { DrizzleMagicLinkTokenRepository } from './DrizzleMagicLinkTokenRepository.js';
+import { DrizzleEmailVerificationTokenRepository } from './DrizzleEmailVerificationTokenRepository.js';
 import { DrizzleTotpSecretRepository } from './DrizzleTotpSecretRepository.js';
 import { DrizzleHouseholdInviteRepository } from './DrizzleHouseholdInviteRepository.js';
 import { DrizzleAuthMethodRepository } from './DrizzleAuthMethodRepository.js';
@@ -34,6 +35,7 @@ import { EnvKekEncryption } from './EnvKekEncryption.js';
     DeferredHouseholdExportQueue,
     DrizzleTotpSecretRepository,
     DrizzleMagicLinkTokenRepository,
+    DrizzleEmailVerificationTokenRepository,
     DrizzleHouseholdInviteRepository,
     DrizzleAuthMethodRepository,
     RedisGoogleNonceStore,
@@ -70,6 +72,7 @@ import { EnvKekEncryption } from './EnvKekEncryption.js';
     DeferredHouseholdExportQueue,
     DrizzleTotpSecretRepository,
     DrizzleMagicLinkTokenRepository,
+    DrizzleEmailVerificationTokenRepository,
     DrizzleHouseholdInviteRepository,
     DrizzleAuthMethodRepository,
     RedisGoogleNonceStore,

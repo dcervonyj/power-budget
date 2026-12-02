@@ -5,11 +5,10 @@ import type {
   UserRepository,
   UserRegistrationRepository,
   PasswordHashing,
-  JwtAccessTokenIssuer,
-  RefreshTokenStore,
 } from '../../../domain/auth/ports.js';
 import { EmailAlreadyRegisteredError } from '../../../domain/auth/errors.js';
 import { emailLocalPart } from '../../../domain/auth/email-local-part.js';
+import type { EmailVerificationMailer } from '../services/EmailVerificationMailer.js';
 import type { LocaleCode } from '../../../domain/auth/entities.js';
 
 export interface RegisterUserInput {
@@ -18,21 +17,17 @@ export interface RegisterUserInput {
   readonly locale?: LocaleCode;
 }
 
+/** No session: the account stays unverified until its email link is followed (AUTH-002). */
 export interface RegisterUserOutput {
-  readonly accessToken: string;
-  readonly refreshToken: string;
   readonly userId: UserId;
 }
-
-const REFRESH_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 
 export class RegisterUserUseCase {
   constructor(
     private readonly userRepo: UserRepository,
     private readonly registrationRepo: UserRegistrationRepository,
     private readonly passwordHashing: PasswordHashing,
-    private readonly jwtIssuer: JwtAccessTokenIssuer,
-    private readonly refreshTokenStore: RefreshTokenStore,
+    private readonly verificationMailer: EmailVerificationMailer,
   ) {}
 
   async execute(input: RegisterUserInput): Promise<RegisterUserOutput> {
@@ -60,9 +55,8 @@ export class RegisterUserUseCase {
       household: { id: householdId, name: `${displayName}'s household`, baseCurrency: 'PLN' },
     });
 
-    const accessToken = this.jwtIssuer.issue({ userId, householdId });
-    const refreshToken = await this.refreshTokenStore.issue(userId, REFRESH_TOKEN_TTL_SECONDS);
+    await this.verificationMailer.send(userId);
 
-    return { accessToken, refreshToken, userId };
+    return { userId };
   }
 }

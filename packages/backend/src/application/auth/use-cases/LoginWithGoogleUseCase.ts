@@ -120,8 +120,11 @@ export class LoginWithGoogleUseCase {
     if (!isGoogleAuthoritative(identity)) {
       throw new GoogleAccountLinkUnverifiedError();
     }
-    if (user.emailVerifiedAt === null && user.passwordHash !== null) {
-      throw new GoogleAccountLinkUnverifiedError();
+    // An unverified account with a password was registered by someone who never proved the
+    // address. Google just did, so the registrant is dropped: password and TOTP go, the email
+    // is verified (AUTH-002, pre-hijack).
+    if (user.emailVerifiedAt === null) {
+      await this.userRepo.claimUnverifiedAccount(user.id, new Date());
     }
     await this.authMethodRepo.linkGoogle(user.id, identity.subject);
     // The DB allows one Google subject per user; of two concurrent links only one row wins.

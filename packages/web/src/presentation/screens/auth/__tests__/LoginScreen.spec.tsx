@@ -123,4 +123,20 @@ describe('LoginScreen', () => {
 
     expect(await screen.findByText('invite-route')).toBeInTheDocument();
   });
+
+  it('explains an unverified email on 403 email_not_verified and resends the link', async () => {
+    mockPost
+      .mockRejectedValueOnce(apiError(403, 'email_not_verified'))
+      .mockResolvedValueOnce({ status: 204, data: {}, headers: {} });
+    renderLogin();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByText(/Your email is not verified yet/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Resend the email' }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenLastCalledWith('/auth/verify-email/resend', { email: 'a@b.c' });
+    });
+    expect(await screen.findByText(/we sent a new link/)).toBeInTheDocument();
+  });
 });

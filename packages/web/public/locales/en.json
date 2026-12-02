@@ -473,5 +473,17 @@
   "modal.createPlan.typeHousehold": "Household",
   "modal.createPlan.typeLabel": "Type",
   "modal.createPlan.typePersonal": "Personal",
-  "screen.plansList.profileError": "Failed to load your profile"
+  "screen.plansList.profileError": "Failed to load your profile",
+  "screen.checkEmail.title": "Check your email",
+  "screen.checkEmail.body": "We sent a verification link to {email}. Open it to activate your account, then log in.",
+  "screen.checkEmail.resend": "Resend the email",
+  "screen.checkEmail.resent": "If the account is still waiting for verification, we sent a new link.",
+  "screen.checkEmail.loginLink": "Back to log in",
+  "screen.verifyEmail.title": "Email verification",
+  "screen.verifyEmail.verifying": "Verifying your email…",
+  "screen.verifyEmail.success": "Your email is verified. You can log in now.",
+  "screen.verifyEmail.loginLink": "Log in",
+  "screen.verifyEmail.expired": "This link has expired or was already used. Request a new one below.",
+  "screen.verifyEmail.failed": "Something went wrong. Please try again.",
+  "screen.login.error.emailNotVerified": "Your email is not verified yet. Open the link we emailed you, or request a new one."
 }

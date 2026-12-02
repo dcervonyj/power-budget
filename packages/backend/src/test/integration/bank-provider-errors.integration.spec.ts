@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createMock } from '@golevelup/ts-vitest';
+import { registerVerified } from './test-helpers.js';
 import { startContainers, stopContainers, resetState, getPool } from './setup.js';
 import { createTestApp, TEST_JWT_SECRET } from './app.js';
 import type { BankConnector } from '../../domain/bank/ports.js';
@@ -61,11 +62,7 @@ describe('bank provider errors and the mock switch (CLN-092, real app)', () => {
   });
 
   async function authHeader(target: NestFastifyApplication, email: string) {
-    const res = await target.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email, password: PASSWORD },
-    });
+    const res = await registerVerified(target, { email, password: PASSWORD });
     expect(res.statusCode).toBe(201);
     const { userId, accessToken } = res.json<AuthResponse>();
     // Connecting a bank needs an enrolled second factor; the secret itself is not used here.

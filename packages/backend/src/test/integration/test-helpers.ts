@@ -1,6 +1,9 @@
 import { Pool, type PoolClient } from 'pg';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { LightMyRequestResponse } from 'fastify';
 import * as schema from '../../../drizzle/schema.js';
+import { getPool } from './setup.js';
 
 /**
  * Creates an isolated DB transaction for a test, then rolls it back.
@@ -115,4 +118,33 @@ export async function insertTestHousehold(
   });
 
   return household;
+}
+
+/**
+ * Registers a password user and returns the response of their first login, shaped like the
+ * pre-AUTH-002 register response (`{ userId, accessToken, refreshToken }`): registration now
+ * only creates an unverified account, and password login needs a verified email. The email is
+ * verified straight in the database, as the emailed token's raw value is never stored.
+ */
+export async function registerVerified(
+  app: Pick<NestFastifyApplication, 'inject'>,
+  payload: { email: string; password: string; locale?: string },
+): Promise<LightMyRequestResponse> {
+  const registered = await app.inject({ method: 'POST', url: '/auth/register', payload });
+  if (registered.statusCode !== 201) {
+    return registered;
+  }
+  await getPool().query('UPDATE users SET email_verified_at = now() WHERE lower(email) = $1', [
+    payload.email.toLowerCase(),
+  ]);
+  const login = await app.inject({
+    method: 'POST',
+    url: '/auth/login',
+    payload: { email: payload.email, password: payload.password },
+  });
+  if (login.statusCode !== 201) {
+    return login;
+  }
+
+  return login;
 }

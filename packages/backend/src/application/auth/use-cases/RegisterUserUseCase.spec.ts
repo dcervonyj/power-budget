@@ -5,15 +5,13 @@ import type {
   UserRepository,
   UserRegistrationRepository,
   PasswordHashing,
-  JwtAccessTokenIssuer,
-  RefreshTokenStore,
 } from '../../../domain/auth/ports.js';
 import { RegisterUserUseCase } from './RegisterUserUseCase.js';
 import { EmailAlreadyRegisteredError } from '../../../domain/auth/errors.js';
+import type { EmailVerificationMailer } from '../services/EmailVerificationMailer.js';
 import type { NewUserRegistration, User } from '../../../domain/auth/entities.js';
 
 const TEST_USER_ID = UserId.of('01900000-0000-7000-8000-000000000001');
-const REFRESH_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;
 
 function makeUser(overrides: Partial<User> = {}): User {
   return {
@@ -34,23 +32,15 @@ describe('RegisterUserUseCase', () => {
   let userRepo: ReturnType<typeof createMock<UserRepository>>;
   let registrationRepo: ReturnType<typeof createMock<UserRegistrationRepository>>;
   let passwordHashing: ReturnType<typeof createMock<PasswordHashing>>;
-  let jwtIssuer: ReturnType<typeof createMock<JwtAccessTokenIssuer>>;
-  let refreshTokenStore: ReturnType<typeof createMock<RefreshTokenStore>>;
+  let mailer: ReturnType<typeof createMock<EmailVerificationMailer>>;
   let useCase: RegisterUserUseCase;
 
   beforeEach(() => {
     userRepo = createMock<UserRepository>();
     registrationRepo = createMock<UserRegistrationRepository>();
     passwordHashing = createMock<PasswordHashing>();
-    jwtIssuer = createMock<JwtAccessTokenIssuer>();
-    refreshTokenStore = createMock<RefreshTokenStore>();
-    useCase = new RegisterUserUseCase(
-      userRepo,
-      registrationRepo,
-      passwordHashing,
-      jwtIssuer,
-      refreshTokenStore,
-    );
+    mailer = createMock<EmailVerificationMailer>();
+    useCase = new RegisterUserUseCase(userRepo, registrationRepo, passwordHashing, mailer);
   });
 
   function registeredWith(): NewUserRegistration {
@@ -62,12 +52,10 @@ describe('RegisterUserUseCase', () => {
     return registration;
   }
 
-  it('writes user, household and membership in one registration and returns tokens', async () => {
+  it('writes user, household and membership in one registration and sends the verification email, with no session', async () => {
     userRepo.findByEmail.mockResolvedValue(null);
     passwordHashing.hash.mockResolvedValue('hashed');
     registrationRepo.register.mockResolvedValue();
-    jwtIssuer.issue.mockReturnValue('access-token');
-    refreshTokenStore.issue.mockResolvedValue('refresh-token');
 
     const result = await useCase.execute({
       email: 'alice@example.com',
@@ -92,13 +80,8 @@ describe('RegisterUserUseCase', () => {
       baseCurrency: 'PLN',
     });
     expect(passwordHashing.hash).toHaveBeenCalledWith('password123');
-    expect(jwtIssuer.issue).toHaveBeenCalledWith({ userId: user.id, householdId: household.id });
-    expect(refreshTokenStore.issue).toHaveBeenCalledWith(user.id, REFRESH_TOKEN_TTL_SECONDS);
-    expect(result).toEqual({
-      accessToken: 'access-token',
-      refreshToken: 'refresh-token',
-      userId: user.id,
-    });
+    expect(mailer.send).toHaveBeenCalledWith(user.id);
+    expect(result).toEqual({ userId: user.id });
   });
 
   it('throws EmailAlreadyRegisteredError when email is taken, before hashing', async () => {
@@ -111,7 +94,7 @@ describe('RegisterUserUseCase', () => {
     expect(registrationRepo.register).not.toHaveBeenCalled();
   });
 
-  it('issues no tokens when the registration write fails', async () => {
+  it('sends no verification email when the registration write fails', async () => {
     userRepo.findByEmail.mockResolvedValue(null);
     passwordHashing.hash.mockResolvedValue('hashed');
     registrationRepo.register.mockRejectedValue(new EmailAlreadyRegisteredError());
@@ -119,7 +102,6 @@ describe('RegisterUserUseCase', () => {
     await expect(
       useCase.execute({ email: 'alice@example.com', password: 'password123' }),
     ).rejects.toThrow(EmailAlreadyRegisteredError);
-    expect(jwtIssuer.issue).not.toHaveBeenCalled();
-    expect(refreshTokenStore.issue).not.toHaveBeenCalled();
+    expect(mailer.send).not.toHaveBeenCalled();
   });
 });

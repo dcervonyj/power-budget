@@ -3,7 +3,12 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createHash } from 'node:crypto';
 import { createMock } from '@golevelup/ts-vitest';
 import { UserId } from '@power-budget/core';
-import type { FailedAttemptCounter, MagicLinkTokenRepository } from '../../../domain/auth/ports.js';
+import type {
+  FailedAttemptCounter,
+  MagicLinkTokenRepository,
+  UserRepository,
+} from '../../../domain/auth/ports.js';
+import type { User } from '../../../domain/auth/entities.js';
 import { ConsumeMagicLinkUseCase } from './ConsumeMagicLinkUseCase.js';
 import {
   MagicLinkExpiredError,
@@ -16,6 +21,21 @@ import type { LoginPolicy } from '../services/LoginPolicy.js';
 const TEST_USER_ID = UserId.of('01900000-0000-7000-8000-000000000001');
 const RAW_TOKEN = 'raw-token-value';
 const TOKEN_HASH = createHash('sha256').update(RAW_TOKEN).digest('hex');
+function makeUser(overrides: Partial<User> = {}): User {
+  return {
+    id: TEST_USER_ID,
+    email: 'alice@example.com',
+    displayName: 'alice',
+    localePreference: null,
+    defaultLocale: 'en',
+    passwordHash: 'hashed',
+    emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  };
+}
+
 const SESSION = {
   accessToken: 'access-token',
   refreshToken: 'refresh-token',
@@ -24,16 +44,24 @@ const SESSION = {
 
 describe('ConsumeMagicLinkUseCase', () => {
   let magicLinkTokenRepo: ReturnType<typeof createMock<MagicLinkTokenRepository>>;
+  let userRepo: ReturnType<typeof createMock<UserRepository>>;
   let loginPolicy: ReturnType<typeof createMock<LoginPolicy>>;
   let attemptCounter: ReturnType<typeof createMock<FailedAttemptCounter>>;
   let useCase: ConsumeMagicLinkUseCase;
 
   beforeEach(() => {
     magicLinkTokenRepo = createMock<MagicLinkTokenRepository>();
+    userRepo = createMock<UserRepository>();
+    userRepo.findById.mockResolvedValue(makeUser());
     loginPolicy = createMock<LoginPolicy>();
     loginPolicy.issueSession.mockResolvedValue(SESSION);
     attemptCounter = createMock<FailedAttemptCounter>();
-    useCase = new ConsumeMagicLinkUseCase(magicLinkTokenRepo, loginPolicy, attemptCounter);
+    useCase = new ConsumeMagicLinkUseCase(
+      magicLinkTokenRepo,
+      userRepo,
+      loginPolicy,
+      attemptCounter,
+    );
   });
 
   it('issues a session when the token is live and the second factor passes', async () => {
@@ -115,5 +143,37 @@ describe('ConsumeMagicLinkUseCase', () => {
 
     await expect(useCase.execute({ token: RAW_TOKEN })).rejects.toThrow(MagicLinkExpiredError);
     expect(loginPolicy.issueSession).not.toHaveBeenCalled();
+  });
+
+  it('leaves a verified account untouched', async () => {
+    magicLinkTokenRepo.find.mockResolvedValue({ userId: TEST_USER_ID });
+    magicLinkTokenRepo.consume.mockResolvedValue({ userId: TEST_USER_ID });
+
+    await useCase.execute({ token: RAW_TOKEN });
+
+    expect(userRepo.claimUnverifiedAccount).not.toHaveBeenCalled();
+  });
+
+  it('proves an unverified account by the link: wipes the registrant, skips their TOTP', async () => {
+    userRepo.findById.mockResolvedValue(makeUser({ emailVerifiedAt: null }));
+    magicLinkTokenRepo.find.mockResolvedValue({ userId: TEST_USER_ID });
+    magicLinkTokenRepo.consume.mockResolvedValue({ userId: TEST_USER_ID });
+    // The registrant's TOTP must not lock the owner out.
+    loginPolicy.assertSecondFactor.mockRejectedValue(new TotpRequiredError());
+
+    const result = await useCase.execute({ token: RAW_TOKEN });
+
+    expect(result).toEqual(SESSION);
+    expect(loginPolicy.assertSecondFactor).not.toHaveBeenCalled();
+    expect(userRepo.claimUnverifiedAccount).toHaveBeenCalledWith(TEST_USER_ID, expect.any(Date));
+  });
+
+  it('does not touch the unverified account when the link was already spent', async () => {
+    userRepo.findById.mockResolvedValue(makeUser({ emailVerifiedAt: null }));
+    magicLinkTokenRepo.find.mockResolvedValue({ userId: TEST_USER_ID });
+    magicLinkTokenRepo.consume.mockResolvedValue(null);
+
+    await expect(useCase.execute({ token: RAW_TOKEN })).rejects.toThrow(MagicLinkExpiredError);
+    expect(userRepo.claimUnverifiedAccount).not.toHaveBeenCalled();
   });
 });

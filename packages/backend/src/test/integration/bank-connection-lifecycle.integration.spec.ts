@@ -5,6 +5,7 @@ import { createMock } from '@golevelup/ts-vitest';
 import { uuidv7 } from 'uuidv7';
 import { BankConnectionId } from '@power-budget/core';
 import type { HouseholdId } from '@power-budget/core';
+import { registerVerified } from './test-helpers.js';
 import { startContainers, stopContainers, resetState, getDb, getPool } from './setup.js';
 import { createTestApp } from './app.js';
 import type {
@@ -68,11 +69,7 @@ describe('bank connection lifecycle (CLN-038, real app)', () => {
   });
 
   async function registerOwner(email: string): Promise<Owner> {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email, password: PASSWORD },
-    });
+    const res = await registerVerified(app, { email, password: PASSWORD });
     expect(res.statusCode).toBe(201);
     const { userId, accessToken } = res.json<AuthResponse>();
     const membership = await getPool().query<{ household_id: HouseholdId }>(

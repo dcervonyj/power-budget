@@ -50,15 +50,13 @@ describe('AuthController — register', () => {
       createMock(),
       createMock(),
       createMock(),
+      createMock(),
+      createMock(),
     );
   });
 
-  it('calls RegisterUserUseCase with correct args and returns tokens', async () => {
-    registerUseCase.execute.mockResolvedValue({
-      accessToken: 'access-token',
-      refreshToken: 'refresh-token',
-      userId: TEST_USER_ID,
-    });
+  it('calls RegisterUserUseCase with correct args and returns a verification-required result without tokens', async () => {
+    registerUseCase.execute.mockResolvedValue({ userId: TEST_USER_ID });
 
     const result = await controller.register({
       email: 'alice@example.com',
@@ -66,11 +64,7 @@ describe('AuthController — register', () => {
       locale: 'pl',
     });
 
-    expect(result).toEqual({
-      accessToken: 'access-token',
-      refreshToken: 'refresh-token',
-      userId: TEST_USER_ID,
-    });
+    expect(result).toEqual({ userId: TEST_USER_ID, status: 'verification_required' });
     expect(registerUseCase.execute).toHaveBeenCalledWith({
       email: 'alice@example.com',
       password: 'password123',
@@ -184,6 +178,8 @@ describe('RefreshTokenUseCase wiring — AuthController', () => {
       createMock(),
       createMock(),
       refreshUseCase,
+      createMock(),
+      createMock(),
       createMock(),
     );
   });

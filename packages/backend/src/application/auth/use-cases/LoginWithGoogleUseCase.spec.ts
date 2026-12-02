@@ -136,16 +136,24 @@ describe('LoginWithGoogleUseCase', () => {
     expect(authMethodRepo.linkGoogle).toHaveBeenCalledWith(USER_ID, 'google-sub-1');
   });
 
-  it('refuses to take over a password account whose email was never verified', async () => {
+  it('takes over an unverified password account once Google proves the address (pre-hijack)', async () => {
     userRepo.findByEmail.mockResolvedValue(
       makeUser({ emailVerifiedAt: null, passwordHash: 'argon2-hash' }),
     );
 
-    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(
-      GoogleAccountLinkUnverifiedError,
-    );
-    expect(authMethodRepo.linkGoogle).not.toHaveBeenCalled();
-    expect(loginPolicy.issueSession).not.toHaveBeenCalled();
+    await useCase.execute({ idToken: 't' });
+
+    expect(userRepo.claimUnverifiedAccount).toHaveBeenCalledWith(USER_ID, expect.any(Date));
+    expect(authMethodRepo.linkGoogle).toHaveBeenCalledWith(USER_ID, 'google-sub-1');
+    expect(loginPolicy.issueSession).toHaveBeenCalledWith(USER_ID);
+  });
+
+  it('does not wipe an already verified account', async () => {
+    userRepo.findByEmail.mockResolvedValue(makeUser());
+
+    await useCase.execute({ idToken: 't' });
+
+    expect(userRepo.claimUnverifiedAccount).not.toHaveBeenCalled();
   });
 
   it('refuses an account already linked to a different Google subject', async () => {

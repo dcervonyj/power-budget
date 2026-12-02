@@ -54,6 +54,12 @@ export const SUBJECT_BY_KIND: Record<
     ru: 'Ваша ссылка для входа — Power Budget',
     pl: 'Twój link do logowania — Power Budget',
   },
+  email_verification: {
+    en: 'Verify your email — Power Budget',
+    uk: 'Підтвердіть свою пошту — Power Budget',
+    ru: 'Подтвердите свою почту — Power Budget',
+    pl: 'Potwierdź swój adres e-mail — Power Budget',
+  },
   household_invite: {
     en: 'You are invited to a household — Power Budget',
     uk: 'Запрошення до домогосподарства — Power Budget',

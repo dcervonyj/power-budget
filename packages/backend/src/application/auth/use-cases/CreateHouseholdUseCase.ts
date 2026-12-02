@@ -3,7 +3,11 @@ import { uuidv7 } from 'uuidv7';
 import { HouseholdId, type UserId } from '@power-budget/core';
 import type { Household, NewHousehold } from '../../../domain/auth/entities.js';
 import type { HouseholdRepository, UserRepository } from '../../../domain/auth/ports.js';
-import { AlreadyInHouseholdError } from '../../../domain/auth/errors.js';
+import {
+  AlreadyInHouseholdError,
+  EmailNotVerifiedError,
+  UserNotFoundError,
+} from '../../../domain/auth/errors.js';
 
 export interface CreateHouseholdInput {
   readonly userId: UserId;
@@ -18,6 +22,14 @@ export class CreateHouseholdUseCase {
   ) {}
 
   async execute(input: CreateHouseholdInput): Promise<Household> {
+    const user = await this.userRepo.findById(input.userId);
+    if (user === null) {
+      throw new UserNotFoundError();
+    }
+    if (user.emailVerifiedAt === null) {
+      throw new EmailNotVerifiedError();
+    }
+
     const existingHousehold = await this.householdRepo.findByUserId(input.userId);
     if (existingHousehold !== null) {
       throw new AlreadyInHouseholdError();

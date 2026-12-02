@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
-import { UUID_PATTERN } from './test-helpers.js';
+import { UUID_PATTERN, registerVerified } from './test-helpers.js';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { uuidv7 } from 'uuidv7';
 import { startContainers, stopContainers, resetState, getPool } from './setup.js';
@@ -36,22 +36,14 @@ describe('HTTP hygiene: validation, error codes, bigint money (real app)', () =>
   });
 
   async function register(email: string): Promise<AuthResponse> {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email, password: PASSWORD },
-    });
+    const res = await registerVerified(app, { email, password: PASSWORD });
     expect(res.statusCode).toBe(201);
 
     return res.json<AuthResponse>();
   }
 
   it('rejects an invalid body with 400 and per-field errors', async () => {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email: 'not-an-email', password: 'short' },
-    });
+    const res = await registerVerified(app, { email: 'not-an-email', password: 'short' });
 
     expect(res.statusCode).toBe(400);
     expect(res.json()).toEqual({
@@ -69,10 +61,10 @@ describe('HTTP hygiene: validation, error codes, bigint money (real app)', () =>
   });
 
   it('rejects properties that are not part of the DTO', async () => {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email: 'extra@example.com', password: PASSWORD, isAdmin: true },
+    const res = await registerVerified(app, {
+      email: 'extra@example.com',
+      password: PASSWORD,
+      isAdmin: true,
     });
 
     expect(res.statusCode).toBe(400);
@@ -102,11 +94,7 @@ describe('HTTP hygiene: validation, error codes, bigint money (real app)', () =>
   it('maps a duplicate registration to 409 email_already_registered', async () => {
     await register('twice@example.com');
 
-    const res = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email: 'twice@example.com', password: PASSWORD },
-    });
+    const res = await registerVerified(app, { email: 'twice@example.com', password: PASSWORD });
 
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: 'email_already_registered' });

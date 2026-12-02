@@ -1,7 +1,12 @@
 import { readApiError } from '@power-budget/shared-app';
 
 export type RequestFailure =
-  'tooManyAttempts' | 'emailInUse' | 'invalidCredentials' | 'invalidTotp' | 'other';
+  | 'tooManyAttempts'
+  | 'emailInUse'
+  | 'invalidCredentials'
+  | 'invalidTotp'
+  | 'emailNotVerified'
+  | 'other';
 
 /** Error bodies carry a stable `code` (CLN-002/CLN-004); 409 is a duplicate account. */
 export function classifyAuthError(error: unknown): RequestFailure {
@@ -15,6 +20,9 @@ export function classifyAuthError(error: unknown): RequestFailure {
   }
   if (code === 'totp_invalid') {
     return 'invalidTotp';
+  }
+  if (code === 'email_not_verified') {
+    return 'emailNotVerified';
   }
   if (status === 409) {
     return 'emailInUse';

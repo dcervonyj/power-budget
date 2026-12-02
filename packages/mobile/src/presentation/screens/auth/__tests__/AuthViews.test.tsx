@@ -124,6 +124,10 @@ describe('LoginView', () => {
     ['required', 'Email and password are required.'],
     ['invalidCredentials', 'Invalid email or password.'],
     ['invalidTotp', 'Invalid authenticator code.'],
+    [
+      'emailNotVerified',
+      'Your email is not verified yet. Open the link we emailed you, then log in.',
+    ],
     ['tooManyAttempts', 'Too many attempts. Please wait a few minutes and try again.'],
     ['serverError', 'Something went wrong. Please try again.'],
   ] as const)('announces the %s error as an alert', async (error, text) => {
@@ -165,7 +169,11 @@ describe('RegisterView', () => {
     const onBackToLogin = jest.fn();
     await renderAuth(<RegisterView {...register} sent onBackToLogin={onBackToLogin} />);
 
-    expect(screen.getByText('We sent a confirmation link to anna@example.com.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'We sent a verification link to anna@example.com. Open it to activate your account, then log in.',
+      ),
+    ).toBeTruthy();
     expect(screen.queryByLabelText('Password')).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Back to log in' }));
     expect(onBackToLogin).toHaveBeenCalledTimes(1);

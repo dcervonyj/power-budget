@@ -473,5 +473,17 @@
   "modal.createPlan.typeHousehold": "Сімейний",
   "modal.createPlan.typeLabel": "Тип",
   "modal.createPlan.typePersonal": "Особистий",
-  "screen.plansList.profileError": "Не вдалося завантажити ваш профіль"
+  "screen.plansList.profileError": "Не вдалося завантажити ваш профіль",
+  "screen.checkEmail.title": "Перевірте пошту",
+  "screen.checkEmail.body": "Ми надіслали посилання для підтвердження на {email}. Відкрийте його, щоб активувати обліковий запис, а потім увійдіть.",
+  "screen.checkEmail.resend": "Надіслати лист ще раз",
+  "screen.checkEmail.resent": "Якщо обліковий запис досі очікує підтвердження, ми надіслали нове посилання.",
+  "screen.checkEmail.loginLink": "Назад до входу",
+  "screen.verifyEmail.title": "Підтвердження електронної пошти",
+  "screen.verifyEmail.verifying": "Підтверджуємо вашу пошту…",
+  "screen.verifyEmail.success": "Пошту підтверджено. Тепер можна увійти.",
+  "screen.verifyEmail.loginLink": "Увійти",
+  "screen.verifyEmail.expired": "Посилання прострочене або вже використане. Запросіть нове нижче.",
+  "screen.verifyEmail.failed": "Щось пішло не так. Спробуйте ще раз.",
+  "screen.login.error.emailNotVerified": "Вашу пошту ще не підтверджено. Відкрийте посилання з листа або запросіть нове."
 }

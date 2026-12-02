@@ -48,6 +48,16 @@ const BY_MESSAGE_CODE: Readonly<Record<string, HttpErrorMapping>> = {
     'magic_link_expired',
     'Magic link is invalid or expired',
   ),
+  EMAIL_NOT_VERIFIED: mapping(
+    HttpStatus.FORBIDDEN,
+    'email_not_verified',
+    'Verify your email address first. Check your inbox for the verification link',
+  ),
+  EMAIL_VERIFICATION_EXPIRED: mapping(
+    HttpStatus.GONE,
+    'email_verification_expired',
+    'This verification link is invalid, already used or expired',
+  ),
   USER_NOT_FOUND: mapping(HttpStatus.NOT_FOUND, 'user_not_found', 'User not found'),
   EMAIL_ALREADY_REGISTERED: mapping(
     HttpStatus.CONFLICT,

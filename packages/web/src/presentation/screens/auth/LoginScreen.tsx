@@ -17,6 +17,8 @@ function classifyLoginError(err: unknown): LoginOutcome {
       return 'invalidTotp';
     case 'invalid_credentials':
       return 'invalidCredentials';
+    case 'email_not_verified':
+      return 'emailNotVerified';
     case 'google_account_link_unverified':
       return 'googleLinkUnverified';
     case 'google_challenge_expired':
@@ -40,6 +42,7 @@ export function LoginScreen(): React.JSX.Element {
   const [loginError, setLoginError] = useState<LoginError | null>(null);
   // The Google token waits here while the server asks for the authenticator code.
   const [googleToken, setGoogleToken] = useState<string | null>(null);
+  const [verificationResent, setVerificationResent] = useState(false);
   const [googleRefreshKey, setGoogleRefreshKey] = useState(0);
 
   const finishLogin = async (tokens: AuthTokensDto): Promise<void> => {
@@ -107,7 +110,17 @@ export function LoginScreen(): React.JSX.Element {
     }
   };
 
+  const resendVerification = async (): Promise<void> => {
+    try {
+      await apiClient.post('/auth/verify-email/resend', { email });
+      setVerificationResent(true);
+    } catch {
+      setLoginError('serverError');
+    }
+  };
+
   const onSubmit = (e: React.FormEvent): void => {
+    setVerificationResent(false);
     void handleSubmit(e);
   };
 
@@ -126,6 +139,8 @@ export function LoginScreen(): React.JSX.Element {
       onTotpChange={setTotp}
       onSubmit={onSubmit}
       onGoogleCredential={onGoogleCredential}
+      onResendVerification={() => void resendVerification()}
+      verificationResent={verificationResent}
     />
   );
 }

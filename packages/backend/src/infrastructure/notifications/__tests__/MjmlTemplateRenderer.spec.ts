@@ -40,6 +40,20 @@ describe('MjmlTemplateRenderer', () => {
   );
 
   it.each(LOCALES)(
+    'renders the email_verification template in %s with the verification link',
+    async (locale) => {
+      const link = 'https://power-budget.pages.dev/auth/verify-email?token=abc123&x=1';
+
+      const html = await renderer.render('email_verification', locale, { link });
+
+      expect(html).toContain(
+        'href="https://power-budget.pages.dev/auth/verify-email?token=abc123&amp;x=1"',
+      );
+      expect(html).not.toContain('{{');
+    },
+  );
+
+  it.each(LOCALES)(
     'renders the household_invite template in %s with the link, inviter and household',
     async (locale) => {
       const link = 'https://power-budget.pages.dev/invite/accept?token=abc123';

@@ -5,7 +5,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import Redis from 'ioredis';
 import { generateSync } from 'otplib';
 import { startContainers, stopContainers, resetState, getPool } from './setup.js';
-import { householdIdFromAccessToken } from './test-helpers.js';
+import { householdIdFromAccessToken, registerVerified } from './test-helpers.js';
 import { createTestApp } from './app.js';
 
 interface AuthResponse {
@@ -73,11 +73,7 @@ describe('HTTP auth hardening (real app)', () => {
   });
 
   async function register(email: string): Promise<AuthResponse> {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email, password: PASSWORD },
-    });
+    const res = await registerVerified(app, { email, password: PASSWORD });
     expect(res.statusCode).toBe(201);
 
     return res.json<AuthResponse>();
@@ -363,8 +359,9 @@ describe('HTTP auth hardening (real app)', () => {
         statuses.push(res.statusCode);
       }
 
-      expect(statuses.slice(0, 10)).toEqual(Array.from({ length: 10 }, () => 401));
-      expect(statuses[10]).toBe(429);
+      // registerVerified logs in once, which already used one of the 10 attempts per email.
+      expect(statuses.slice(0, 9)).toEqual(Array.from({ length: 9 }, () => 401));
+      expect(statuses[9]).toBe(429);
     });
 
     it('limits login attempts per IP, whatever the email', async () => {
