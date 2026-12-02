@@ -12,6 +12,7 @@ import {
   UserId,
 } from '@power-budget/core';
 import { testUuid } from '../doubles/testUuid.js';
+import { InMemoryFetchLedger } from '../doubles/InMemoryFetchLedger.js';
 import { makeBankAccount, makeBankConnection } from '../doubles/transactions.js';
 import { getDb, resetState, startContainers, stopContainers } from './setup.js';
 import { insertTestHousehold, insertTestUser } from './test-helpers.js';
@@ -87,6 +88,8 @@ describe('bank sync watermark and retry against real Postgres + Redis (CLN-037)'
     });
     connectionRepo.findById.mockResolvedValue(connection);
     const bankAccountRepo = createMock<BankAccountRepository>();
+    bankAccountRepo.fetchCursor.mockResolvedValue(null);
+    bankAccountRepo.saveFetchCursor.mockResolvedValue(undefined);
     bankAccountRepo.listByConnection.mockResolvedValue([
       makeBankAccount({ id: BankAccountId.of(testUuid('acc-1')), externalId: 'ext-1' }),
     ]);
@@ -94,7 +97,11 @@ describe('bank sync watermark and retry against real Postgres + Redis (CLN-037)'
     connector.listAccounts.mockResolvedValue([
       { externalId: 'ext-1', name: 'Main', iban: null, currency: 'PLN', balanceMinor: 0n },
     ]);
-    connector.fetchTransactions.mockResolvedValue([]);
+    connector.fetchTransactions.mockImplementation(async (input) => {
+      await input.gate?.(input.account.externalId);
+
+      return [];
+    });
     const registry = createMock<BankConnectorRegistry>();
     registry.resolve.mockReturnValue(connector);
     syncRunRepo = new DrizzleSyncRunRepository(getDb());
@@ -104,6 +111,7 @@ describe('bank sync watermark and retry against real Postgres + Redis (CLN-037)'
       syncRunRepo,
       registry,
       createMock<IngestBankTransactionsUseCase>(),
+      new InMemoryFetchLedger(),
     );
   });
 
@@ -144,7 +152,7 @@ describe('bank sync watermark and retry against real Postgres + Redis (CLN-037)'
   it('a failed run does not move the watermark', async () => {
     await processor.process(job());
     const lastSuccess = requireDate(await syncRunRepo.lastSuccessfulAt(connectionId));
-    connector.listAccounts.mockRejectedValueOnce(new Error('bank down'));
+    connector.fetchTransactions.mockRejectedValueOnce(new Error('bank down'));
     await expect(processor.process(job())).rejects.toThrow('bank down');
 
     expect(await syncRunRepo.lastSuccessfulAt(connectionId)).toEqual(lastSuccess);
@@ -170,7 +178,7 @@ describe('bank sync watermark and retry against real Postgres + Redis (CLN-037)'
     });
 
     it('a failing sync job is delayed by the backoff, not retried at once', async () => {
-      connector.listAccounts.mockRejectedValue(new Error('bank down'));
+      connector.fetchTransactions.mockRejectedValue(new Error('bank down'));
       worker = new Worker<BankSyncJobPayload>(QUEUE_NAME, (j) => processor.process(j), {
         connection: { url: redisUrl },
         settings: { backoffStrategy: bullmqBackoffStrategy },
@@ -196,7 +204,7 @@ describe('bank sync watermark and retry against real Postgres + Redis (CLN-037)'
       expect(delayed?.delay).toBe(30_000);
       expect(delayed?.opts.removeOnFail).toEqual(DEFAULT_JOB_OPTIONS.removeOnFail);
       // Exactly one attempt ran: the retry is waiting, not hammering the bank.
-      expect(connector.listAccounts).toHaveBeenCalledTimes(1);
+      expect(connector.fetchTransactions).toHaveBeenCalledTimes(1);
     });
   });
 });

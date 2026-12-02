@@ -33,6 +33,7 @@ function makeConnection(userId: UserId, overrides: Partial<BankConnection> = {})
     expiresAt: null,
     status: 'active',
     disconnectedAt: null,
+    needsAttendedSync: false,
     createdAt: new Date('2026-01-01T00:00:00Z'),
     ...overrides,
   };
@@ -67,7 +68,7 @@ describe('RefreshConnectionUseCase', () => {
       connectionId: CONNECTION_ID,
       householdId: HOUSEHOLD_ID,
       trigger: 'manual',
-      attended: true,
+      attended: false,
     });
   });
 
@@ -103,5 +104,63 @@ describe('RefreshConnectionUseCase', () => {
       useCase.execute({ connectionId: CONNECTION_ID, householdId: HOUSEHOLD_ID, userId: USER_ID }),
     ).rejects.toThrow(BankConnectionInvalidStateError);
     expect(syncQueue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('forwards the caller PSU context so the bank counts the fetch as attended (BNK-006)', async () => {
+    connectionRepo.findById.mockResolvedValue(makeConnection(USER_ID));
+    syncQueue.enqueue.mockResolvedValue({ jobId: 'job-1' });
+    const psu = { ipAddress: '203.0.113.7', userAgent: 'agent', acceptLanguage: 'pl' };
+
+    await useCase.execute({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      userId: USER_ID,
+      psu,
+    });
+
+    expect(syncQueue.enqueue).toHaveBeenCalledExactlyOnceWith({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      trigger: 'manual',
+      attended: true,
+      psu,
+    });
+  });
+
+  it('F6: a manual refresh without PSU context is queued unattended', async () => {
+    connectionRepo.findById.mockResolvedValue(makeConnection(USER_ID));
+    syncQueue.enqueue.mockResolvedValue({ jobId: 'job-1' });
+
+    await useCase.execute({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      userId: USER_ID,
+    });
+
+    expect(syncQueue.enqueue).toHaveBeenCalledExactlyOnceWith({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      trigger: 'manual',
+      attended: false,
+    });
+  });
+
+  it('F11: a PSU context with a blank part is queued unattended and without the context', async () => {
+    connectionRepo.findById.mockResolvedValue(makeConnection(USER_ID));
+    syncQueue.enqueue.mockResolvedValue({ jobId: 'job-1' });
+
+    await useCase.execute({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      userId: USER_ID,
+      psu: { ipAddress: '203.0.113.7', userAgent: '', acceptLanguage: 'pl' },
+    });
+
+    expect(syncQueue.enqueue).toHaveBeenCalledExactlyOnceWith({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      trigger: 'manual',
+      attended: false,
+    });
   });
 });

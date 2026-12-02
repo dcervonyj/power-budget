@@ -93,6 +93,34 @@ describe('WiseBankConnector', () => {
   });
 
   describe('listAccounts', () => {
+    it('F13: asks the gate before each of its two requests and stops at the first refusal', async () => {
+      mockFetchOnce([{ id: 111, type: 'personal' }], []);
+      let asked = 0;
+
+      const result = await connector.listAccounts(
+        FAKE_CONNECTION_ID,
+        FAKE_ENCRYPTED,
+        null,
+        async () => {
+          asked += 1;
+
+          return asked === 1;
+        },
+      );
+
+      expect(result).toEqual([]);
+      expect(asked).toBe(2);
+      expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(1);
+    });
+
+    it('F13: makes no request when the gate refuses the first one', async () => {
+      mockFetchOnce();
+
+      await connector.listAccounts(FAKE_CONNECTION_ID, FAKE_ENCRYPTED, null, async () => false);
+
+      expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
+    });
+
     it('fetches personal profile and borderless accounts, maps each balance to RawBankAccount', async () => {
       const profiles = [
         { id: 111, type: 'personal' },

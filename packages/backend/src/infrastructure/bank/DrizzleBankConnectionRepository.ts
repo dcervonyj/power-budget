@@ -1,5 +1,5 @@
 import { Inject } from '@nestjs/common';
-import { eq, and, isNotNull } from 'drizzle-orm';
+import { eq, and, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { BankConnectionId, UserId, EncryptedString } from '@power-budget/core';
@@ -127,6 +127,65 @@ export class DrizzleBankConnectionRepository implements BankConnectionRepository
       .where(this.inScope(id, scope));
   }
 
+  async markReconnectRequired(id: BankConnectionId, scope: HouseholdScope): Promise<void> {
+    await this.db
+      .update(schema.bankConnections)
+      .set({ status: 'reconnect_required' })
+      .where(this.inScope(id, scope));
+  }
+
+  async setConsentRef(
+    id: BankConnectionId,
+    externalConsentRef: string,
+    scope: HouseholdScope,
+  ): Promise<void> {
+    await this.db
+      .update(schema.bankConnections)
+      .set({ externalConsentRef })
+      .where(this.inScope(id, scope));
+  }
+
+  async tryAcquireSyncLock(
+    id: BankConnectionId,
+    until: Date,
+    scope: HouseholdScope,
+  ): Promise<boolean> {
+    // One atomic statement: the lease is taken only when none is held or the holder's lapsed.
+    const taken = await this.db
+      .update(schema.bankConnections)
+      .set({ syncLockUntil: until })
+      .where(
+        and(
+          this.inScope(id, scope),
+          or(
+            isNull(schema.bankConnections.syncLockUntil),
+            lt(schema.bankConnections.syncLockUntil, sql`now()`),
+          ),
+        ),
+      )
+      .returning({ id: schema.bankConnections.id });
+
+    return taken.length > 0;
+  }
+
+  async releaseSyncLock(id: BankConnectionId, scope: HouseholdScope): Promise<void> {
+    await this.db
+      .update(schema.bankConnections)
+      .set({ syncLockUntil: null })
+      .where(this.inScope(id, scope));
+  }
+
+  async setNeedsAttendedSync(
+    id: BankConnectionId,
+    needs: boolean,
+    scope: HouseholdScope,
+  ): Promise<void> {
+    await this.db
+      .update(schema.bankConnections)
+      .set({ needsAttendedSync: needs })
+      .where(this.inScope(id, scope));
+  }
+
   async findActiveConnections(): Promise<BankConnection[]> {
     const rows = await this.db.select().from(schema.bankConnections).where(this.syncable());
 
@@ -160,6 +219,7 @@ export class DrizzleBankConnectionRepository implements BankConnectionRepository
       expiresAt: row.expiresAt,
       status: row.status,
       disconnectedAt: row.disconnectedAt,
+      needsAttendedSync: row.needsAttendedSync,
       createdAt: row.createdAt,
     };
   }

@@ -264,6 +264,9 @@ export const bankConnections = pgTable(
     lastErrorCode: varchar('last_error_code', { length: 100 }),
     reauthRequiredAt: timestamp('reauth_required_at', { withTimezone: true }),
     disconnectedAt: timestamp('disconnected_at', { withTimezone: true }),
+    // BNK-006: one sync per connection at a time (a lease), and no account known for scheduled syncs.
+    syncLockUntil: timestamp('sync_lock_until', { withTimezone: true }),
+    needsAttendedSync: boolean('needs_attended_sync').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -294,9 +297,14 @@ export const bankAccounts = pgTable(
     name: varchar('name', { length: 255 }).notNull(),
     iban: varchar('iban', { length: 34 }),
     currency: char('currency', { length: 3 }).notNull(),
-    balanceMinor: bigint('balance_minor', { mode: 'bigint' })
-      .notNull()
-      .default(sql`0`),
+    // BNK-006: null = the balance was never fetched (unknown, never shown as 0).
+    balanceMinor: bigint('balance_minor', { mode: 'bigint' }).default(sql`0`),
+    // BNK-006: where a transactions fetch that ran out of PSD2 budget resumes (same date window).
+    fetchCursor: jsonb('fetch_cursor').$type<{
+      key: string;
+      dateFrom: string;
+      startedAt: string;
+    } | null>(),
     lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
     // BNK-003 (bank v2). identificationHash is the stable per-household key (NULL for rows that
     // predate it and for manual accounts); providerAccountUid changes with every session.
@@ -313,6 +321,13 @@ export const bankAccounts = pgTable(
     cooldownUntil: timestamp('cooldown_until', { withTimezone: true }),
     wiseBalanceId: varchar('wise_balance_id', { length: 100 }),
     cardHints: jsonb('card_hints'),
+    // BNK-006: provider rows that failed mapping, by fingerprint (never the row itself).
+    ignoredRows: jsonb('ignored_rows')
+      .$type<
+        Record<string, { reason: string; firstSeenAt: string; lastSeenAt: string; count: number }>
+      >()
+      .notNull()
+      .default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

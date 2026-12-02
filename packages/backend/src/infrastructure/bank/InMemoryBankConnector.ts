@@ -123,6 +123,10 @@ export class InMemoryBankConnector implements BankConnector {
   }
 
   async fetchTransactions(input: FetchTransactionsInput): Promise<RawTransaction[]> {
+    // One request of this account: the sync reserves it before it is made.
+    if (input.gate !== undefined && !(await input.gate(input.account.externalId))) {
+      return [];
+    }
     const script = this.scripts.get(input.account.externalId);
     if (script === undefined) {
       return [];

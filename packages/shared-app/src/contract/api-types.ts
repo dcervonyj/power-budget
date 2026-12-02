@@ -1488,10 +1488,10 @@ export interface components {
       /** @example PLN */
       currency: string;
       /**
-       * @description Balance in minor currency units as an integer string
+       * @description Balance in minor currency units as an integer string; null while never fetched
        * @example 150000
        */
-      balanceMinor: string;
+      balanceMinor: string | null;
       /** @example 2024-06-15T10:00:00.000Z */
       lastSyncedAt: string | null;
       /** @example 2024-06-15T10:00:00.000Z */

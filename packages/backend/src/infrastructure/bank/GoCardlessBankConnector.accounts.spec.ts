@@ -64,4 +64,27 @@ describe('GoCardlessBankConnector.listAccounts', () => {
       BankProviderDataError,
     );
   });
+
+  it('F13: makes no provider request for an account the gate refuses', async () => {
+    stubAccountDetails({ name: 'Main', iban: 'PL1', currency: 'EUR' });
+    const asked: string[] = [];
+
+    const accounts = await connector().listAccounts(CONNECTION_ID, CONSENT, null, async (id) => {
+      asked.push(id);
+
+      return false;
+    });
+
+    expect(asked).toEqual(['acct-1']);
+    expect(accounts).toEqual([]);
+    expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
+  });
+
+  it('F14: reports the balance as unknown, not 0', async () => {
+    stubAccountDetails({ name: 'Main', iban: 'PL1', currency: 'EUR' });
+
+    const [account] = await connector().listAccounts(CONNECTION_ID, CONSENT);
+
+    expect(account?.balanceMinor).toBeNull();
+  });
 });

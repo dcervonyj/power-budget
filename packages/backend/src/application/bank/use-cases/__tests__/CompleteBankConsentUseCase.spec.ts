@@ -38,6 +38,7 @@ function makeConnection(overrides: Partial<BankConnection>): BankConnection {
     expiresAt: null,
     status: 'pending',
     disconnectedAt: null,
+    needsAttendedSync: false,
     createdAt: new Date(),
     ...overrides,
   };

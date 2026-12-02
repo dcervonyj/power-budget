@@ -22,11 +22,15 @@ import {
   UserId,
 } from '@power-budget/core';
 import { testUuid } from '../../../test/doubles/testUuid.js';
+import { InMemoryFetchLedger } from '../../../test/doubles/InMemoryFetchLedger.js';
 import { makeBankAccount, makeBankConnection } from '../../../test/doubles/transactions.js';
 import { IsoDate } from '@power-budget/core';
 
 const CONNECTION_ID = BankConnectionId.of('01900000-78db-7ecf-8203-561e43789f28');
 const HOUSEHOLD_ID = HouseholdId.of('01900000-b56d-7643-8d0f-31b1680a84b6');
+const NOW = new Date('2026-11-10T10:00:00.000Z');
+const PSU = { ipAddress: '203.0.113.7', userAgent: 'agent', acceptLanguage: 'pl' };
+const ATTENDED = { trigger: 'manual', attended: true, psu: PSU } as const;
 const SYNC_RUN_ID = SyncRunId.of('01900000-bc3f-7172-888b-8556e34db1e3');
 
 function makeJob(overrides: Partial<BankSyncJobPayload> = {}): Job<BankSyncJobPayload> {
@@ -75,6 +79,9 @@ describe('BankSyncProcessor', () => {
     connectorRegistry.resolve.mockReturnValue(connector);
     connector.listAccounts.mockResolvedValue([]);
     bankAccountRepo.upsertAll.mockResolvedValue(undefined);
+    bankAccountRepo.ignoredFingerprints.mockResolvedValue(new Set());
+    bankAccountRepo.fetchCursor.mockResolvedValue(null);
+    bankAccountRepo.saveFetchCursor.mockResolvedValue(undefined);
     bankAccountRepo.listByConnection.mockResolvedValue([]);
     ingestUseCase.execute.mockResolvedValue(undefined);
 
@@ -84,6 +91,8 @@ describe('BankSyncProcessor', () => {
       syncRunRepo,
       connectorRegistry,
       ingestUseCase,
+      new InMemoryFetchLedger(),
+      () => NOW,
     );
   });
 
@@ -102,6 +111,7 @@ describe('BankSyncProcessor', () => {
       externalId: 'ext-acc-1',
       name: 'My Account',
       balanceMinor: 10000n,
+      balanceAsOf: NOW,
     });
     const rawTxs: RawTransaction[] = [
       {
@@ -127,7 +137,11 @@ describe('BankSyncProcessor', () => {
     connectionRepo.findById.mockResolvedValue(makeConnection());
     connector.listAccounts.mockResolvedValue([rawAccount]);
     bankAccountRepo.listByConnection.mockResolvedValue([dbAccount]);
-    connector.fetchTransactions.mockResolvedValue(rawTxs);
+    connector.fetchTransactions.mockImplementation(async (input) => {
+      await input.gate?.(input.account.externalId);
+
+      return rawTxs;
+    });
 
     await processor.process(makeJob());
 
@@ -135,7 +149,11 @@ describe('BankSyncProcessor', () => {
       trigger: 'scheduled',
       attended: false,
     });
-    expect(syncRunRepo.finish).toHaveBeenCalledWith(SYNC_RUN_ID, { ok: true, fetched: 1 });
+    expect(syncRunRepo.finish).toHaveBeenCalledWith(SYNC_RUN_ID, {
+      ok: true,
+      fetched: 1,
+      watermarkAt: NOW,
+    });
     expect(ingestUseCase.execute).toHaveBeenCalledOnce();
   });
 
@@ -144,7 +162,13 @@ describe('BankSyncProcessor', () => {
     connector.listAccounts.mockResolvedValue([]);
     bankAccountRepo.listByConnection.mockResolvedValue([]);
 
-    await processor.process(makeJob({ trigger: 'manual', attended: true }));
+    await processor.process(
+      makeJob({
+        trigger: 'manual',
+        attended: true,
+        psu: { ipAddress: '203.0.113.7', userAgent: 'agent', acceptLanguage: 'pl' },
+      }),
+    );
 
     expect(syncRunRepo.start).toHaveBeenCalledWith(CONNECTION_ID, {
       trigger: 'manual',
@@ -155,7 +179,9 @@ describe('BankSyncProcessor', () => {
   it('treats a job queued before BNK-003 (no trigger) as scheduled and unattended', async () => {
     connectionRepo.findById.mockResolvedValue(makeConnection());
     connector.listAccounts.mockResolvedValue([]);
-    bankAccountRepo.listByConnection.mockResolvedValue([]);
+    bankAccountRepo.listByConnection.mockResolvedValue([
+      makeBankAccount({ householdId: HOUSEHOLD_ID, connectionId: CONNECTION_ID, balanceAsOf: NOW }),
+    ]);
     const legacyData: BankSyncJobPayload = {
       connectionId: CONNECTION_ID,
       householdId: HOUSEHOLD_ID,
@@ -204,7 +230,7 @@ describe('BankSyncProcessor', () => {
     connectionRepo.findById.mockResolvedValue(makeConnection());
     connector.listAccounts.mockRejectedValue(error);
 
-    await expect(processor.process(makeJob())).rejects.toThrow('Network error');
+    await expect(processor.process(makeJob(ATTENDED))).rejects.toThrow('Network error');
 
     expect(syncRunRepo.finish).toHaveBeenCalledWith(SYNC_RUN_ID, {
       ok: false,
@@ -217,7 +243,7 @@ describe('BankSyncProcessor', () => {
     connectionRepo.findById.mockResolvedValue(makeConnection());
     connector.listAccounts.mockRejectedValue(new BankProviderDataError('no currency'));
 
-    await expect(processor.process(makeJob())).rejects.toBeInstanceOf(UnrecoverableError);
+    await expect(processor.process(makeJob(ATTENDED))).rejects.toBeInstanceOf(UnrecoverableError);
 
     expect(syncRunRepo.finish).toHaveBeenCalledWith(SYNC_RUN_ID, {
       ok: false,
@@ -306,6 +332,10 @@ describe('BankSyncProcessor', () => {
       dateFrom: new Date('2024-06-01T00:00:00Z'),
       strategy: 'default',
       psu: null,
+      onRejectedRow: expect.any(Function),
+      onResumeKey: expect.any(Function),
+      quarantined: new Set(),
+      gate: expect.any(Function),
     });
   });
 });

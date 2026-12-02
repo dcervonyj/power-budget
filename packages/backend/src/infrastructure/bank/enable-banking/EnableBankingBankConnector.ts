@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { EncryptedString, type BankConnectionId, type UserId } from '@power-budget/core';
 import type { Encryption } from '../../../domain/auth/ports.js';
 import type {
@@ -20,7 +21,9 @@ import type {
   BankConnector,
   FetchBalancesInput,
   FetchTransactionsInput,
+  RequestGate,
 } from '../../../domain/bank/ports.js';
+import { CONNECTION_WIDE_REQUEST } from '../../../domain/bank/ports.js';
 import type { EbAspsp, EbSession } from './EnableBankingDtos.js';
 import type { EnableBankingClient, EnableBankingPsu } from './EnableBankingClient.js';
 import { EnableBankingConsentState } from './EnableBankingConsentState.js';
@@ -122,12 +125,23 @@ export class EnableBankingBankConnector implements BankConnector {
     _connectionId: BankConnectionId,
     consent: EncryptedString,
     psu: PsuContext | null = null,
+    gate?: RequestGate,
   ): Promise<RawBankAccount[]> {
     const payload = await this.decodeConsent(consent);
     const exponents = await this.exponentSource.load();
+    // The session lookup is a provider request about the connection: reserved like any other.
+    if (gate !== undefined && !(await gate(CONNECTION_WIDE_REQUEST))) {
+      return [];
+    }
     const session = await this.client.getSession(payload.sessionId);
+    // A session can answer 200 with an ended status: the consent is over, not the sync broken.
+    this.assertConsentLive(session);
     const accounts: RawBankAccount[] = [];
     for (const account of session.accounts) {
+      if (gate !== undefined && !(await gate(account.uid, 'balance'))) {
+        accounts.push(mapAccount(account, null));
+        continue;
+      }
       const balances = await this.client.getBalances(account.uid, await this.psuOf(payload, psu));
       const balanceMinor = pickBalance(balances, account.currency ?? '', exponents);
       accounts.push(mapAccount(account, balanceMinor));
@@ -143,12 +157,33 @@ export class EnableBankingBankConnector implements BankConnector {
       input.account.externalId,
       { dateFrom: input.dateFrom.toISOString().slice(0, 10), strategy: input.strategy },
       await this.psuOf(payload, input.psu),
+      {
+        beforePage: input.gate === undefined ? undefined : () => this.gateOf(input),
+        resumeKey: input.resumeKey,
+        onResumeKey: input.onResumeKey,
+      },
     );
 
     // Scheduled rows are not transactions yet: drop them on the wire status, before mapping.
-    return rows
-      .filter((row) => row.status !== 'SCHD')
-      .map((row) => mapTransaction(input.account.externalId, row, exponents));
+    const mapped: RawTransaction[] = [];
+    const candidates = rows.filter((row) => row.status !== 'SCHD');
+    for (const [index, row] of candidates.entries()) {
+      const fingerprint = fingerprintOf(row);
+      if (input.quarantined?.has(fingerprint) === true) {
+        continue;
+      }
+      try {
+        mapped.push(mapTransaction(input.account.externalId, row, exponents));
+      } catch (error) {
+        // One malformed row must not block the account: skip it and say so, the rest syncs.
+        if (!(error instanceof BankProviderDataError) || input.onRejectedRow === undefined) {
+          throw error;
+        }
+        input.onRejectedRow({ index, reason: error.detail, fingerprint });
+      }
+    }
+
+    return mapped;
   }
 
   async fetchBalances(input: FetchBalancesInput): Promise<RawBalance[]> {
@@ -185,6 +220,17 @@ export class EnableBankingBankConnector implements BankConnector {
       if (!(error instanceof BankConsentEndedError)) {
         throw error;
       }
+    }
+  }
+
+  private gateOf(input: FetchTransactionsInput): Promise<boolean> {
+    return input.gate === undefined ? Promise.resolve(true) : input.gate(input.account.externalId);
+  }
+
+  private assertConsentLive(session: EbSession): void {
+    const status = mapSessionStatus(session, this.now());
+    if (status === 'expired' || status === 'revoked' || status === 'closed') {
+      throw new BankConsentEndedError(status);
     }
   }
 
@@ -307,4 +353,9 @@ function isAspspRef(value: unknown): value is ConsentPayload['aspsp'] {
     'country' in value &&
     typeof value.country === 'string'
   );
+}
+
+/** The identity of a raw provider row across fetches; a hash, so nothing of the row is kept. */
+function fingerprintOf(row: unknown): string {
+  return createHash('sha256').update(JSON.stringify(row)).digest('hex');
 }

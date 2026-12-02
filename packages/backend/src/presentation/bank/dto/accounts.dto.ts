@@ -62,7 +62,7 @@ export function toAccountDto(account: Account): AccountDto {
         name: account.name,
         currency: account.currency,
         connectionId: account.connectionId,
-        balance: toMoneyDto(account.balance),
+        balance: account.balance === null ? null : toMoneyDto(account.balance),
         lastSyncedAt: account.lastSyncedAt === null ? null : account.lastSyncedAt.toISOString(),
         createdAt: account.createdAt.toISOString(),
       };

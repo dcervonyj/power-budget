@@ -5,6 +5,7 @@ import { TransactionsModule } from '../transactions/TransactionsModule.js';
 import { DrizzleBankConnectionRepository } from './DrizzleBankConnectionRepository.js';
 import { DrizzleBankAccountRepository } from './DrizzleBankAccountRepository.js';
 import { DrizzleSyncRunRepository } from './DrizzleSyncRunRepository.js';
+import { DrizzleBankFetchLedgerRepository } from './DrizzleBankFetchLedgerRepository.js';
 import { InMemoryBankConnectorRegistry } from './InMemoryBankConnectorRegistry.js';
 import { BullMQBankSyncQueue } from './BullMQBankSyncQueue.js';
 import { BankSyncProcessor } from './BankSyncProcessor.js';
@@ -22,7 +23,7 @@ import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-c
 import { DrizzleTransactionRepository } from '../transactions/DrizzleTransactionRepository.js';
 
 /**
- * Worker-only: the bank-sync BullMQ processor and the 4-hourly scheduling cron.
+ * Worker-only: the bank-sync BullMQ processor and the 6-hourly scheduling cron.
  * Imported by WorkerModule only, never by the API module graph.
  */
 @Module({
@@ -68,6 +69,7 @@ import { DrizzleTransactionRepository } from '../transactions/DrizzleTransaction
         DrizzleSyncRunRepository,
         InMemoryBankConnectorRegistry,
         IngestBankTransactionsUseCase,
+        DrizzleBankFetchLedgerRepository,
       ],
       useFactory: (
         connectionRepo: DrizzleBankConnectionRepository,
@@ -75,6 +77,7 @@ import { DrizzleTransactionRepository } from '../transactions/DrizzleTransaction
         syncRunRepo: DrizzleSyncRunRepository,
         connectorRegistry: InMemoryBankConnectorRegistry,
         ingestUseCase: IngestBankTransactionsUseCase,
+        fetchLedger: DrizzleBankFetchLedgerRepository,
       ) =>
         new BankSyncProcessor(
           connectionRepo,
@@ -82,6 +85,7 @@ import { DrizzleTransactionRepository } from '../transactions/DrizzleTransaction
           syncRunRepo,
           connectorRegistry,
           ingestUseCase,
+          fetchLedger,
         ),
     },
     {

@@ -164,11 +164,13 @@ describe('Integration: bank v2 repositories (BNK-003)', () => {
 
     await asTenant(A, () => repo.record(entry));
 
-    expect(
-      await asTenant(A, () =>
-        repo.countUnattendedSince(A.accountId, 'transactions', new Date('2026-10-26T00:00:00Z')),
-      ),
-    ).toBe(1);
+    // The recorded row counts: with 1 of 4 unattended slots used, 3 more are granted, then none.
+    const later = { ...entry, httpStatus: null };
+    const decisions = [];
+    for (let i = 0; i < 4; i += 1) {
+      decisions.push((await asTenant(A, () => repo.reserveUnattended(later))).granted);
+    }
+    expect(decisions).toEqual([true, true, true, false]);
     await expect(
       asTenant(A, () => repo.record({ ...entry, accountId: B.accountId })),
     ).rejects.toMatchObject({ cause: { code: '42501' } });

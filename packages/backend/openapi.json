@@ -4033,7 +4033,8 @@
           },
           "balanceMinor": {
             "type": "string",
-            "description": "Balance in minor currency units as an integer string",
+            "nullable": true,
+            "description": "Balance in minor currency units as an integer string; null while never fetched",
             "example": "150000"
           },
           "lastSyncedAt": {

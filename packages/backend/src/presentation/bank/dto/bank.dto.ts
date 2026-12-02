@@ -78,10 +78,11 @@ export class BankAccountDto {
 
   @ApiProperty({
     type: String,
-    description: 'Balance in minor currency units as an integer string',
+    nullable: true,
+    description: 'Balance in minor currency units as an integer string; null while never fetched',
     example: '150000',
   })
-  balanceMinor!: string;
+  balanceMinor!: string | null;
 
   @ApiProperty({ type: String, nullable: true, example: '2024-06-15T10:00:00.000Z' })
   lastSyncedAt!: string | null;
@@ -97,7 +98,7 @@ export function toBankAccountDto(account: BankAccount): BankAccountDto {
     name: account.name,
     iban: account.iban,
     currency: account.currency,
-    balanceMinor: minorUnitsToString(account.balanceMinor),
+    balanceMinor: account.balanceMinor === null ? null : minorUnitsToString(account.balanceMinor),
     lastSyncedAt: account.lastSyncedAt === null ? null : account.lastSyncedAt.toISOString(),
     createdAt: account.createdAt.toISOString(),
   };
