@@ -15,6 +15,7 @@ function makeConn(overrides: Partial<BankConnection> = {}): BankConnection {
     expiresAt: null,
     status: 'active',
     disconnectedAt: null,
+    needsAttendedSync: false,
     createdAt: new Date(),
     ...overrides,
   };

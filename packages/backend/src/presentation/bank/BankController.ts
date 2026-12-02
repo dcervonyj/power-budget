@@ -12,7 +12,11 @@ import {
   UseGuards,
   NotFoundException,
   ForbiddenException,
+  Req,
 } from '@nestjs/common';
+import type { FastifyRequest } from 'fastify';
+import type { PsuContext } from '../../domain/bank/entities.js';
+import { validPsu } from '../../domain/bank/psu.js';
 import {
   ApiTags,
   ApiOperation,
@@ -225,6 +229,7 @@ export class BankController {
   async refreshConnection(
     @Param('id', UUID_V7_PIPE) id: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Req() req: FastifyRequest,
   ): Promise<BankRefreshEnqueuedDto> {
     if (!user.householdId) {
       throw new ForbiddenException('No household');
@@ -235,6 +240,7 @@ export class BankController {
         connectionId: BankConnectionId.of(id),
         householdId: user.householdId,
         userId: user.userId,
+        ...psuOf(req),
       });
 
       return toBankRefreshEnqueuedDto(output);
@@ -357,4 +363,16 @@ export class BankController {
 
     return accounts.map(toBankAccountDto);
   }
+}
+
+/** The caller's request context as PSU headers; absent when the request carries none of it. */
+function psuOf(req: FastifyRequest): { psu?: PsuContext } {
+  const userAgent = req.headers['user-agent'];
+  const acceptLanguage = req.headers['accept-language'];
+  if (typeof userAgent !== 'string' || typeof acceptLanguage !== 'string') {
+    return {};
+  }
+  const psu = validPsu({ ipAddress: req.ip, userAgent, acceptLanguage });
+
+  return psu === undefined ? {} : { psu };
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "bank_accounts" ADD COLUMN "ignored_rows" jsonb DEFAULT '{}'::jsonb NOT NULL;

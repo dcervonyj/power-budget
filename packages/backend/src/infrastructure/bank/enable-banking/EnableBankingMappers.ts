@@ -92,7 +92,7 @@ export function mapAspsp(aspsp: EbAspsp): BankCatalogEntry {
 }
 
 /** The account as the sync stores it; `balanceMinor` is the balance picked by `pickBalance`. */
-export function mapAccount(account: EbAccount, balanceMinor: bigint): RawBankAccount {
+export function mapAccount(account: EbAccount, balanceMinor: bigint | null): RawBankAccount {
   if (account.currency === null) {
     throw new BankProviderDataError('account has no currency');
   }

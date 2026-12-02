@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { BankConnectionId, HouseholdId, UserId } from '@power-budget/core';
+import { BankAccountId, BankConnectionId, HouseholdId, UserId } from '@power-budget/core';
 import * as schema from '../../../drizzle/schema.js';
 import type { RawBankAccount } from '../../domain/bank/entities.js';
 import { runInDbScope } from '../../infrastructure/database/DbScope.js';
@@ -84,7 +84,7 @@ interface BankAccountRow {
   connection_id: string;
   owner_user_id: string;
   identification_hash: string | null;
-  balance: string;
+  balance: string | null;
 }
 
 async function rows(householdId: HouseholdId) {
@@ -232,5 +232,86 @@ describe('Integration: bank account upsert by identification_hash (BNK-004 D7)',
       'bank_accounts_legacy_external_unique',
     ]);
     expect(r.rows[1]?.indexdef).toContain('WHERE (identification_hash IS NULL)');
+  });
+
+  it('F4: stores a rejected row once by fingerprint, a repeat only raises its count', async () => {
+    await upsert(A, A.owner, [account()]);
+    const [stored] = await rows(A.householdId);
+    const accountId = BankAccountId.of(stored?.id ?? '');
+    const scope = { householdId: A.householdId };
+    const bad = { index: 0, reason: 'bad amount', fingerprint: 'fp-1' };
+    const record = (at: string) =>
+      runInDbScope({ kind: 'household', householdId: A.householdId, userId: A.owner.userId }, () =>
+        repo.recordIgnoredRows(accountId, [bad], new Date(at), scope),
+      );
+
+    const first = await record('2026-11-10T06:00:00Z');
+    const repeat = await record('2026-11-10T12:00:00Z');
+
+    const r = await fixtures.query<{ ignored_rows: unknown }>(
+      'SELECT ignored_rows FROM bank_accounts WHERE id = $1',
+      [accountId],
+    );
+    const fingerprints = await runInDbScope(
+      { kind: 'household', householdId: A.householdId, userId: A.owner.userId },
+      () => repo.ignoredFingerprints(accountId, scope),
+    );
+    expect(fingerprints).toEqual(new Set(['fp-1']));
+    expect([first, repeat]).toEqual([1, 0]);
+    expect(r.rows[0]?.ignored_rows).toEqual({
+      'fp-1': {
+        reason: 'bad amount',
+        firstSeenAt: '2026-11-10T06:00:00.000Z',
+        lastSeenAt: '2026-11-10T12:00:00.000Z',
+        count: 2,
+      },
+    });
+  });
+
+  it('F8: an upsert without a balance keeps the stored one (hashed and legacy accounts)', async () => {
+    await upsert(A, A.owner, [
+      account({ balanceMinor: 700n }),
+      account({ externalId: 'legacy-1', identificationHash: undefined, balanceMinor: 800n }),
+    ]);
+
+    await upsert(A, A.owner, [
+      account({ balanceMinor: null }),
+      account({ externalId: 'legacy-1', identificationHash: undefined, balanceMinor: null }),
+    ]);
+
+    const after = await rows(A.householdId);
+    expect(after.map((r) => r.balance).sort()).toEqual(['700', '800']);
+  });
+
+  it('F14: a first-seen account without a fetched balance is stored and listed as unknown, not 0', async () => {
+    await upsert(A, A.owner, [
+      account({ balanceMinor: null }),
+      account({ externalId: 'legacy-1', identificationHash: undefined, balanceMinor: null }),
+    ]);
+
+    expect((await rows(A.householdId)).map((r) => r.balance)).toEqual([null, null]);
+    const listed = await runInDbScope(
+      { kind: 'household', householdId: A.householdId, userId: A.owner.userId },
+      () => repo.listByConnection(A.owner.connectionId, { householdId: A.householdId }),
+    );
+    expect(listed.map((a) => a.balanceMinor)).toEqual([null, null]);
+  });
+
+  it('F12: stores, returns and clears the fetch cursor of an account', async () => {
+    await upsert(A, A.owner, [account()]);
+    const scope = { householdId: A.householdId };
+    const [row] = await rows(A.householdId);
+    const id = BankAccountId.of(row?.id ?? '');
+    const inScope = <T>(fn: () => Promise<T>): Promise<T> =>
+      runInDbScope({ kind: 'household', householdId: A.householdId, userId: A.owner.userId }, fn);
+
+    expect(await inScope(() => repo.fetchCursor(id, scope))).toBeNull();
+    await inScope(() => repo.saveFetchCursor(id, { key: 'k4', dateFrom: '2026-11-01' }, scope));
+    expect(await inScope(() => repo.fetchCursor(id, scope))).toEqual({
+      key: 'k4',
+      dateFrom: '2026-11-01',
+    });
+    await inScope(() => repo.saveFetchCursor(id, null, scope));
+    expect(await inScope(() => repo.fetchCursor(id, scope))).toBeNull();
   });
 });

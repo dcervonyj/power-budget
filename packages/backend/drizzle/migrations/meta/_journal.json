@@ -211,6 +211,27 @@
       "when": 1796235918849,
       "tag": "0029_req-003b_over_budget_evaluation_pending",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796237374476,
+      "tag": "0030_bnk-006_ignored_rows",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796237375476,
+      "tag": "0031_bnk-006_unknown_balance_fetch_cursor",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796237376476,
+      "tag": "0032_bnk-006_sync_lock_needs_attended",
+      "breakpoints": true
     }
   ]
 }

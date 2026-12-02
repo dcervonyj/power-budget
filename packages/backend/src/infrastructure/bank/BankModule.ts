@@ -15,6 +15,7 @@ import { DrizzleCurrencyExponentSource } from './DrizzleCurrencyExponentSource.j
 import { createEnableBankingConnector } from './enable-banking/createEnableBankingConnector.js';
 import { StubSyncRunRepository } from './StubSyncRunRepository.js';
 import { DrizzleSyncRunRepository } from './DrizzleSyncRunRepository.js';
+import { DrizzleBankFetchLedgerRepository } from './DrizzleBankFetchLedgerRepository.js';
 import { BullMQBankSyncQueue } from './BullMQBankSyncQueue.js';
 import { RedisBankCatalogCache } from './RedisBankCatalogCache.js';
 
@@ -31,6 +32,7 @@ import { RedisBankCatalogCache } from './RedisBankCatalogCache.js';
     DrizzleAccountRepository,
     StubSyncRunRepository,
     DrizzleSyncRunRepository,
+    DrizzleBankFetchLedgerRepository,
     BullMQBankSyncQueue,
     RedisBankCatalogCache,
     DrizzleCurrencyExponentSource,
@@ -78,6 +80,7 @@ import { RedisBankCatalogCache } from './RedisBankCatalogCache.js';
     DrizzleAccountRepository,
     StubSyncRunRepository,
     DrizzleSyncRunRepository,
+    DrizzleBankFetchLedgerRepository,
     BullMQBankSyncQueue,
     RedisBankCatalogCache,
     InMemoryBankConnectorRegistry,

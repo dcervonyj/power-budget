@@ -10,7 +10,7 @@ const CONN_A = BankConnectionId.of('01900000-56de-73cd-85a3-120bb4d80098');
 const CONN_B = BankConnectionId.of('01900000-dcc1-70bf-8cb6-85cec8cdd223');
 
 describe('BankSyncSchedulerService', () => {
-  it('enqueues every active connection with the 4-hour UTC slot as scheduledAt', async () => {
+  it('enqueues every active connection with the 6-hour UTC slot as scheduledAt', async () => {
     const useCase = createMock<BankSyncSchedulerUseCase>();
     useCase.execute.mockResolvedValue([
       { connectionId: CONN_A, householdId: HOUSEHOLD_ID },
@@ -20,10 +20,10 @@ describe('BankSyncSchedulerService', () => {
     queue.enqueue.mockResolvedValue({ jobId: 'j' });
     const service = new BankSyncSchedulerService(useCase, queue);
 
-    // A tick that fires a few seconds late still lands in the 08:00 slot.
-    await service.scheduleBankSync(new Date('2026-10-21T08:00:07.250Z'));
+    // A tick that fires a few seconds late still lands in the 06:00 slot.
+    await service.scheduleBankSync(new Date('2026-10-21T06:00:07.250Z'));
 
-    const slot = new Date('2026-10-21T08:00:00.000Z');
+    const slot = new Date('2026-10-21T06:00:00.000Z');
     expect(queue.enqueue.mock.calls).toEqual([
       [
         {
@@ -57,7 +57,7 @@ describe('BankSyncSchedulerService', () => {
     queue.enqueue.mockResolvedValueOnce({ jobId: 'j' });
     const service = new BankSyncSchedulerService(useCase, queue);
 
-    await expect(service.scheduleBankSync(new Date('2026-10-21T08:00:00.000Z'))).rejects.toThrow(
+    await expect(service.scheduleBankSync(new Date('2026-10-21T06:00:00.000Z'))).rejects.toThrow(
       '1 of 2 bank sync enqueue(s) failed',
     );
 

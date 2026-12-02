@@ -21,6 +21,7 @@ function makeConnection(id: string, status: BankConnection['status']): BankConne
     expiresAt: null,
     status,
     disconnectedAt: null,
+    needsAttendedSync: false,
     createdAt: new Date('2026-10-26T00:00:00Z'),
   };
 }

@@ -56,6 +56,8 @@ export interface BankConnection {
   readonly expiresAt: Date | null;
   readonly status: BankConnectionStatus;
   readonly disconnectedAt: Date | null;
+  /** No account is known and a scheduled sync cannot list: an attended sync must discover them. */
+  readonly needsAttendedSync: boolean;
   readonly createdAt: Date;
 }
 
@@ -76,7 +78,10 @@ export interface BankAccount {
   readonly name: string;
   readonly iban: string | null;
   readonly currency: string;
-  readonly balanceMinor: bigint;
+  /** Null: the balance was never fetched, so it is unknown (never shown as 0). */
+  readonly balanceMinor: bigint | null;
+  /** When the balance was last fetched from the bank; null while it is unknown. */
+  readonly balanceAsOf: Date | null;
   readonly lastSyncedAt: Date | null;
   readonly createdAt: Date;
 }
@@ -97,7 +102,8 @@ interface AccountBase {
 export interface ConnectedAccount extends AccountBase {
   readonly kind: 'bank';
   readonly connectionId: BankConnectionId;
-  readonly balance: Money;
+  /** Null for a bank account whose balance was never fetched. */
+  readonly balance: Money | null;
   readonly lastSyncedAt: Date | null;
 }
 
@@ -121,7 +127,8 @@ export interface RawBankAccount {
   readonly name: string;
   readonly iban: string | null;
   readonly currency: string;
-  readonly balanceMinor: bigint;
+  /** Null when this sync did not fetch the balance: the stored one stays. */
+  readonly balanceMinor: bigint | null;
   /**
    * The bank's stable account key (Enable Banking `identification_hash`): the same account keeps it
    * across consents while `externalId` changes with each session. Absent for the legacy connectors.

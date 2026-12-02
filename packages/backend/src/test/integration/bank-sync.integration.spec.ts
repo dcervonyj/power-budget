@@ -1,5 +1,6 @@
 import { noopOverBudgetEvaluator } from '../doubles/NoopOverBudgetEvaluator.js';
 import 'reflect-metadata';
+import { DrizzleBankFetchLedgerRepository } from '../../infrastructure/bank/DrizzleBankFetchLedgerRepository.js';
 import { makeBankSyncJob } from '../doubles/bankSyncJob.js';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
@@ -44,8 +45,10 @@ const ACCOUNT_EXTERNAL_ID = 'ext-1';
 class RecordingConnector extends InMemoryBankConnector {
   readonly fetches: FetchTransactionsInput[] = [];
   listAccountsError: Error | null = null;
+  listCalls = 0;
 
   override async listAccounts(): Promise<RawBankAccount[]> {
+    this.listCalls += 1;
     if (this.listAccountsError !== null) {
       throw this.listAccountsError;
     }
@@ -161,12 +164,15 @@ function script(transactions: readonly RawTransaction[]): void {
   });
 }
 
-function runJob(since?: string): Promise<void> {
+function runJob(since?: string, attended = false): Promise<void> {
   const payload: BankSyncJobPayload = {
     connectionId,
     householdId,
-    trigger: 'scheduled',
-    attended: false,
+    trigger: attended ? 'manual' : 'scheduled',
+    attended,
+    ...(attended
+      ? { psu: { ipAddress: '203.0.113.7', userAgent: 'agent', acceptLanguage: 'pl' } }
+      : {}),
     ...(since === undefined ? {} : { since }),
   };
 
@@ -254,6 +260,12 @@ describe('Integration: bank sync pipeline, processor to transactions (CLN-055)',
       [plannedItemId, planId, householdId, uuidv7()],
     );
 
+    // Unattended syncs never list accounts (BNK-006 round 4): the account is already known.
+    await fixtures.query(
+      `INSERT INTO bank_accounts (id, household_id, connection_id, owner_user_id, external_id, name, currency, balance_minor)
+       VALUES ($1, $2, $3, $4, $5, 'Main', 'PLN', NULL)`,
+      [uuidv7(), householdId, connectionId, userId, ACCOUNT_EXTERNAL_ID],
+    );
     connector = new RecordingConnector(PROVIDER, { now: () => now });
     const registry = new InMemoryBankConnectorRegistry();
     registry.register(connector);
@@ -272,6 +284,7 @@ describe('Integration: bank sync pipeline, processor to transactions (CLN-055)',
         new SuggestFromPlannedHintsUseCase(new DrizzlePlannedHintReader(db)),
         noopOverBudgetEvaluator,
       ),
+      new DrizzleBankFetchLedgerRepository(db),
     );
   });
 
@@ -402,19 +415,77 @@ describe('Integration: bank sync pipeline, processor to transactions (CLN-055)',
     script([SALARY]);
     connector.listAccountsError = new Error('bank unreachable');
 
-    await expect(runJob()).rejects.toThrow('bank unreachable');
+    await expect(runJob(undefined, true)).rejects.toThrow('bank unreachable');
 
     expect(await transactionRows()).toEqual([]);
     expect(await syncRuns()).toEqual([
       {
         status: 'failed',
-        trigger: 'scheduled',
-        attended: false,
+        trigger: 'manual',
+        attended: true,
         fetched: 0,
         error_message: 'bank unreachable',
         last_successful_at: null,
       },
     ]);
+  });
+
+  it('BNK-006 F1/F15: five concurrent syncs of one connection run once, under the Postgres lease', async () => {
+    script([SALARY, GROCERIES]);
+
+    await Promise.all([1, 2, 3, 4, 5].map(() => runJob()));
+
+    expect(connector.fetches).toHaveLength(1);
+    expect((await syncRuns()).map((r) => r.status)).toEqual(['success']);
+    expect(
+      (
+        await fixtures.query<{ sync_lock_until: Date | null }>(
+          `SELECT sync_lock_until FROM bank_connections WHERE id = $1`,
+          [connectionId],
+        )
+      ).rows[0]?.sync_lock_until ?? null,
+    ).toBeNull();
+  });
+
+  it('BNK-006 F15/F18: five concurrent first syncs (mixed attended and unattended) list once and stay within 4 requests per account', async () => {
+    script([SALARY, GROCERIES]);
+    await fixtures.query(`DELETE FROM bank_accounts WHERE connection_id = $1`, [connectionId]);
+
+    const results = await Promise.allSettled([
+      runJob(undefined, true),
+      runJob(),
+      runJob(undefined, true),
+      runJob(),
+      runJob(),
+    ]);
+
+    expect(connector.listCalls).toBe(1);
+    // A losing attended job is not dropped: it fails retryably, so BullMQ runs it again.
+    const rejected = results.filter((r) => r.status === 'rejected');
+    expect(rejected.length).toBeGreaterThanOrEqual(1);
+    expect(rejected.every((r) => String(r.reason).includes('attended sync retries'))).toBe(true);
+    const unattended = await fixtures.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM bank_fetch_ledger WHERE attended = false GROUP BY account_id`,
+    );
+    expect(unattended.rows.every((r) => Number(r.n) <= 4)).toBe(true);
+  });
+
+  it('BNK-006 F13/F17: an unattended first sync with no known account makes no request and flags the connection', async () => {
+    script([SALARY]);
+    await fixtures.query(`DELETE FROM bank_accounts WHERE connection_id = $1`, [connectionId]);
+
+    await runJob();
+
+    expect(connector.fetches).toHaveLength(0);
+    expect(await syncRuns()).toEqual([]);
+    expect(
+      (
+        await fixtures.query<{ needs_attended_sync: boolean }>(
+          `SELECT needs_attended_sync FROM bank_connections WHERE id = $1`,
+          [connectionId],
+        )
+      ).rows[0]?.needs_attended_sync,
+    ).toBe(true);
   });
 
   it('a job for a disconnected connection does nothing', async () => {

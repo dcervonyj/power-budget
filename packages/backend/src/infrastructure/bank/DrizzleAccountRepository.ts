@@ -52,7 +52,10 @@ export class DrizzleAccountRepository implements AccountRepository {
         ...this.toManualAccount(row),
         kind: 'bank',
         connectionId: row.connectionId,
-        balance: { amountMinor: row.balanceMinor, currency: currencyOf(row.currency) },
+        balance:
+          row.balanceMinor === null
+            ? null
+            : { amountMinor: row.balanceMinor, currency: currencyOf(row.currency) },
         lastSyncedAt: row.lastSyncedAt,
       };
     }

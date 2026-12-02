@@ -7,6 +7,7 @@ import {
   BankConnectionNotFoundError,
   BankConnectionForbiddenError,
   BankConnectionInvalidStateError,
+  BankConnectorError,
 } from '../../../domain/bank/errors.js';
 
 export interface ReconnectBankInput {
@@ -47,8 +48,33 @@ export class ReconnectBankUseCase {
     }
 
     const connector = this.registry.resolve(connection.provider);
-    const { consentUrl } = await connector.refreshConsent(connection.id);
+    if (connection.provider === 'enable_banking') {
+      // A consent session cannot be extended: the owner authorises again, and the callback
+      // (state bound to this connection id) lands the new consent on the same connection.
+      const { consentUrl, externalConsentRef } = await connector.initiateConsent({
+        connectionId: connection.id,
+        userId: connection.userId,
+        bankId: connection.bankId,
+        redirectUri: input.redirectUri,
+        historyDays: 90,
+      });
+      await this.connectionRepo.setConsentRef(connection.id, externalConsentRef, {
+        householdId: input.householdId,
+      });
 
-    return { consentUrl };
+      return { consentUrl };
+    }
+
+    try {
+      const { consentUrl } = await connector.refreshConsent(connection.id);
+
+      return { consentUrl };
+    } catch (error) {
+      // A provider that cannot renew in place says so: a client error with the reason, never a 500.
+      if (error instanceof Error && !(error instanceof BankConnectorError)) {
+        throw new BankConnectionInvalidStateError(error.message);
+      }
+      throw error;
+    }
   }
 }

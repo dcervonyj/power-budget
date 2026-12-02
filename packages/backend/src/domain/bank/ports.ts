@@ -1,4 +1,4 @@
-import type { BankConnectionId, HouseholdId, UserId } from '@power-budget/core';
+import type { BankAccountId, BankConnectionId, HouseholdId, UserId } from '@power-budget/core';
 import type {
   Account,
   BankAccount,
@@ -46,6 +46,7 @@ export interface BankConnector {
     connectionId: BankConnectionId,
     consent: EncryptedString,
     psu?: PsuContext | null,
+    gate?: RequestGate,
   ): Promise<RawBankAccount[]>;
   /**
    * Booked, pending and cancelled transactions of one account. `psu` is the present user's
@@ -59,12 +60,58 @@ export interface BankConnector {
   disconnect(connectionId: BankConnectionId, consent: EncryptedString): Promise<void>;
 }
 
+/**
+ * Asked before every provider request that touches one account (a balance call, each page of
+ * transactions). False: the request must not be made (no quota); the connector skips it.
+ */
+/**
+ * The gate argument for a request that is about the whole connection (a listing), not one
+ * account: allowed for an attended run, or while the connection has no account yet (discovery).
+ */
+export const CONNECTION_WIDE_REQUEST = '*';
+
+/** What a gated request is for: a balance is never fetched for an account that does not exist yet. */
+export type RequestKind = 'listing' | 'balance' | 'transactions';
+
+export type RequestGate = (accountExternalId: string, kind?: RequestKind) => Promise<boolean>;
+
 export interface FetchTransactionsInput {
   readonly account: BankAccountRef;
   readonly consent: EncryptedString;
   readonly dateFrom: Date;
   readonly strategy: BankFetchStrategy;
   readonly psu: PsuContext | null;
+  /**
+   * A row the connector could not map is skipped, not thrown: the rest of the account still
+   * syncs. The connector reports each skipped row here (allow-listed fields only).
+   */
+  readonly onRejectedRow?: (rejection: RejectedProviderRow) => void;
+  readonly gate?: RequestGate;
+  /** Continuation key of the page a previous, budget-limited fetch stopped before. */
+  readonly resumeKey?: string;
+  /**
+   * Called when the fetch ends: the key to resume at when the gate stopped it before a page,
+   * null when every page was fetched (nothing to resume).
+   */
+  readonly onResumeKey?: (key: string | null) => void;
+  /** Fingerprints of rows already quarantined for this account: skipped before mapping. */
+  readonly quarantined?: ReadonlySet<string>;
+}
+
+/** A provider row that failed mapping. No row content: `reason` is a fixed, PII-free message. */
+/** Resume point of a transactions fetch: the page key, bound to the date window it was made for. */
+export interface FetchCursor {
+  readonly key: string;
+  readonly dateFrom: string;
+  /** When the fetch started (ISO datetime): the watermark moves here once its last page is stored. */
+  readonly startedAt: string;
+}
+
+export interface RejectedProviderRow {
+  readonly index: number;
+  readonly reason: string;
+  /** SHA-256 of the raw row: its identity across fetches, not reversible. */
+  readonly fingerprint: string;
 }
 
 export interface FetchBalancesInput {
@@ -109,6 +156,21 @@ export interface BankConnectionRepository {
   markActive(id: BankConnectionId, scope: HouseholdScope): Promise<void>;
   /** Marks the connection `disconnected` and drops the stored consent, so nothing can sync it. */
   markDisconnected(id: BankConnectionId, at: Date, scope: HouseholdScope): Promise<void>;
+  /** The consent ended at the bank (expired, revoked, closed): nothing syncs until the owner consents again. */
+  markReconnectRequired(id: BankConnectionId, scope: HouseholdScope): Promise<void>;
+  /** A new consent attempt for an existing connection: the callback finds it by this reference. */
+  setConsentRef(
+    id: BankConnectionId,
+    externalConsentRef: string,
+    scope: HouseholdScope,
+  ): Promise<void>;
+  /**
+   * Takes the connection's sync lease until `until`: false when another sync holds it. One sync
+   * per connection at a time (BNK-006), so concurrent jobs cannot each spend the account quota.
+   */
+  tryAcquireSyncLock(id: BankConnectionId, until: Date, scope: HouseholdScope): Promise<boolean>;
+  releaseSyncLock(id: BankConnectionId, scope: HouseholdScope): Promise<void>;
+  setNeedsAttendedSync(id: BankConnectionId, needs: boolean, scope: HouseholdScope): Promise<void>;
 }
 
 export interface BankAccountRepository {
@@ -120,6 +182,35 @@ export interface BankAccountRepository {
     scope: HouseholdScope,
   ): Promise<void>;
   listByConnection(connectionId: BankConnectionId, scope: HouseholdScope): Promise<BankAccount[]>;
+  /** Stores a balance fetched at `at`; the account then counts as having a known balance. */
+  saveBalance(
+    accountId: BankAccountId,
+    balanceMinor: bigint,
+    at: Date,
+    scope: HouseholdScope,
+  ): Promise<void>;
+  /** Where the account's last budget-limited fetch stopped, null when none is pending. */
+  fetchCursor(accountId: BankAccountId, scope: HouseholdScope): Promise<FetchCursor | null>;
+  saveFetchCursor(
+    accountId: BankAccountId,
+    cursor: FetchCursor | null,
+    scope: HouseholdScope,
+  ): Promise<void>;
+  /** The fingerprints quarantined for the account (see `recordIgnoredRows`). */
+  ignoredFingerprints(
+    accountId: BankAccountId,
+    scope: HouseholdScope,
+  ): Promise<ReadonlySet<string>>;
+  /**
+   * Persists provider rows that failed mapping, by fingerprint (never the row): a repeat only
+   * raises its counter. Returns how many fingerprints were new.
+   */
+  recordIgnoredRows(
+    accountId: BankAccountId,
+    rows: readonly RejectedProviderRow[],
+    at: Date,
+    scope: HouseholdScope,
+  ): Promise<number>;
 }
 
 /** Every account kind (bank and manual), owner-filtered: accounts are private. */
@@ -135,7 +226,14 @@ export interface SyncRunStartOptions {
 
 export interface SyncRunRepository {
   start(connectionId: BankConnectionId, options: SyncRunStartOptions): Promise<SyncRunId>;
-  finish(id: SyncRunId, result: { ok: boolean; fetched: number; error?: string }): Promise<void>;
+  /**
+   * `watermarkAt`: on success, the instant the next run resumes from (the start of the fetch it
+   * completed); default the finish time.
+   */
+  finish(
+    id: SyncRunId,
+    result: { ok: boolean; fetched: number; error?: string; watermarkAt?: Date },
+  ): Promise<void>;
   lastSuccessfulAt(connectionId: BankConnectionId): Promise<Date | null>;
 }
 
@@ -157,6 +255,8 @@ export interface BankSyncQueuePort {
     /** Recorded on the sync run; scheduled syncs are unattended, manual ones are user-initiated. */
     trigger: SyncRunStartOptions['trigger'];
     attended: boolean;
+    /** The present user's context of a manual refresh, sent to the bank as PSU headers. */
+    psu?: PsuContext;
     since?: Date;
     scheduledAt?: Date;
   }): Promise<{ jobId: string }>;

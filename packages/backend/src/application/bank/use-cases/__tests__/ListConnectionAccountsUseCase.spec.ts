@@ -25,6 +25,7 @@ const account: BankAccount = {
   iban: null,
   currency: 'PLN',
   balanceMinor: 150000n,
+  balanceAsOf: null,
   lastSyncedAt: null,
   createdAt: new Date('2026-10-21T10:00:00.000Z'),
 };
