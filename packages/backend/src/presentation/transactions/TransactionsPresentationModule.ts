@@ -17,10 +17,12 @@ import { MapTransactionUseCase } from '../../application/transactions/use-cases/
 import { MarkAsTransferUseCase } from '../../application/transactions/use-cases/MarkAsTransferUseCase.js';
 import { PatchTransactionUseCase } from '../../application/transactions/use-cases/PatchTransactionUseCase.js';
 import { UnmarkTransferUseCase } from '../../application/transactions/use-cases/UnmarkTransferUseCase.js';
+import { OverBudgetModule } from '../../infrastructure/notifications/OverBudgetModule.js';
+import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-cases/EvaluateOverBudgetUseCase.js';
 import { TransactionsController } from './TransactionsController.js';
 
 @Module({
-  imports: [TransactionsModule, CategorisationModule],
+  imports: [TransactionsModule, CategorisationModule, OverBudgetModule],
   controllers: [TransactionsController],
   providers: [
     {
@@ -61,22 +63,30 @@ import { TransactionsController } from './TransactionsController.js';
         DrizzleMappingRepository,
         DrizzleTransferRepository,
         LearnMerchantRuleUseCase,
+        EvaluateOverBudgetUseCase,
       ],
       useFactory: (
         txRepo: DrizzleTransactionRepository,
         mappingRepo: DrizzleMappingRepository,
         transferRepo: DrizzleTransferRepository,
         merchantMemory: LearnMerchantRuleUseCase,
-      ) => new MapTransactionUseCase(txRepo, mappingRepo, transferRepo, merchantMemory),
+        overBudget: EvaluateOverBudgetUseCase,
+      ) => new MapTransactionUseCase(txRepo, mappingRepo, transferRepo, merchantMemory, overBudget),
     },
     {
       provide: BulkMapTransactionsUseCase,
-      inject: [DrizzleTransactionRepository, DrizzleMappingRepository, LearnMerchantRuleUseCase],
+      inject: [
+        DrizzleTransactionRepository,
+        DrizzleMappingRepository,
+        LearnMerchantRuleUseCase,
+        EvaluateOverBudgetUseCase,
+      ],
       useFactory: (
         txRepo: DrizzleTransactionRepository,
         mappingRepo: DrizzleMappingRepository,
         merchantMemory: LearnMerchantRuleUseCase,
-      ) => new BulkMapTransactionsUseCase(txRepo, mappingRepo, merchantMemory),
+        overBudget: EvaluateOverBudgetUseCase,
+      ) => new BulkMapTransactionsUseCase(txRepo, mappingRepo, merchantMemory, overBudget),
     },
     {
       provide: BulkActOnTransactionsUseCase,

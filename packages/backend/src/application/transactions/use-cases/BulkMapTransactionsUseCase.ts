@@ -2,13 +2,13 @@ import {
   PlannedItemId,
   type TransactionId,
   type UserId,
-  type PlanId,
   type HouseholdId,
 } from '@power-budget/core';
 import type {
   MappingRepository,
   TransactionRepository,
 } from '../../../domain/transactions/ports.js';
+import type { OverBudgetEvaluator } from '../../../domain/notifications/ports.js';
 import type { LearnMerchantRuleUseCase } from '../../categorisation/LearnMerchantRuleUseCase.js';
 import {
   PlannedItemNotFoundError,
@@ -20,7 +20,6 @@ export interface BulkMapTransactionsInput {
   readonly mappings: ReadonlyArray<{ transactionId: TransactionId; plannedItemId: string }>;
   readonly by: UserId;
   readonly householdId: HouseholdId;
-  readonly planId: PlanId;
 }
 
 export class BulkMapTransactionsUseCase {
@@ -28,6 +27,7 @@ export class BulkMapTransactionsUseCase {
     private readonly transactionRepo: TransactionRepository,
     private readonly mappingRepo: MappingRepository,
     private readonly merchantMemory: LearnMerchantRuleUseCase,
+    private readonly overBudget: OverBudgetEvaluator,
   ) {}
 
   /**
@@ -55,6 +55,10 @@ export class BulkMapTransactionsUseCase {
     for (const mapping of mappings) {
       await this.learn(mapping, input, scope);
     }
+    await this.overBudget.evaluatePlannedItems({
+      householdId: input.householdId,
+      plannedItemIds: mappings.map((m) => m.plannedItemId),
+    });
   }
 
   private plannedItemIdOf(raw: string): PlannedItemId {

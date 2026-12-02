@@ -3,11 +3,17 @@ import { createMock } from '@golevelup/ts-vitest';
 import type { Job } from 'bullmq';
 import { NotificationEventId, UserId } from '@power-budget/core';
 import type { TemplateRenderer } from '../../../../domain/notifications/ports.js';
-import { MAX_DISPATCH_ATTEMPTS } from '../../../../domain/notifications/entities.js';
+import {
+  MAX_DISPATCH_ATTEMPTS,
+  type NotificationKind,
+} from '../../../../domain/notifications/entities.js';
 import { InMemoryNotificationRepository } from '../../../../test/doubles/InMemoryNotificationRepository.js';
 import { InMemoryEmailChannel } from '../../../../test/doubles/InMemoryEmailChannel.js';
 import type { DispatchNotificationJobPayload } from '../../BullMQNotificationDispatchQueue.js';
-import { DispatchNotificationProcessor } from '../DispatchNotificationProcessor.js';
+import {
+  DispatchNotificationProcessor,
+  SUBJECT_BY_KIND,
+} from '../DispatchNotificationProcessor.js';
 import { testUuid } from '../../../../test/doubles/testUuid.js';
 
 const ANN = UserId.of('01900000-0000-7000-8000-0000000000a1');
@@ -109,7 +115,7 @@ describe('DispatchNotificationProcessor', () => {
     expect(email.sent).toEqual([
       {
         to: 'eve@example.com',
-        subject: 'You are invited to a household — Power Budget',
+        subject: 'Запрошення до домогосподарства — Power Budget',
         html: '<p>household_invite.uk:{"link":"https://app.example/invite/accept?token=xyz","inviterName":"Ann"}</p>',
         idempotencyKey: `notification-${testUuid('n-3')}`,
       },
@@ -229,5 +235,43 @@ describe('DispatchNotificationProcessor', () => {
     await processor.process(jobFor(NotificationEventId.of('01900000-5a01-73c4-8950-8291c6816ac3')));
 
     expect(email.calls).toHaveLength(1);
+  });
+
+  describe('subject by recipient locale', () => {
+    const KIND_LIST: readonly NotificationKind[] = [
+      'over_budget_warning',
+      'over_budget',
+      'weekly_digest',
+      'reconnect_reminder',
+      'magic_link',
+      'household_invite',
+    ];
+    const KINDS = KIND_LIST.flatMap((kind) =>
+      (['en', 'uk', 'ru', 'pl', 'de'] as const).map((locale) => [kind, locale] as const),
+    );
+
+    it.each(KINDS)(
+      '%s mail to a %s recipient carries the matching subject',
+      async (kind, locale) => {
+        const queued = NotificationEventId.of('01900000-0000-7000-8000-0000000000c1');
+        const repo = new InMemoryNotificationRepository({ next: () => queued });
+        const channel = new InMemoryEmailChannel();
+        repo.addUser(ANN, { email: 'ann@example.com', displayName: 'Ann', locale });
+        await repo.enqueue({
+          recipientUserId: ANN,
+          kind: kind,
+          dedupeKey: 'k-locale',
+          payload: {},
+        });
+
+        await new DispatchNotificationProcessor(repo, channel, new KindRenderer()).process(
+          jobFor(queued),
+        );
+
+        const subjects = SUBJECT_BY_KIND[kind];
+        const expected = locale === 'de' ? subjects.en : subjects[locale];
+        expect(channel.sent.map((mail) => mail.subject)).toEqual([expected]);
+      },
+    );
   });
 });

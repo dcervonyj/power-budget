@@ -1,3 +1,4 @@
+import type { OverBudgetEvaluator } from '../../../domain/notifications/ports.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import { HouseholdId, TransactionId, UserId } from '@power-budget/core';
@@ -48,6 +49,7 @@ describe('TransactionsController ids (HTTP)', () => {
       txRepo,
       mappingRepo,
       createMock<LearnMerchantRuleUseCase>(),
+      createMock<OverBudgetEvaluator>(),
     );
     unmark = createMock<UnmarkTransferUseCase>();
     get.execute.mockRejectedValue(new TransactionNotFoundError());

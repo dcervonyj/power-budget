@@ -1,3 +1,4 @@
+import { noopOverBudgetEvaluator } from '../doubles/NoopOverBudgetEvaluator.js';
 import 'reflect-metadata';
 import { makeBankSyncJob } from '../doubles/bankSyncJob.js';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -269,6 +270,7 @@ describe('Integration: bank sync pipeline, processor to transactions (CLN-055)',
           new DrizzlePlannedItemResolver(db),
         ),
         new SuggestFromPlannedHintsUseCase(new DrizzlePlannedHintReader(db)),
+        noopOverBudgetEvaluator,
       ),
     );
   });

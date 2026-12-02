@@ -2,7 +2,7 @@ import { NotificationEventId } from '@power-budget/core';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import type { UserId } from '@power-budget/core';
+import type { HouseholdId, UserId } from '@power-budget/core';
 import type {
   ExpiringConnectionRow,
   HouseholdMemberRow,
@@ -87,27 +87,11 @@ export class DrizzleNotificationRepository implements NotificationRepository {
   }
 
   async listAllHouseholdMembers(): Promise<HouseholdMemberRow[]> {
-    const rows = await this.db
-      .select({
-        householdId: schema.householdUsers.householdId,
-        userId: schema.householdUsers.userId,
-        email: schema.users.email,
-        displayName: schema.users.displayName,
-        defaultLocale: schema.users.defaultLocale,
-        localePreference: schema.users.localePreference,
-        emailBouncing: schema.users.emailBouncing,
-      })
-      .from(schema.householdUsers)
-      .innerJoin(schema.users, eq(schema.householdUsers.userId, schema.users.id));
+    return this.listMembers(undefined);
+  }
 
-    return rows.map((r) => ({
-      householdId: r.householdId,
-      userId: r.userId,
-      email: r.email,
-      displayName: r.displayName,
-      locale: r.localePreference ?? r.defaultLocale,
-      emailBouncing: r.emailBouncing,
-    }));
+  async listMembersOfHousehold(householdId: HouseholdId): Promise<HouseholdMemberRow[]> {
+    return this.listMembers(householdId);
   }
 
   async findExpiringConnections(thresholdDate: Date): Promise<ExpiringConnectionRow[]> {
@@ -242,5 +226,32 @@ export class DrizzleNotificationRepository implements NotificationRepository {
       failedAt: r.failedAt,
       attempts: r.attempts,
     };
+  }
+
+  private async listMembers(householdId: HouseholdId | undefined): Promise<HouseholdMemberRow[]> {
+    const rows = await this.db
+      .select({
+        householdId: schema.householdUsers.householdId,
+        userId: schema.householdUsers.userId,
+        email: schema.users.email,
+        displayName: schema.users.displayName,
+        defaultLocale: schema.users.defaultLocale,
+        localePreference: schema.users.localePreference,
+        emailBouncing: schema.users.emailBouncing,
+      })
+      .from(schema.householdUsers)
+      .innerJoin(schema.users, eq(schema.householdUsers.userId, schema.users.id))
+      .where(
+        householdId === undefined ? undefined : eq(schema.householdUsers.householdId, householdId),
+      );
+
+    return rows.map((r) => ({
+      householdId: r.householdId,
+      userId: r.userId,
+      email: r.email,
+      displayName: r.displayName,
+      locale: r.localePreference ?? r.defaultLocale,
+      emailBouncing: r.emailBouncing,
+    }));
   }
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { HouseholdId, UserId } from '@power-budget/core';
+import { HouseholdId, PlanId, PlannedItemId, UserId } from '@power-budget/core';
 import { EnqueueNotificationUseCase } from '../application/notifications/use-cases/EnqueueNotificationUseCase.js';
 import { OverBudgetDetectorUseCase } from '../application/notifications/use-cases/OverBudgetDetectorUseCase.js';
 import { InMemoryNotificationRepository } from '../test/doubles/InMemoryNotificationRepository.js';
@@ -97,54 +97,48 @@ describe('Notification E2E flow', () => {
   });
 
   describe('OverBudgetDetectorUseCase', () => {
-    it('enqueues an over_budget notification when spending crosses threshold', async () => {
+    const baseInput = {
+      recipientUserId: TEST_USER_ID,
+      householdId: TEST_HOUSEHOLD_ID,
+      planId: PlanId.of('01900000-0000-7000-8000-0000000000a1'),
+      plannedItemId: PlannedItemId.of('01900000-0000-7000-8000-0000000000b1'),
+      categoryName: 'Food',
+      planName: 'January Budget',
+      actualAmountFormatted: '105.00',
+      plannedAmountFormatted: '100.00',
+      currency: 'PLN',
+      recipientName: 'Test User',
+    };
+
+    it('enqueues an over_budget notification at 100 %', async () => {
       const detector = new OverBudgetDetectorUseCase(enqueueNotification);
 
-      await detector.execute({
-        recipientUserId: TEST_USER_ID,
-        householdId: TEST_HOUSEHOLD_ID,
-        categoryName: 'Food',
-        planName: 'January Budget',
-        actualAmountFormatted: '105.00',
-        plannedAmountFormatted: '100.00',
-        currency: 'PLN',
-        recipientName: 'Test User',
-        period: '2024-01',
-      });
+      await detector.execute({ ...baseInput, threshold: 100 });
 
       expect(repo.outbox).toHaveLength(1);
       const notification = repo.outbox[0];
       expect(notification?.kind).toBe('over_budget');
       expect(notification?.householdId).toBe(TEST_HOUSEHOLD_ID);
       expect(notification?.recipientUserId).toBe(TEST_USER_ID);
-      expect(notification?.dedupeKey).toBe(`${TEST_HOUSEHOLD_ID}:Food:2024-01`);
-      expect(notification?.payload).toMatchObject({
+      expect(notification?.dedupeKey).toBe(`${baseInput.planId}:${baseInput.plannedItemId}:100`);
+      expect(notification?.payload).toEqual({
         category: 'Food',
         currency: 'PLN',
         name: 'Test User',
         planName: 'January Budget',
         amount: '105.00',
+        planned: '100.00',
+        percent: 100,
       });
     });
 
-    it('uses category+period as dedupeKey to avoid duplicate notifications', async () => {
+    it('enqueues an over_budget_warning notification at 80 % with its own dedupe key', async () => {
       const detector = new OverBudgetDetectorUseCase(enqueueNotification);
 
-      const input = {
-        recipientUserId: TEST_USER_ID,
-        householdId: TEST_HOUSEHOLD_ID,
-        categoryName: 'Groceries',
-        planName: 'Budget',
-        actualAmountFormatted: '110.00',
-        plannedAmountFormatted: '100.00',
-        currency: 'EUR',
-        recipientName: 'Test User',
-        period: '2024-02',
-      };
+      await detector.execute({ ...baseInput, threshold: 80 });
 
-      await detector.execute(input);
-
-      expect(repo.outbox[0]?.dedupeKey).toBe(`${TEST_HOUSEHOLD_ID}:Groceries:2024-02`);
+      expect(repo.outbox[0]?.kind).toBe('over_budget_warning');
+      expect(repo.outbox[0]?.dedupeKey).toBe(`${baseInput.planId}:${baseInput.plannedItemId}:80`);
     });
   });
 });

@@ -165,6 +165,10 @@ export class InMemoryNotificationRepository implements NotificationRepository, N
     return [];
   }
 
+  async listMembersOfHousehold(): Promise<HouseholdMemberRow[]> {
+    return [];
+  }
+
   async findExpiringConnections(): Promise<ExpiringConnectionRow[]> {
     return [];
   }

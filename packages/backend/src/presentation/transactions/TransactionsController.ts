@@ -29,7 +29,6 @@ import {
   CategoryId,
   IsoDate,
   PlannedItemId,
-  PlanId,
   TransactionId,
   type Brand,
   type IdNamespace,
@@ -67,10 +66,6 @@ import {
   toTransactionDto,
   toTransactionPageDto,
 } from './dto/transaction-response.dto.js';
-
-// The nil UUID is no valid id for the core id types, and this stub is what the use cases get until plans are wired in.
-// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- no PlanId constructor accepts the nil UUID
-const STUB_PLAN_ID = '00000000-0000-0000-0000-000000000000' as PlanId;
 
 // Domain errors (TRANSACTION_NOT_FOUND, ALREADY_MAPPED, ...) are mapped to HTTP
 // statuses with their `code` by SentryExceptionFilter; no per-route try/catch.
@@ -284,7 +279,6 @@ export class TransactionsController {
       plannedItemId: dto.plannedItemId === null ? null : this.plannedItemIdOf(dto.plannedItemId),
       by: user.userId,
       householdId: user.householdId,
-      planId: STUB_PLAN_ID,
     });
   }
 
@@ -395,7 +389,6 @@ export class TransactionsController {
       })),
       by: user.userId,
       householdId: user.householdId,
-      planId: STUB_PLAN_ID,
     });
   }
 

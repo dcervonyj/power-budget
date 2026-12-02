@@ -8,6 +8,7 @@ import type {
 } from '../../../domain/transactions/entities.js';
 import type { RawAmount, RawTransaction } from '../../../domain/bank/entities.js';
 import { IdempotentIngest } from '../../../domain/transactions/idempotent-ingest.js';
+import type { OverBudgetEvaluator } from '../../../domain/notifications/ports.js';
 import type { SuggestFromPlannedHintsUseCase } from '../../categorisation/SuggestFromPlannedHintsUseCase.js';
 import type { SuggestFromMerchantRulesUseCase } from '../../categorisation/SuggestFromMerchantRulesUseCase.js';
 
@@ -27,6 +28,7 @@ export class IngestBankTransactionsUseCase {
     private readonly generateId: () => string,
     private readonly merchantRules: SuggestFromMerchantRulesUseCase,
     private readonly plannedHints: SuggestFromPlannedHintsUseCase,
+    private readonly overBudget: OverBudgetEvaluator,
   ) {}
 
   async execute(input: IngestBankTransactionsInput): Promise<void> {
@@ -49,6 +51,11 @@ export class IngestBankTransactionsUseCase {
         input.householdId,
       );
       await this.transactionRepo.insertBankBatch(suggested, input.ownerUserId);
+      await this.overBudget.evaluatePlansCoveringDates({
+        householdId: input.householdId,
+        userId: input.ownerUserId,
+        dates: batch.map((tx) => tx.occurredOn),
+      });
     }
   }
 

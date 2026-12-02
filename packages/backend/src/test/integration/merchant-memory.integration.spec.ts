@@ -1,3 +1,4 @@
+import { noopOverBudgetEvaluator } from '../doubles/NoopOverBudgetEvaluator.js';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import { uuidv7 } from 'uuidv7';
@@ -229,6 +230,7 @@ describe('Integration: merchant memory (AI-003)', () => {
       uuidv7,
       new SuggestFromMerchantRulesUseCase(rules, items),
       new SuggestFromPlannedHintsUseCase(new DrizzlePlannedHintReader(db)),
+      noopOverBudgetEvaluator,
     );
     mapUseCase = new MapTransactionUseCase(
       txRepo,
@@ -240,6 +242,7 @@ describe('Integration: merchant memory (AI-003)', () => {
         () => new Date(),
         () => undefined,
       ),
+      noopOverBudgetEvaluator,
     );
   });
 

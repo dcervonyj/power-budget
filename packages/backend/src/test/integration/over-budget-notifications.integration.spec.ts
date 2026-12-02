@@ -1,0 +1,501 @@
+import 'reflect-metadata';
+import { join } from 'node:path';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import type { Pool } from 'pg';
+import { uuidv7 } from 'uuidv7';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createMock } from '@golevelup/ts-vitest';
+import type { Job } from 'bullmq';
+import {
+  BankAccountId,
+  CategoryId,
+  HouseholdId,
+  IsoDate,
+  Money,
+  PlannedItemId,
+  PlanId,
+  TransactionId,
+  UserId,
+} from '@power-budget/core';
+import * as schema from '../../../drizzle/schema.js';
+import { runInDbScope } from '../../infrastructure/database/DbScope.js';
+import { ScopedPool } from '../../infrastructure/database/ScopedPool.js';
+import { DrizzleTransactionRepository } from '../../infrastructure/transactions/DrizzleTransactionRepository.js';
+import { DrizzleMappingRepository } from '../../infrastructure/transactions/DrizzleMappingRepository.js';
+import { DrizzleTransferRepository } from '../../infrastructure/transactions/DrizzleTransferRepository.js';
+import { DrizzleMerchantRuleRepository } from '../../infrastructure/categorisation/DrizzleMerchantRuleRepository.js';
+import { DrizzlePlannedItemResolver } from '../../infrastructure/categorisation/DrizzlePlannedItemResolver.js';
+import { DrizzlePlannedHintReader } from '../../infrastructure/categorisation/DrizzlePlannedHintReader.js';
+import { DrizzlePlanRepository } from '../../infrastructure/plans/DrizzlePlanRepository.js';
+import { DrizzlePlannedItemRepository } from '../../infrastructure/plans/DrizzlePlannedItemRepository.js';
+import { DrizzlePlanActivityReader } from '../../infrastructure/plans/DrizzlePlanActivityReader.js';
+import { DrizzleCategoryRepository } from '../../infrastructure/categories/DrizzleCategoryRepository.js';
+import { DrizzleFxRateRepository } from '../../infrastructure/fx/DrizzleFxRateRepository.js';
+import { DrizzleNotificationRepository } from '../../infrastructure/notifications/DrizzleNotificationRepository.js';
+import { DrizzleNotificationOutbox } from '../../infrastructure/notifications/DrizzleNotificationOutbox.js';
+import { MjmlTemplateRenderer } from '../../infrastructure/notifications/MjmlTemplateRenderer.js';
+import { DispatchNotificationProcessor } from '../../infrastructure/notifications/workers/DispatchNotificationProcessor.js';
+import type { DispatchNotificationJobPayload } from '../../infrastructure/notifications/BullMQNotificationDispatchQueue.js';
+import { LearnMerchantRuleUseCase } from '../../application/categorisation/LearnMerchantRuleUseCase.js';
+import { SuggestFromPlannedHintsUseCase } from '../../application/categorisation/SuggestFromPlannedHintsUseCase.js';
+import { SuggestFromMerchantRulesUseCase } from '../../application/categorisation/SuggestFromMerchantRulesUseCase.js';
+import { EnqueueNotificationUseCase } from '../../application/notifications/use-cases/EnqueueNotificationUseCase.js';
+import { OverBudgetDetectorUseCase } from '../../application/notifications/use-cases/OverBudgetDetectorUseCase.js';
+import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-cases/EvaluateOverBudgetUseCase.js';
+import { IngestBankTransactionsUseCase } from '../../application/transactions/use-cases/IngestBankTransactionsUseCase.js';
+import { MapTransactionUseCase } from '../../application/transactions/use-cases/MapTransactionUseCase.js';
+import { BulkMapTransactionsUseCase } from '../../application/transactions/use-cases/BulkMapTransactionsUseCase.js';
+import { UpdatePlannedItemUseCase } from '../../application/plans/use-cases/UpdatePlannedItemUseCase.js';
+import { PlanActualsService } from '../../application/plans/PlanActualsService.js';
+import { PlanFxRatesLoader } from '../../application/plans/plan-fx-rates.js';
+import { noopOverBudgetEvaluator } from '../doubles/NoopOverBudgetEvaluator.js';
+import type { AuditLogPort } from '../../domain/plans/ports.js';
+import type { RawTransaction } from '../../domain/bank/entities.js';
+import { InMemoryEmailChannel } from '../doubles/InMemoryEmailChannel.js';
+import { getDb, getPool, resetState, startContainers, stopContainers } from './setup.js';
+
+/**
+ * REQ-003: the 80 % and 100 % over-budget emails (PRODUCT §4.10, story 12) through the real
+ * path: map / bulk-map / ingest / planned-amount edit -> outbox row -> dispatch -> email.
+ * Real Postgres, app role with RLS for the plan side, superuser for the outbox.
+ */
+const TEMPLATE_DIR = join(__dirname, '../../infrastructure/notifications/templates');
+const NOW = new Date('2026-11-15T10:00:00Z');
+
+interface Fixture {
+  readonly householdId: HouseholdId;
+  readonly ann: UserId;
+  readonly bob: UserId;
+  readonly accountId: BankAccountId;
+  readonly groceries: CategoryId;
+  readonly novPersonal: PlanId;
+  readonly novPersonalGroceries: PlannedItemId;
+  readonly novHousehold: PlanId;
+  readonly novHouseholdRent: PlannedItemId;
+  readonly octPersonal: PlanId;
+  readonly octPersonalGroceries: PlannedItemId;
+  readonly decPersonal: PlanId;
+  readonly decPersonalGroceries: PlannedItemId;
+}
+
+let fixtures: Pool;
+let appPool: Pool;
+let F: Fixture;
+let email: InMemoryEmailChannel;
+let processor: DispatchNotificationProcessor;
+let notificationRepo: DrizzleNotificationRepository;
+let ingest: IngestBankTransactionsUseCase;
+let mapUseCase: MapTransactionUseCase;
+let bulkMap: BulkMapTransactionsUseCase;
+let updateItem: UpdatePlannedItemUseCase;
+let controlMap: MapTransactionUseCase;
+
+function asHousehold<T>(fn: () => Promise<T>): Promise<T> {
+  return runInDbScope({ kind: 'household', householdId: F.householdId, userId: F.ann }, fn);
+}
+
+async function seed(): Promise<Fixture> {
+  const f: Fixture = {
+    householdId: HouseholdId.of(uuidv7()),
+    ann: UserId.of(uuidv7()),
+    bob: UserId.of(uuidv7()),
+    accountId: BankAccountId.of(uuidv7()),
+    groceries: CategoryId.of(uuidv7()),
+    novPersonal: PlanId.of(uuidv7()),
+    novPersonalGroceries: PlannedItemId.of(uuidv7()),
+    novHousehold: PlanId.of(uuidv7()),
+    novHouseholdRent: PlannedItemId.of(uuidv7()),
+    octPersonal: PlanId.of(uuidv7()),
+    octPersonalGroceries: PlannedItemId.of(uuidv7()),
+    decPersonal: PlanId.of(uuidv7()),
+    decPersonalGroceries: PlannedItemId.of(uuidv7()),
+  };
+  const q = fixtures;
+  const connectionId = uuidv7();
+  await q.query(`INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'Ann')`, [
+    f.ann,
+    `ann-${f.ann}@example.com`,
+  ]);
+  await q.query(
+    `INSERT INTO users (id, email, display_name, locale_preference) VALUES ($1, $2, 'Bob', 'pl')`,
+    [f.bob, `bob-${f.bob}@example.com`],
+  );
+  await q.query(`INSERT INTO households (id, name, base_currency) VALUES ($1, 'h', 'PLN')`, [
+    f.householdId,
+  ]);
+  for (const [userId, role] of [
+    [f.ann, 'owner'],
+    [f.bob, 'member'],
+  ]) {
+    await q.query(`INSERT INTO household_users (household_id, user_id, role) VALUES ($1, $2, $3)`, [
+      f.householdId,
+      userId,
+      role,
+    ]);
+  }
+  await q.query(
+    `INSERT INTO bank_connections (id, household_id, user_id, provider, bank_id)
+     VALUES ($1, $2, $3, 'enable_banking', 'PKO')`,
+    [connectionId, f.householdId, f.ann],
+  );
+  await q.query(
+    `INSERT INTO bank_accounts (id, household_id, owner_user_id, connection_id, external_id, name, currency)
+     VALUES ($1, $2, $3, $4, 'ext-1', 'Main', 'PLN')`,
+    [f.accountId, f.householdId, f.ann, connectionId],
+  );
+  await q.query(`INSERT INTO categories (id, household_id, name) VALUES ($1, $2, 'Groceries')`, [
+    f.groceries,
+    f.householdId,
+  ]);
+  const plans: readonly [PlanId, string, string, string, string, PlannedItemId][] = [
+    [f.novPersonal, 'personal', 'Nov personal', '2026-11-01', '2026-11-30', f.novPersonalGroceries],
+    [f.novHousehold, 'household', 'Nov household', '2026-11-01', '2026-11-30', f.novHouseholdRent],
+    [f.octPersonal, 'personal', 'Oct personal', '2026-10-01', '2026-10-31', f.octPersonalGroceries],
+    [f.decPersonal, 'personal', 'Dec personal', '2026-12-01', '2026-12-31', f.decPersonalGroceries],
+  ];
+  for (const [planId, type, name, start, end, itemId] of plans) {
+    await q.query(
+      `INSERT INTO plans (id, household_id, owner_user_id, name, type, period_kind, period_start, period_end, base_currency)
+       VALUES ($1, $2, $3, $4, $5, 'monthly', $6, $7, 'PLN')`,
+      [planId, f.householdId, type === 'personal' ? f.ann : null, name, type, start, end],
+    );
+    await q.query(
+      `INSERT INTO planned_items (id, plan_id, household_id, category_id, direction, amount_minor, currency)
+       VALUES ($1, $2, $3, $4, 'expense', 100000, 'PLN')`,
+      [itemId, planId, f.householdId, f.groceries],
+    );
+  }
+
+  return f;
+}
+
+function raw(date: string, reference: string, zloty: number, merchant = 'Shop'): RawTransaction {
+  return {
+    accountExternalId: 'ext-1',
+    status: 'booked',
+    entryReference: reference,
+    bookingDate: IsoDate.of(date),
+    valueDate: null,
+    transactionDate: null,
+    amountMinor: BigInt(-zloty * 100),
+    currency: 'PLN',
+    direction: 'debit',
+    originalAmount: null,
+    counterpartyName: merchant,
+    counterpartyIban: null,
+    remittance: `Card payment ${merchant}`,
+    mcc: null,
+    bankTxCode: null,
+    balanceAfter: null,
+  };
+}
+
+async function ingestRow(date: string, reference: string, zloty: number): Promise<TransactionId> {
+  await asHousehold(() =>
+    ingest.execute({
+      accountId: F.accountId,
+      rawTransactions: [raw(date, reference, zloty)],
+      householdId: F.householdId,
+      ownerUserId: F.ann,
+    }),
+  );
+  const { rows } = await fixtures.query<{ id: string }>(
+    `SELECT id FROM transactions WHERE external_id = $1 AND household_id = $2`,
+    [reference, F.householdId],
+  );
+
+  return TransactionId.of(rows[0]!.id);
+}
+
+function mapTo(
+  id: TransactionId,
+  plannedItemId: PlannedItemId | null,
+  useCase: MapTransactionUseCase = mapUseCase,
+): Promise<void> {
+  return asHousehold(() =>
+    useCase.execute({
+      transactionId: id,
+      plannedItemId,
+      by: F.ann,
+      householdId: F.householdId,
+    }),
+  );
+}
+
+/** Dispatches every pending outbox row the way the worker does, then returns the emails delivered so far. */
+async function dispatchPending(): Promise<typeof email.sent> {
+  const { rows } = await fixtures.query<{ id: string }>(
+    `SELECT id FROM notifications_outbox WHERE sent_at IS NULL AND failed_at IS NULL ORDER BY created_at`,
+  );
+  for (const row of rows) {
+    const job = createMock<Job<DispatchNotificationJobPayload>>({ data: { outboxId: row.id } });
+    await processor.process(job);
+  }
+
+  return email.sent;
+}
+
+async function outboxKinds(): Promise<string[]> {
+  const { rows } = await fixtures.query<{ kind: string; recipient_user_id: string }>(
+    `SELECT kind, recipient_user_id FROM notifications_outbox ORDER BY kind`,
+  );
+
+  return rows.map((row) => row.kind);
+}
+
+describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
+  beforeAll(async () => {
+    const containers = await startContainers();
+    fixtures = getPool();
+    appPool = ScopedPool.create({ connectionString: containers.appDatabaseUrl, max: 1 }, null);
+    const db = drizzle(appPool, { schema });
+    const adminDb = getDb();
+    const txRepo = new DrizzleTransactionRepository(db);
+    const mappings = new DrizzleMappingRepository(db);
+    const rules = new DrizzleMerchantRuleRepository(db);
+    const items = new DrizzlePlannedItemResolver(db);
+    const planItems = new DrizzlePlannedItemRepository(db);
+    const planRepo = new DrizzlePlanRepository(db);
+    notificationRepo = new DrizzleNotificationRepository(adminDb);
+    const outbox = new DrizzleNotificationOutbox(
+      adminDb,
+      { schedule: async () => undefined },
+      { next: () => uuidv7() },
+      { now: () => NOW },
+    );
+    const evaluator = new EvaluateOverBudgetUseCase(
+      planRepo,
+      planItems,
+      new PlanActualsService(
+        planItems,
+        new DrizzlePlanActivityReader(db),
+        new PlanFxRatesLoader(new DrizzleFxRateRepository(db)),
+      ),
+      new DrizzleCategoryRepository(db),
+      notificationRepo,
+      new OverBudgetDetectorUseCase(new EnqueueNotificationUseCase(outbox)),
+      { now: () => NOW },
+      (message) => {
+        throw new Error(message);
+      },
+    );
+    const memory = new LearnMerchantRuleUseCase(
+      rules,
+      items,
+      () => NOW,
+      () => undefined,
+    );
+    ingest = new IngestBankTransactionsUseCase(
+      txRepo,
+      uuidv7,
+      new SuggestFromMerchantRulesUseCase(rules, items),
+      new SuggestFromPlannedHintsUseCase(new DrizzlePlannedHintReader(db)),
+      evaluator,
+    );
+    const transfers = new DrizzleTransferRepository(db);
+    mapUseCase = new MapTransactionUseCase(txRepo, mappings, transfers, memory, evaluator);
+    controlMap = new MapTransactionUseCase(
+      txRepo,
+      mappings,
+      transfers,
+      memory,
+      noopOverBudgetEvaluator,
+    );
+    bulkMap = new BulkMapTransactionsUseCase(txRepo, mappings, memory, evaluator);
+    updateItem = new UpdatePlannedItemUseCase(
+      planRepo,
+      planItems,
+      createMock<AuditLogPort>(),
+      evaluator,
+    );
+  });
+
+  beforeEach(async () => {
+    await resetState();
+    F = await seed();
+    email = new InMemoryEmailChannel();
+    processor = new DispatchNotificationProcessor(
+      notificationRepo,
+      email,
+      new MjmlTemplateRenderer(TEMPLATE_DIR),
+    );
+  });
+
+  afterAll(async () => {
+    await appPool?.end();
+    await stopContainers();
+  });
+
+  it('AC1: crossing 80 % of a planned item sends one warning email, below 80 % sends none', async () => {
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 700), F.novPersonalGroceries);
+    expect(await dispatchPending()).toHaveLength(0);
+
+    await mapTo(await ingestRow('2026-11-04', 'a-2', 150), F.novPersonalGroceries);
+
+    const sent = await dispatchPending();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.subject).toBe('Budget almost used — Power Budget');
+    expect(sent[0]?.to).toBe(`ann-${F.ann}@example.com`);
+    expect(sent[0]?.html).toContain('Groceries');
+    expect(sent[0]?.html).toContain('850.00');
+    expect(await outboxKinds()).toEqual(['over_budget_warning']);
+  });
+
+  it('AC2: crossing 100 % sends one more email, and repeat changes above a threshold send nothing', async () => {
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 850), F.novPersonalGroceries);
+    expect(await dispatchPending()).toHaveLength(1);
+
+    await mapTo(await ingestRow('2026-11-04', 'a-2', 200), F.novPersonalGroceries);
+    const afterExceeded = await dispatchPending();
+    expect(afterExceeded.map((mail) => mail.subject)).toEqual([
+      'Budget almost used — Power Budget',
+      'Over Budget Alert — Power Budget',
+    ]);
+
+    await mapTo(await ingestRow('2026-11-05', 'a-3', 50), F.novPersonalGroceries);
+    await mapTo(await ingestRow('2026-11-06', 'a-4', 10), F.novPersonalGroceries);
+    expect(await dispatchPending()).toHaveLength(2);
+    expect(await outboxKinds()).toEqual(['over_budget', 'over_budget_warning']);
+  });
+
+  it('AC2: going from below 80 % straight past 100 % sends both the 80 % and the 100 % email', async () => {
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 1200), F.novPersonalGroceries);
+
+    expect(await outboxKinds()).toEqual(['over_budget', 'over_budget_warning']);
+    expect((await dispatchPending()).map((mail) => mail.subject).sort()).toEqual([
+      'Budget almost used — Power Budget',
+      'Over Budget Alert — Power Budget',
+    ]);
+  });
+
+  it('dropping below a threshold and crossing it again in the same period does not resend', async () => {
+    const big = await ingestRow('2026-11-03', 'a-1', 900);
+    await mapTo(big, F.novPersonalGroceries);
+    expect(await dispatchPending()).toHaveLength(1);
+
+    await mapTo(big, null);
+    await mapTo(big, F.novPersonalGroceries);
+
+    expect(await dispatchPending()).toHaveLength(1);
+    expect(await outboxKinds()).toEqual(['over_budget_warning']);
+  });
+
+  it('a different period re-arms the alert', async () => {
+    await mapTo(await ingestRow('2026-11-03', 'n-1', 900), F.novPersonalGroceries);
+    await mapTo(await ingestRow('2026-12-03', 'd-1', 900), F.decPersonalGroceries);
+
+    const sent = await dispatchPending();
+
+    expect(sent).toHaveLength(2);
+    expect(await outboxKinds()).toEqual(['over_budget_warning', 'over_budget_warning']);
+  });
+
+  it('a personal plan emails its owner only', async () => {
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 900), F.novPersonalGroceries);
+
+    const sent = await dispatchPending();
+
+    expect(sent.map((mail) => mail.to)).toEqual([`ann-${F.ann}@example.com`]);
+  });
+
+  it('a household plan emails every member in their own language', async () => {
+    await bulkMapAs(await ingestRow('2026-11-03', 'h-1', 900), F.novHouseholdRent);
+
+    const sent = await dispatchPending();
+
+    expect(sent.map((mail) => mail.to).sort()).toEqual(
+      [`ann-${F.ann}@example.com`, `bob-${F.bob}@example.com`].sort(),
+    );
+    const bobMail = sent.find((mail) => mail.to.startsWith('bob-'));
+    const annMail = sent.find((mail) => mail.to.startsWith('ann-'));
+    expect(bobMail?.subject).toBe('Budżet prawie wykorzystany — Power Budget');
+    expect(annMail?.subject).toBe('Budget almost used — Power Budget');
+    expect(bobMail?.html).toContain('Budżet prawie wykorzystany');
+    expect(annMail?.html).toContain('Budget almost used');
+  });
+
+  it('a user who cannot receive email (bouncing) gets none while the partner still does', async () => {
+    await fixtures.query(`UPDATE users SET email_bouncing = true WHERE id = $1`, [F.bob]);
+
+    await bulkMapAs(await ingestRow('2026-11-03', 'h-1', 900), F.novHouseholdRent);
+
+    const sent = await dispatchPending();
+    expect(sent.map((mail) => mail.to)).toEqual([`ann-${F.ann}@example.com`]);
+  });
+
+  it('editing the planned amount down so the spend crosses 80 % sends the email', async () => {
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 500), F.novPersonalGroceries);
+    expect(await dispatchPending()).toHaveLength(0);
+
+    await asHousehold(() =>
+      updateItem.execute({
+        planId: F.novPersonal,
+        itemId: F.novPersonalGroceries,
+        patch: { amount: Money.of(60000n, 'PLN') },
+        userId: F.ann,
+        householdId: F.householdId,
+      }),
+    );
+
+    expect(await outboxKinds()).toEqual(['over_budget_warning']);
+  });
+
+  it('a bank-sync import that auto-maps a row into an item sends the email', async () => {
+    await fixtures.query(`UPDATE planned_items SET match_hint = $2::jsonb WHERE id = $1`, [
+      F.novPersonalGroceries,
+      JSON.stringify({ counterpartyPattern: 'shop', amountMinor: '90000', toleranceMinor: '0' }),
+    ]);
+
+    await ingestRow('2026-11-03', 'sync-1', 900);
+
+    expect(await outboxKinds()).toEqual(['over_budget_warning']);
+  });
+
+  it('a late bank import dated in a previous period crosses that period limit and sends the email', async () => {
+    await fixtures.query(`UPDATE planned_items SET match_hint = $2::jsonb WHERE id = $1`, [
+      F.octPersonalGroceries,
+      JSON.stringify({ counterpartyPattern: 'shop', amountMinor: '90000', toleranceMinor: '0' }),
+    ]);
+
+    await ingestRow('2026-10-20', 'late-1', 900);
+
+    expect(await outboxKinds()).toEqual(['over_budget_warning']);
+    const sent = await dispatchPending();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.html).toContain('Oct personal');
+  });
+
+  it('a failed send is retried from the outbox and delivered once', async () => {
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 900), F.novPersonalGroceries);
+    email.failNext(1);
+    const { rows } = await fixtures.query<{ id: string }>(`SELECT id FROM notifications_outbox`);
+    const job = createMock<Job<DispatchNotificationJobPayload>>({
+      data: { outboxId: rows[0]!.id },
+    });
+
+    await expect(processor.process(job)).rejects.toThrow('Email provider unavailable');
+    expect(email.sent).toHaveLength(0);
+    await processor.process(job);
+
+    expect(email.sent).toHaveLength(1);
+    const after = await fixtures.query(`SELECT sent_at, attempts FROM notifications_outbox`);
+    expect(after.rows[0]).toMatchObject({ attempts: 2 });
+    expect(after.rows[0].sent_at).not.toBeNull();
+  });
+
+  it('positive control: without the evaluator wiring no email is queued', async () => {
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 900), F.novPersonalGroceries, controlMap);
+
+    expect(await outboxKinds()).toEqual([]);
+  });
+
+  async function bulkMapAs(id: TransactionId, item: PlannedItemId): Promise<void> {
+    await asHousehold(() =>
+      bulkMap.execute({
+        mappings: [{ transactionId: id, plannedItemId: item }],
+        by: F.ann,
+        householdId: F.householdId,
+      }),
+    );
+  }
+});

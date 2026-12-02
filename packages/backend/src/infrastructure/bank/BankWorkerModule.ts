@@ -17,6 +17,8 @@ import { DrizzlePlannedItemResolver } from '../categorisation/DrizzlePlannedItem
 import { SuggestFromPlannedHintsUseCase } from '../../application/categorisation/SuggestFromPlannedHintsUseCase.js';
 import { DrizzlePlannedHintReader } from '../categorisation/DrizzlePlannedHintReader.js';
 import { SuggestFromMerchantRulesUseCase } from '../../application/categorisation/SuggestFromMerchantRulesUseCase.js';
+import { OverBudgetModule } from '../notifications/OverBudgetModule.js';
+import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-cases/EvaluateOverBudgetUseCase.js';
 import { DrizzleTransactionRepository } from '../transactions/DrizzleTransactionRepository.js';
 
 /**
@@ -24,7 +26,7 @@ import { DrizzleTransactionRepository } from '../transactions/DrizzleTransaction
  * Imported by WorkerModule only, never by the API module graph.
  */
 @Module({
-  imports: [BankModule, TransactionsModule, CategorisationModule],
+  imports: [BankModule, TransactionsModule, CategorisationModule, OverBudgetModule],
   providers: [
     {
       provide: BankSyncSchedulerUseCase,
@@ -48,12 +50,15 @@ import { DrizzleTransactionRepository } from '../transactions/DrizzleTransaction
         DrizzleTransactionRepository,
         SuggestFromMerchantRulesUseCase,
         SuggestFromPlannedHintsUseCase,
+        EvaluateOverBudgetUseCase,
       ],
       useFactory: (
         txRepo: DrizzleTransactionRepository,
         merchantRules: SuggestFromMerchantRulesUseCase,
         plannedHints: SuggestFromPlannedHintsUseCase,
-      ) => new IngestBankTransactionsUseCase(txRepo, uuidv7, merchantRules, plannedHints),
+        overBudget: EvaluateOverBudgetUseCase,
+      ) =>
+        new IngestBankTransactionsUseCase(txRepo, uuidv7, merchantRules, plannedHints, overBudget),
     },
     {
       provide: BankSyncProcessor,

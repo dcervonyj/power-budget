@@ -1,9 +1,10 @@
-import type { TransactionId, PlannedItemId, UserId, HouseholdId, PlanId } from '@power-budget/core';
+import type { TransactionId, PlannedItemId, UserId, HouseholdId } from '@power-budget/core';
 import type {
   TransactionRepository,
   MappingRepository,
   TransferRepository,
 } from '../../../domain/transactions/ports.js';
+import type { OverBudgetEvaluator } from '../../../domain/notifications/ports.js';
 import type { LearnMerchantRuleUseCase } from '../../categorisation/LearnMerchantRuleUseCase.js';
 import {
   TransactionNotFoundError,
@@ -15,7 +16,6 @@ export interface MapTransactionInput {
   readonly plannedItemId: PlannedItemId | null;
   readonly by: UserId;
   readonly householdId: HouseholdId;
-  readonly planId: PlanId;
 }
 
 export class MapTransactionUseCase {
@@ -24,6 +24,7 @@ export class MapTransactionUseCase {
     private readonly mappingRepo: MappingRepository,
     private readonly transferRepo: TransferRepository,
     private readonly merchantMemory: LearnMerchantRuleUseCase,
+    private readonly overBudget: OverBudgetEvaluator,
   ) {}
 
   async execute(input: MapTransactionInput): Promise<void> {
@@ -48,6 +49,10 @@ export class MapTransactionUseCase {
         plannedItemId: input.plannedItemId,
         by: input.by,
         householdId: input.householdId,
+      });
+      await this.overBudget.evaluatePlannedItems({
+        householdId: input.householdId,
+        plannedItemIds: [input.plannedItemId],
       });
     }
   }

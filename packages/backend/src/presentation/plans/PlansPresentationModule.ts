@@ -26,12 +26,14 @@ import { AddPlannedItemUseCase } from '../../application/plans/use-cases/AddPlan
 import { UpdatePlannedItemUseCase } from '../../application/plans/use-cases/UpdatePlannedItemUseCase.js';
 import { RemovePlannedItemUseCase } from '../../application/plans/use-cases/RemovePlannedItemUseCase.js';
 import { GetPlannedItemHistoryUseCase } from '../../application/plans/use-cases/GetPlannedItemHistoryUseCase.js';
+import { OverBudgetModule } from '../../infrastructure/notifications/OverBudgetModule.js';
+import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-cases/EvaluateOverBudgetUseCase.js';
 import { PlansController } from './PlansController.js';
 
 const PLANS_AUDIT_LOG = 'PLANS_AUDIT_LOG';
 
 @Module({
-  imports: [PlansModule, AuthModule, AuditModule, CategoriesModule],
+  imports: [PlansModule, AuthModule, AuditModule, CategoriesModule, OverBudgetModule],
   controllers: [PlansController],
   providers: [
     {
@@ -99,12 +101,18 @@ const PLANS_AUDIT_LOG = 'PLANS_AUDIT_LOG';
     },
     {
       provide: UpdatePlannedItemUseCase,
-      inject: [DrizzlePlanRepository, DrizzlePlannedItemRepository, PLANS_AUDIT_LOG],
+      inject: [
+        DrizzlePlanRepository,
+        DrizzlePlannedItemRepository,
+        PLANS_AUDIT_LOG,
+        EvaluateOverBudgetUseCase,
+      ],
       useFactory: (
         plans: DrizzlePlanRepository,
         items: DrizzlePlannedItemRepository,
         audit: AuditLogPort,
-      ) => new UpdatePlannedItemUseCase(plans, items, audit),
+        overBudget: EvaluateOverBudgetUseCase,
+      ) => new UpdatePlannedItemUseCase(plans, items, audit, overBudget),
     },
     {
       provide: RemovePlannedItemUseCase,
