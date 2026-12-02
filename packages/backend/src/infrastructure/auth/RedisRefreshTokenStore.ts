@@ -14,60 +14,58 @@ function generateToken(): string {
   return randomBytes(32).toString('hex');
 }
 
+/**
+ * Refresh tokens are opaque and keyed by hash. The value is `<userId>:<sessionVersion>`;
+ * a token stored before sessions were versioned holds the bare user id and counts as
+ * version 0. Revocation by account claim is not done here: the user's durable session version
+ * moves on and RefreshTokenUseCase rejects every token of an older version, whenever it was
+ * issued and however it was rotated (AUTH-002).
+ */
 export class RedisRefreshTokenStore implements RefreshTokenStore {
   constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {}
 
-  async issue(userId: UserId, ttlSeconds: number): Promise<string> {
+  async issue(userId: UserId, sessionVersion: number, ttlSeconds: number): Promise<string> {
     const token = generateToken();
-    const key = `refresh:${hash(token)}`;
-    await this.redis.set(key, userId, 'EX', ttlSeconds);
-    await this.track(userId, hash(token), ttlSeconds);
+    await this.redis.set(refreshKey(hash(token)), encode(userId, sessionVersion), 'EX', ttlSeconds);
 
     return token;
   }
 
-  async rotate(oldToken: string): Promise<{ userId: UserId; newToken: string } | null> {
-    const oldKey = `refresh:${hash(oldToken)}`;
+  async rotate(
+    oldToken: string,
+  ): Promise<{ userId: UserId; sessionVersion: number; newToken: string } | null> {
     // GETDEL is atomic: of two concurrent rotations only one sees the user (audit M9).
-    const userId = await this.redis.getdel(oldKey);
-    if (!userId) {
+    const stored = await this.redis.getdel(refreshKey(hash(oldToken)));
+    if (!stored) {
       return null;
     }
 
+    const { userId, sessionVersion } = decode(stored);
     const ttl = 60 * 60 * 24 * 30; // 30 days
     const newToken = generateToken();
-    const newKey = `refresh:${hash(newToken)}`;
-    await this.redis.set(newKey, userId, 'EX', ttl);
-    await this.redis.srem(userSetKey(userId), hash(oldToken));
-    await this.track(userId, hash(newToken), ttl);
+    await this.redis.set(refreshKey(hash(newToken)), stored, 'EX', ttl);
 
-    // The value was written from a UserId in this store (`redis.set(newKey, userId)`); Redis returns it as a string.
+    // The value was written from a UserId in this store; Redis returns it as a string.
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-    return { userId: userId as UserId, newToken };
+    return { userId: userId as UserId, sessionVersion, newToken };
   }
 
   async revoke(token: string): Promise<void> {
-    const key = `refresh:${hash(token)}`;
-    await this.redis.del(key);
-  }
-
-  async revokeAllForUser(userId: UserId): Promise<void> {
-    const setKey = userSetKey(userId);
-    const hashes = await this.redis.smembers(setKey);
-    const keys = hashes.map(refreshKey);
-    await this.redis.del(setKey, ...keys);
-  }
-
-  /** The per-user index that lets revokeAllForUser find the opaque, hash-keyed tokens. */
-  private async track(userId: string, tokenHash: string, ttlSeconds: number): Promise<void> {
-    const setKey = userSetKey(userId);
-    await this.redis.sadd(setKey, tokenHash);
-    await this.redis.expire(setKey, ttlSeconds);
+    await this.redis.del(refreshKey(hash(token)));
   }
 }
 
-function userSetKey(userId: string): string {
-  return `refresh-user:${userId}`;
+function encode(userId: string, sessionVersion: number): string {
+  return `${userId}:${sessionVersion}`;
+}
+
+function decode(stored: string): { userId: string; sessionVersion: number } {
+  const split = stored.lastIndexOf(':');
+  if (split < 0) {
+    return { userId: stored, sessionVersion: 0 };
+  }
+
+  return { userId: stored.slice(0, split), sessionVersion: Number(stored.slice(split + 1)) };
 }
 
 function refreshKey(tokenHash: string): string {

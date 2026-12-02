@@ -77,7 +77,7 @@ export class LoginWithGoogleUseCase {
       throw new GoogleChallengeExpiredError();
     }
 
-    return this.loginPolicy.issueSession(user.id);
+    return this.loginPolicy.issueSession(user.id, user.sessionVersion);
   }
 
   private async requireIssuedNonce(identity: GoogleIdentity): Promise<string> {
@@ -130,7 +130,6 @@ export class LoginWithGoogleUseCase {
         name: `${displayName}'s household`,
         baseCurrency: 'PLN',
       });
-      await this.loginPolicy.revokeSessions(user.id);
     }
     await this.authMethodRepo.linkGoogle(user.id, identity.subject);
     // The DB allows one Google subject per user; of two concurrent links only one row wins.
@@ -138,7 +137,8 @@ export class LoginWithGoogleUseCase {
       throw new InvalidCredentialsError();
     }
 
-    return user;
+    // Re-read: a claim just moved the session version on.
+    return this.requireUser(await this.userRepo.findById(user.id));
   }
 
   private async createUserWithHousehold(identity: GoogleIdentity): Promise<User> {

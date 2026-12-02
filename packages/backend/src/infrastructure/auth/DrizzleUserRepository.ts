@@ -1,5 +1,5 @@
 import { Inject } from '@nestjs/common';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { UserId } from '@power-budget/core';
 import type { User, NewUser, NewHousehold, LocaleCode } from '../../domain/auth/entities.js';
@@ -56,7 +56,13 @@ export class DrizzleUserRepository implements UserRepository {
     return this.db.transaction(async (tx) => {
       const rows = await tx
         .update(schema.users)
-        .set({ emailVerifiedAt: at, passwordHash: null, updatedAt: at })
+        .set({
+          emailVerifiedAt: at,
+          passwordHash: null,
+          // Atomic with the claim: every refresh and access token issued before it dies at once.
+          sessionVersion: sql`${schema.users.sessionVersion} + 1`,
+          updatedAt: at,
+        })
         .where(and(eq(schema.users.id, id), isNull(schema.users.emailVerifiedAt)))
         .returning({ id: schema.users.id });
       if (rows.length === 0) {
@@ -81,6 +87,7 @@ export class DrizzleUserRepository implements UserRepository {
       defaultLocale: row.defaultLocale,
       passwordHash: row.passwordHash,
       emailVerifiedAt: row.emailVerifiedAt,
+      sessionVersion: row.sessionVersion,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };

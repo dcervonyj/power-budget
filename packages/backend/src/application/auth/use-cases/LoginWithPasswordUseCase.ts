@@ -40,6 +40,6 @@ export class LoginWithPasswordUseCase {
 
     await this.loginPolicy.assertSecondFactor(user.id, input.totp);
 
-    return this.loginPolicy.issueSession(user.id);
+    return this.loginPolicy.issueSession(user.id, user.sessionVersion);
   }
 }

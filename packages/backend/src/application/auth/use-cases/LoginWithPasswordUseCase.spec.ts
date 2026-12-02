@@ -27,6 +27,7 @@ function makeUser(overrides: Partial<User> = {}): User {
     defaultLocale: 'en',
     passwordHash: 'hashed',
     emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+    sessionVersion: 0,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -60,7 +61,7 @@ describe('LoginWithPasswordUseCase', () => {
     expect(result).toEqual(SESSION);
     expect(passwordHashing.verify).toHaveBeenCalledWith('correct', 'hashed');
     expect(loginPolicy.assertSecondFactor).toHaveBeenCalledWith(TEST_USER_ID, '123456');
-    expect(loginPolicy.issueSession).toHaveBeenCalledWith(TEST_USER_ID);
+    expect(loginPolicy.issueSession).toHaveBeenCalledWith(TEST_USER_ID, 0);
   });
 
   it('issues no session when the login policy demands TOTP', async () => {

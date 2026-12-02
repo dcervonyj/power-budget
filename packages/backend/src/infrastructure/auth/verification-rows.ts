@@ -19,6 +19,13 @@ export async function insertVerification(
   verification: NewVerification,
 ): Promise<NotificationEventId | null> {
   const now = new Date();
+  // Serialise replacements per user: a second concurrent resend waits here until the first
+  // commits, so its delete sees (and removes) the first token and only the newest survives.
+  await tx
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId))
+    .for('update');
   await tx
     .delete(schema.emailVerificationTokens)
     .where(eq(schema.emailVerificationTokens.userId, userId));

@@ -23,6 +23,7 @@ function makeUser(): User {
     defaultLocale: 'en',
     passwordHash: null,
     emailVerifiedAt: null,
+    sessionVersion: 0,
     createdAt: new Date(),
     updatedAt: new Date(),
   };

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 // eslint-disable-next-line no-restricted-imports -- CLN-061 allow-list (temporary, see eslint.layers.js)
 import { uuidv7 } from 'uuidv7';
 import { HouseholdId, type UserId } from '@power-budget/core';
+import type { User } from '../../../domain/auth/entities.js';
 import type {
   FailedAttemptCounter,
   MagicLinkTokenRepository,
@@ -68,12 +69,24 @@ export class ConsumeMagicLinkUseCase {
     }
 
     if (unverified) {
-      // The link proves the address: drop the registrant's password, TOTP and every session
-      // they may hold, mark it verified and give it its household.
+      // The link proves the address: drop the registrant's password and TOTP, mark it verified,
+      // give it its household and move the session version on, which kills every refresh and
+      // access token the registrant may hold. All in one transaction, so there is no revocation
+      // left to retry.
       await this.claim(user.id, user.email);
     }
 
-    return this.loginPolicy.issueSession(consumed.userId);
+    return this.loginPolicy.issueSession(consumed.userId, await this.currentSessionVersion(user));
+  }
+
+  /** The version after a claim, which moved it on in the database. */
+  private async currentSessionVersion(user: User): Promise<number> {
+    const current = await this.userRepo.findById(user.id);
+    if (current === null) {
+      throw new UserNotFoundError();
+    }
+
+    return current.sessionVersion;
   }
 
   private async claim(userId: UserId, email: string): Promise<void> {
@@ -83,7 +96,6 @@ export class ConsumeMagicLinkUseCase {
       name: `${displayName}'s household`,
       baseCurrency: 'PLN',
     });
-    await this.loginPolicy.revokeSessions(userId);
   }
 
   private async assertSecondFactor(

@@ -12,10 +12,15 @@ export class JwtAccessTokenIssuerAdapter implements JwtAccessTokenIssuer {
     this.secret = config.jwtSecret;
   }
 
-  issue(payload: { userId: UserId; householdId: HouseholdId | null }): string {
-    return jwt.sign({ sub: payload.userId, householdId: payload.householdId }, this.secret, {
-      algorithm: JWT_ALGORITHM,
-      expiresIn: '15m',
-    });
+  issue(payload: {
+    userId: UserId;
+    householdId: HouseholdId | null;
+    sessionVersion: number;
+  }): string {
+    return jwt.sign(
+      { sub: payload.userId, householdId: payload.householdId, sv: payload.sessionVersion },
+      this.secret,
+      { algorithm: JWT_ALGORITHM, expiresIn: '15m' },
+    );
   }
 }

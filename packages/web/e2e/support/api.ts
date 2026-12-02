@@ -20,19 +20,20 @@ export class BackendApi {
   constructor(private readonly request: APIRequestContext) {}
 
   /**
-   * Registers a user. A new user is sent to onboarding after sign-in (CLN-073), so by default the
-   * fixture marks onboarding completed and the journey under test starts on the dashboard;
-   * pass `{ onboarded: false }` to test the onboarding entry itself.
+   * Registers a user the way a person does since AUTH-002: the account is locked until the
+   * emailed link is opened, so the fixture registers, reads the verification mail the worker
+   * delivered to the fake Resend API, verifies with the password and then logs in. A new user
+   * is sent to onboarding after sign-in (CLN-073), so by default the fixture marks onboarding
+   * completed and the journey under test starts on the dashboard; pass `{ onboarded: false }`
+   * to test the onboarding entry itself.
    */
   async register(
     email: string,
     options: { onboarded: boolean } = { onboarded: true },
   ): Promise<AuthTokens> {
-    const res = await this.request.post(`${STACK.apiUrl}/auth/register`, {
-      data: { email, password: PASSWORD },
-      headers: this.clientIpHeader(),
-    });
-    const tokens = await this.json<AuthTokens>(res, 201);
+    await this.registerUnverified(email);
+    await this.verifyEmail(email);
+    const tokens = await this.login(email);
     if (options.onboarded) {
       const patched = await this.request.patch(`${STACK.apiUrl}/users/me`, {
         headers: this.auth(tokens.accessToken),
@@ -42,6 +43,25 @@ export class BackendApi {
     }
 
     return tokens;
+  }
+
+  /** Registers without verifying: the account exists, locked, and no token is issued. */
+  async registerUnverified(email: string): Promise<void> {
+    const res = await this.request.post(`${STACK.apiUrl}/auth/register`, {
+      data: { email, password: PASSWORD },
+      headers: this.clientIpHeader(),
+    });
+    await this.json<{ userId: string; status: string }>(res, 201);
+  }
+
+  /** Opens the link of the verification mail: spends the token, proving the address. */
+  async verifyEmail(email: string): Promise<void> {
+    const token = await this.mailedToken(email, /auth\/verify-email\?token=([0-9a-f]{64})/);
+    const res = await this.request.post(`${STACK.apiUrl}/auth/verify-email`, {
+      data: { token, password: PASSWORD },
+      headers: this.clientIpHeader(),
+    });
+    expect(res.status()).toBe(204);
   }
 
   async login(email: string): Promise<AuthTokens> {
@@ -123,22 +143,7 @@ export class BackendApi {
 
   /** The token from the invite link in the email the worker delivered to the fake Resend API. */
   async inviteToken(email: string): Promise<string> {
-    let token: string | null = null;
-    await expect
-      .poll(
-        async () => {
-          token = await this.findInviteToken(email);
-
-          return token;
-        },
-        { message: `invite email to ${email}`, timeout: 30_000 },
-      )
-      .not.toBeNull();
-    if (token === null) {
-      throw new Error(`No invite email to ${email}`);
-    }
-
-    return token;
+    return this.mailedToken(email, /invite\/accept\?token=([0-9a-f]{64})/);
   }
 
   async acceptInvite(
@@ -162,13 +167,33 @@ export class BackendApi {
     return body;
   }
 
-  private async findInviteToken(email: string): Promise<string | null> {
+  /** Waits for the worker to deliver a mail to `email` whose link matches, and returns its token. */
+  private async mailedToken(email: string, link: RegExp): Promise<string> {
+    let token: string | null = null;
+    await expect
+      .poll(
+        async () => {
+          token = await this.findToken(email, link);
+
+          return token;
+        },
+        { message: `mail with ${String(link)} to ${email}`, timeout: 30_000 },
+      )
+      .not.toBeNull();
+    if (token === null) {
+      throw new Error(`No mail with ${String(link)} to ${email}`);
+    }
+
+    return token;
+  }
+
+  private async findToken(email: string, link: RegExp): Promise<string | null> {
     const res = await this.request.get(
       `${STACK.fakeResendUrl}/__e2e/emails?to=${encodeURIComponent(email)}`,
     );
     const emails: Array<{ html: string }> = await res.json();
     for (const message of emails.reverse()) {
-      const match = /invite\/accept\?token=([0-9a-f]{64})/.exec(message.html);
+      const match = link.exec(message.html);
       if (match?.[1] !== undefined) {
         return match[1];
       }

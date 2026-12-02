@@ -11,6 +11,10 @@ import {
   type JWK,
 } from 'jose';
 import { generateSync } from 'otplib';
+import * as jwt from 'jsonwebtoken';
+import { createHash, randomBytes } from 'node:crypto';
+import type { Redis } from 'ioredis';
+import { REDIS_CLIENT } from '../../infrastructure/auth/RedisRefreshTokenStore.js';
 import { startContainers, stopContainers, resetState, getPool } from './setup.js';
 import { AppModule } from '../../app.module.js';
 import { GOOGLE_JWKS } from '../../infrastructure/auth/JoseGoogleIdentityVerifier.js';
@@ -270,6 +274,52 @@ describe('Google sign-in (real app, local JWKS)', () => {
       payload: { email: 'victim@example.com', password: PASSWORD },
     });
     expect(attackerLogin.statusCode).toBe(401);
+  });
+
+  it('F2: the Google claim kills the refresh and access tokens the registrant held', async () => {
+    const reg = await app.inject({
+      method: 'POST',
+      url: '/auth/register',
+      payload: { email: 'sessions@example.com', password: PASSWORD },
+    });
+    const userId = reg.json<{ userId: string }>().userId;
+    const redis = app.get<Redis>(REDIS_CLIENT, { strict: false });
+    const legacyRefresh = randomBytes(32).toString('hex');
+    await redis.set(
+      `refresh:${createHash('sha256').update(legacyRefresh).digest('hex')}`,
+      userId,
+      'EX',
+      3600,
+    );
+    const staleAccess = jwt.sign(
+      { sub: userId, householdId: null, sv: 0 },
+      'integration-test-jwt-secret',
+      {
+        algorithm: 'HS256',
+        expiresIn: '15m',
+      },
+    );
+    const me = (token: string): Promise<LightMyRequestResponse> =>
+      app.inject({
+        method: 'GET',
+        url: '/users/me',
+        headers: { authorization: `Bearer ${token}` },
+      });
+    expect((await me(staleAccess)).statusCode).toBe(200);
+
+    const res = await googleLogin(
+      await googleToken({ email: 'sessions@example.com', sub: 'sub-s', hd: 'example.com' }),
+    );
+
+    expect(res.statusCode).toBe(201);
+    expect((await me(staleAccess)).statusCode).toBe(401);
+    const refreshed = await app.inject({
+      method: 'POST',
+      url: '/auth/refresh',
+      payload: { refreshToken: legacyRefresh },
+    });
+    expect(refreshed.statusCode).toBe(401);
+    expect((await me(res.json<AuthResponse>().accessToken)).statusCode).toBe(200);
   });
 
   it('asks for TOTP when the user has it on, accepts it with the same token, then spends the nonce', async () => {

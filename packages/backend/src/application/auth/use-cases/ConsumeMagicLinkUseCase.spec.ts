@@ -30,6 +30,7 @@ function makeUser(overrides: Partial<User> = {}): User {
     defaultLocale: 'en',
     passwordHash: 'hashed',
     emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+    sessionVersion: 0,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -74,7 +75,7 @@ describe('ConsumeMagicLinkUseCase', () => {
     expect(magicLinkTokenRepo.find).toHaveBeenCalledWith(TOKEN_HASH);
     expect(loginPolicy.assertSecondFactor).toHaveBeenCalledWith(TEST_USER_ID, '123456');
     expect(magicLinkTokenRepo.consume).toHaveBeenCalledWith(TOKEN_HASH);
-    expect(loginPolicy.issueSession).toHaveBeenCalledWith(TEST_USER_ID);
+    expect(loginPolicy.issueSession).toHaveBeenCalledWith(TEST_USER_ID, 0);
   });
 
   it('throws MagicLinkExpiredError for an unknown or expired token', async () => {
@@ -152,11 +153,13 @@ describe('ConsumeMagicLinkUseCase', () => {
     await useCase.execute({ token: RAW_TOKEN });
 
     expect(userRepo.claimUnverifiedAccount).not.toHaveBeenCalled();
-    expect(loginPolicy.revokeSessions).not.toHaveBeenCalled();
+    expect(loginPolicy.issueSession).toHaveBeenCalledWith(TEST_USER_ID, 0);
   });
 
   it('proves an unverified account by the link: wipes the registrant, skips their TOTP', async () => {
-    userRepo.findById.mockResolvedValue(makeUser({ emailVerifiedAt: null }));
+    userRepo.findById
+      .mockResolvedValueOnce(makeUser({ emailVerifiedAt: null }))
+      .mockResolvedValue(makeUser({ sessionVersion: 1 }));
     magicLinkTokenRepo.find.mockResolvedValue({ userId: TEST_USER_ID });
     magicLinkTokenRepo.consume.mockResolvedValue({ userId: TEST_USER_ID });
     // The registrant's TOTP must not lock the owner out.
@@ -171,8 +174,9 @@ describe('ConsumeMagicLinkUseCase', () => {
       name: expect.stringContaining("'s household"),
       baseCurrency: 'PLN',
     });
-    // Every session the registrant may hold dies with the claim.
-    expect(loginPolicy.revokeSessions).toHaveBeenCalledWith(TEST_USER_ID);
+    // The claim bumped the session version in the database; the new session is issued under it,
+    // so every token the registrant holds (older version) is dead.
+    expect(loginPolicy.issueSession).toHaveBeenCalledWith(TEST_USER_ID, 1);
   });
 
   it('does not touch the unverified account when the link was already spent', async () => {

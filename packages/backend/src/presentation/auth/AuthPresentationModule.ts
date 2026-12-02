@@ -264,12 +264,18 @@ import { DrizzleUserProfileRepository } from '../../infrastructure/auth/DrizzleU
     },
     {
       provide: RefreshTokenUseCase,
-      inject: [DrizzleHouseholdRepository, JwtAccessTokenIssuerAdapter, RedisRefreshTokenStore],
+      inject: [
+        DrizzleUserRepository,
+        DrizzleHouseholdRepository,
+        JwtAccessTokenIssuerAdapter,
+        RedisRefreshTokenStore,
+      ],
       useFactory: (
+        userRepo: DrizzleUserRepository,
         householdRepo: DrizzleHouseholdRepository,
         jwtIssuer: JwtAccessTokenIssuerAdapter,
         refreshTokenStore: RedisRefreshTokenStore,
-      ) => new RefreshTokenUseCase(householdRepo, jwtIssuer, refreshTokenStore),
+      ) => new RefreshTokenUseCase(userRepo, householdRepo, jwtIssuer, refreshTokenStore),
     },
     {
       provide: LogoutUseCase,

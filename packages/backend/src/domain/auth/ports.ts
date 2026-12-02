@@ -139,12 +139,16 @@ export interface AuthMethodRepository {
 }
 
 export interface RefreshTokenStore {
-  issue(userId: UserId, ttlSeconds: number): Promise<string>;
-  /** Atomic: of two concurrent rotations of the same token only one succeeds. */
-  rotate(oldToken: string): Promise<{ userId: UserId; newToken: string } | null>;
+  /** The token carries the user's session version; it dies when the user's version moves on. */
+  issue(userId: UserId, sessionVersion: number, ttlSeconds: number): Promise<string>;
+  /**
+   * Atomic: of two concurrent rotations of the same token only one succeeds. The new token
+   * keeps the old one's session version; the caller compares it with the user's current one.
+   */
+  rotate(
+    oldToken: string,
+  ): Promise<{ userId: UserId; sessionVersion: number; newToken: string } | null>;
   revoke(token: string): Promise<void>;
-  /** Drops every refresh token of the user (account claim, AUTH-002). */
-  revokeAllForUser(userId: UserId): Promise<void>;
 }
 
 export interface TotpSecretRepository {
@@ -202,7 +206,11 @@ export interface HouseholdInviteRepository {
 }
 
 export interface JwtAccessTokenIssuer {
-  issue(payload: { userId: UserId; householdId: HouseholdId | null }): string;
+  issue(payload: {
+    userId: UserId;
+    householdId: HouseholdId | null;
+    sessionVersion: number;
+  }): string;
 }
 
 export interface MagicLinkTokenRepository {

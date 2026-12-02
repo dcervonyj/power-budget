@@ -8,14 +8,16 @@ import * as jwt from 'jsonwebtoken';
 import { UserId, HouseholdId } from '@power-budget/core';
 import type {
   HouseholdRepository,
+  UserRepository,
   JwtAccessTokenIssuer,
   RefreshTokenStore,
 } from '../../../domain/auth/ports.js';
 import { AuthController } from '../AuthController.js';
 import { JwtAuthGuard } from '../guards/JwtAuthGuard.js';
+import type { SessionVersionReader } from '../../../infrastructure/auth/session-version.js';
 import type { RegisterUserUseCase } from '../../../application/auth/use-cases/RegisterUserUseCase.js';
 import { RefreshTokenUseCase } from '../../../application/auth/use-cases/RefreshTokenUseCase.js';
-import type { Household } from '../../../domain/auth/entities.js';
+import type { Household, User } from '../../../domain/auth/entities.js';
 
 const TEST_USER_ID = UserId.of('01900000-0000-7000-8000-000000000001');
 const TEST_HOUSEHOLD_ID = HouseholdId.of('01900000-0000-7000-8000-000000000002');
@@ -75,6 +77,7 @@ describe('AuthController — register', () => {
 
 describe('JwtAuthGuard', () => {
   let guard: JwtAuthGuard;
+  let sessionVersions: ReturnType<typeof createMock<SessionVersionReader>>;
 
   function makeContext(authHeader?: string): ExecutionContext {
     const request = {
@@ -97,45 +100,51 @@ describe('JwtAuthGuard', () => {
       },
       'api',
     );
-    guard = new JwtAuthGuard(config);
+    sessionVersions = createMock<SessionVersionReader>();
+    sessionVersions.current.mockResolvedValue(0);
+    guard = new JwtAuthGuard(config, sessionVersions);
   });
 
-  it('rejects a token forged with the old default secret', () => {
+  it('rejects a token forged with the old default secret', async () => {
     const forged = jwt.sign(
       { sub: TEST_USER_ID, householdId: TEST_HOUSEHOLD_ID },
       'dev-secret-change-me',
     );
 
-    expect(() => guard.canActivate(makeContext(`Bearer ${forged}`))).toThrow(UnauthorizedException);
+    await expect(guard.canActivate(makeContext(`Bearer ${forged}`))).rejects.toThrow(
+      UnauthorizedException,
+    );
   });
 
-  it('rejects a token signed with another HMAC algorithm (HS256 is pinned)', () => {
+  it('rejects a token signed with another HMAC algorithm (HS256 is pinned)', async () => {
     const hs512 = jwt.sign({ sub: TEST_USER_ID, householdId: TEST_HOUSEHOLD_ID }, TEST_SECRET, {
       algorithm: 'HS512',
     });
 
-    expect(() => guard.canActivate(makeContext(`Bearer ${hs512}`))).toThrow(UnauthorizedException);
+    await expect(guard.canActivate(makeContext(`Bearer ${hs512}`))).rejects.toThrow(
+      UnauthorizedException,
+    );
   });
 
-  it('throws UnauthorizedException when Authorization header is missing', () => {
+  it('throws UnauthorizedException when Authorization header is missing', async () => {
     const ctx = makeContext(undefined);
 
-    expect(() => guard.canActivate(ctx)).toThrow(UnauthorizedException);
+    await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
   });
 
-  it('throws UnauthorizedException when header does not start with Bearer', () => {
+  it('throws UnauthorizedException when header does not start with Bearer', async () => {
     const ctx = makeContext('Basic abc123');
 
-    expect(() => guard.canActivate(ctx)).toThrow(UnauthorizedException);
+    await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
   });
 
-  it('throws UnauthorizedException for an invalid token', () => {
+  it('throws UnauthorizedException for an invalid token', async () => {
     const ctx = makeContext('Bearer invalid.token.here');
 
-    expect(() => guard.canActivate(ctx)).toThrow(UnauthorizedException);
+    await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
   });
 
-  it('returns true and sets request.user for a valid token', () => {
+  it('returns true and sets request.user for a valid token', async () => {
     const token = jwt.sign({ sub: TEST_USER_ID, householdId: TEST_HOUSEHOLD_ID }, TEST_SECRET, {
       expiresIn: '15m',
     });
@@ -147,14 +156,47 @@ describe('JwtAuthGuard', () => {
       createMock<HttpArgumentsHost>({ getRequest: vi.fn().mockReturnValue(request) }),
     );
 
-    const result = guard.canActivate(ctx);
+    const result = await guard.canActivate(ctx);
 
     expect(result).toBe(true);
     expect(request['user']).toEqual({ userId: TEST_USER_ID, householdId: TEST_HOUSEHOLD_ID });
   });
+
+  function requestWith(token: string): ExecutionContext {
+    return makeContext(`Bearer ${token}`);
+  }
+
+  it("accepts a token whose session version matches the user's", async () => {
+    sessionVersions.current.mockResolvedValue(2);
+    const token = jwt.sign({ sub: TEST_USER_ID, householdId: null, sv: 2 }, TEST_SECRET);
+
+    await expect(guard.canActivate(requestWith(token))).resolves.toBe(true);
+  });
+
+  it('rejects an access token issued before the account was claimed (older version)', async () => {
+    sessionVersions.current.mockResolvedValue(1);
+    const token = jwt.sign({ sub: TEST_USER_ID, householdId: null, sv: 0 }, TEST_SECRET);
+
+    await expect(guard.canActivate(requestWith(token))).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('rejects a token without a version claim once the user moved past version 0', async () => {
+    sessionVersions.current.mockResolvedValue(1);
+    const token = jwt.sign({ sub: TEST_USER_ID, householdId: null }, TEST_SECRET);
+
+    await expect(guard.canActivate(requestWith(token))).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('rejects a token of a user that no longer exists', async () => {
+    sessionVersions.current.mockResolvedValue(null);
+    const token = jwt.sign({ sub: TEST_USER_ID, householdId: null, sv: 0 }, TEST_SECRET);
+
+    await expect(guard.canActivate(requestWith(token))).rejects.toThrow(UnauthorizedException);
+  });
 });
 
 describe('RefreshTokenUseCase wiring — AuthController', () => {
+  let userRepo: ReturnType<typeof createMock<UserRepository>>;
   let householdRepo: ReturnType<typeof createMock<HouseholdRepository>>;
   let jwtIssuer: ReturnType<typeof createMock<JwtAccessTokenIssuer>>;
   let refreshTokenStore: ReturnType<typeof createMock<RefreshTokenStore>>;
@@ -162,11 +204,13 @@ describe('RefreshTokenUseCase wiring — AuthController', () => {
   let controller: AuthController;
 
   beforeEach(() => {
+    userRepo = createMock<UserRepository>();
+    userRepo.findById.mockResolvedValue(createMock<User>({ sessionVersion: 0 }));
     householdRepo = createMock<HouseholdRepository>();
     jwtIssuer = createMock<JwtAccessTokenIssuer>();
     refreshTokenStore = createMock<RefreshTokenStore>();
 
-    refreshUseCase = new RefreshTokenUseCase(householdRepo, jwtIssuer, refreshTokenStore);
+    refreshUseCase = new RefreshTokenUseCase(userRepo, householdRepo, jwtIssuer, refreshTokenStore);
 
     controller = new AuthController(
       createMock(),
@@ -189,6 +233,7 @@ describe('RefreshTokenUseCase wiring — AuthController', () => {
     jwtIssuer.issue.mockReturnValue('new-access-token');
     refreshTokenStore.rotate.mockResolvedValue({
       userId: TEST_USER_ID,
+      sessionVersion: 0,
       newToken: 'new-refresh-token',
     });
 

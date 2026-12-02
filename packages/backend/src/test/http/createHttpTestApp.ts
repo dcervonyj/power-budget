@@ -7,6 +7,7 @@ import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fas
 import * as jwt from 'jsonwebtoken';
 import type { HouseholdId } from '@power-budget/core';
 import { SentryExceptionFilter } from '../../infrastructure/sentry/SentryExceptionFilter.js';
+import { SESSION_VERSION_READER } from '../../infrastructure/auth/session-version.js';
 import { validationPipeProvider } from '../../presentation/http/validation.js';
 
 /**
@@ -55,6 +56,8 @@ export async function createHttpTestApp(options: HttpTestAppOptions): Promise<Ht
       // decorator metadata, so DTO bodies are only validated where the pipe gets
       // an explicit metatype; full DTO validation is covered by test:integration.
       validationPipeProvider,
+      // No database here: every subject is a live user at session version 0 (the claim bumps it).
+      { provide: SESSION_VERSION_READER, useValue: { current: () => Promise.resolve(0) } },
       ...(options.providers ?? []),
     ],
   }).compile();

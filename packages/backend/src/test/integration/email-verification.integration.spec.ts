@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { createHash, randomBytes } from 'node:crypto';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
@@ -6,6 +6,8 @@ import { startContainers, stopContainers, resetState, getPool } from './setup.js
 import { createTestApp } from './app.js';
 import { REDIS_CLIENT } from '../../infrastructure/auth/RedisRefreshTokenStore.js';
 import type { Redis } from 'ioredis';
+import * as jwt from 'jsonwebtoken';
+import { TEST_JWT_SECRET } from './app.js';
 
 interface AuthResponse {
   accessToken: string;
@@ -241,8 +243,9 @@ describe('Email verification (AUTH-002)', () => {
     async function planSession(userId: string): Promise<string> {
       const refresh = randomBytes(32).toString('hex');
       const hash = createHash('sha256').update(refresh).digest('hex');
+      // The legacy shape: a bare user id, written before sessions were versioned and before the
+      // per-user index existed. No index entry, so only the durable session version can kill it.
       await redis().set(`refresh:${hash}`, userId, 'EX', 3600);
-      await redis().sadd(`refresh-user:${userId}`, hash);
 
       return refresh;
     }
@@ -263,7 +266,8 @@ describe('Email verification (AUTH-002)', () => {
       expect(password.body).not.toContain('refreshToken');
       expect(wrong.body).not.toContain('accessToken');
       expect(resent.body).not.toContain('accessToken');
-      expect(await redis().keys(`refresh-user:${userId}`)).toEqual([]);
+      expect(await redis().keys('refresh:*')).toEqual([]);
+      expect(userId).toBeTruthy();
     });
 
     it('claiming by magic link revokes every refresh token the account held', async () => {
@@ -277,6 +281,118 @@ describe('Email verification (AUTH-002)', () => {
       expect(owner.statusCode).toBe(201);
       expect((await refresh(stale2)).statusCode).toBe(401);
       expect((await refresh(owner.json<AuthResponse>().refreshToken)).statusCode).toBe(201);
+    });
+
+    function me(accessToken: string): Promise<LightMyRequestResponse> {
+      return app.inject({
+        method: 'GET',
+        url: '/users/me',
+        headers: { authorization: `Bearer ${accessToken}` },
+      });
+    }
+
+    /** What an access token minted before the claim looks like: sign-in-time version 0. */
+    function preClaimAccessToken(userId: string): string {
+      return jwt.sign({ sub: userId, householdId: null, sv: 0 }, TEST_JWT_SECRET, {
+        algorithm: 'HS256',
+        expiresIn: '15m',
+      });
+    }
+
+    it('F2: claiming by magic link kills the access token the account held', async () => {
+      const userId = await registerUnverified('access@example.com');
+      const stale = preClaimAccessToken(userId);
+      expect((await me(stale)).statusCode).toBe(200);
+
+      const owner = await consumeMagicLink(await insertMagicLink(userId));
+
+      expect(owner.statusCode).toBe(201);
+      expect((await me(stale)).statusCode).toBe(401);
+      expect((await me(owner.json<AuthResponse>().accessToken)).statusCode).toBe(200);
+    });
+
+    it('F7: a refresh token that predates the index (bare user id) dies with the claim', async () => {
+      const userId = await registerUnverified('legacy@example.com');
+      const legacy = await planSession(userId);
+
+      await consumeMagicLink(await insertMagicLink(userId));
+
+      expect((await refresh(legacy)).statusCode).toBe(401);
+    });
+
+    it('F7: a token rotated before the claim is still dead after it', async () => {
+      const userId = await registerUnverified('rotated@example.com');
+      const first = await planSession(userId);
+      const rotated = await refresh(first);
+      expect(rotated.statusCode).toBe(201);
+
+      await consumeMagicLink(await insertMagicLink(userId));
+
+      expect((await refresh(rotated.json<AuthResponse>().refreshToken)).statusCode).toBe(401);
+    });
+
+    it('F7: a rotation racing the claim cannot outlive it', async () => {
+      const userId = await registerUnverified('race@example.com');
+      const first = await planSession(userId);
+      const link = await insertMagicLink(userId);
+
+      const [rotated] = await Promise.all([refresh(first), consumeMagicLink(link)]);
+
+      // Whichever order won, no token from before the claim works afterwards.
+      if (rotated.statusCode === 201) {
+        expect((await refresh(rotated.json<AuthResponse>().refreshToken)).statusCode).toBe(401);
+      }
+      expect((await refresh(first)).statusCode).toBe(401);
+    });
+
+    it('F8: the claim revokes durably, with Redis revocation unavailable', async () => {
+      const userId = await registerUnverified('redisdown@example.com');
+      const stale = await planSession(userId);
+      const staleAccess = preClaimAccessToken(userId);
+      const link = await insertMagicLink(userId);
+      const del = vi.spyOn(redis(), 'del').mockRejectedValue(new Error('redis down'));
+      const smembers = vi.spyOn(redis(), 'smembers').mockRejectedValue(new Error('redis down'));
+
+      const owner = await consumeMagicLink(link);
+      del.mockRestore();
+      smembers.mockRestore();
+
+      expect(owner.statusCode).toBe(201);
+      const row = await getPool().query('SELECT session_version FROM users WHERE id = $1', [
+        userId,
+      ]);
+      expect(row.rows[0].session_version).toBe(1);
+      expect((await refresh(stale)).statusCode).toBe(401);
+      expect((await me(staleAccess)).statusCode).toBe(401);
+    });
+  });
+
+  describe('concurrent resends (F9)', () => {
+    it('leave exactly one live token, the newest, whatever the interleaving', async () => {
+      const userId = await registerUnverified('burst@example.com');
+
+      await Promise.all([
+        resend('burst@example.com'),
+        resend('burst@example.com'),
+        resend('burst@example.com'),
+      ]);
+
+      const live = await getPool().query(
+        'SELECT token_hash FROM email_verification_tokens WHERE user_id = $1',
+        [userId],
+      );
+      expect(live.rows).toHaveLength(1);
+      const mailed = await mailedTokens(userId);
+      const works: number[] = [];
+      for (const token of mailed) {
+        works.push((await verify(token)).statusCode);
+      }
+      expect(works.filter((status) => status === 204)).toHaveLength(1);
+      expect(
+        createHash('sha256')
+          .update(mailed.find((_, i) => works[i] === 204) ?? '')
+          .digest('hex'),
+      ).toBe(live.rows[0].token_hash);
     });
   });
 

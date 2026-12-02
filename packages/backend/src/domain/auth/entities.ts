@@ -18,6 +18,8 @@ export interface User {
   readonly defaultLocale: LocaleCode;
   readonly passwordHash: string | null;
   readonly emailVerifiedAt: Date | null;
+  /** Bumped when an unverified account is claimed; tokens of an older version are dead (AUTH-002). */
+  readonly sessionVersion: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }

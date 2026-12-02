@@ -22,6 +22,7 @@ function makeUser(overrides: Partial<User> = {}): User {
     defaultLocale: 'en',
     passwordHash: 'hashed',
     emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+    sessionVersion: 0,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,

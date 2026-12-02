@@ -32,6 +32,7 @@ function makeUser(overrides: Partial<User> = {}): User {
     defaultLocale: 'en',
     passwordHash: null,
     emailVerifiedAt: new Date(),
+    sessionVersion: 0,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -80,6 +81,7 @@ describe('LoginWithGoogleUseCase', () => {
       return Promise.resolve();
     });
     userRepo.findByEmail.mockResolvedValue(null);
+    userRepo.findById.mockResolvedValue(makeUser());
     loginPolicy.assertSecondFactor.mockResolvedValue(undefined);
     loginPolicy.issueSession.mockResolvedValue({
       accessToken: 'access-token',
@@ -140,6 +142,7 @@ describe('LoginWithGoogleUseCase', () => {
     userRepo.findByEmail.mockResolvedValue(
       makeUser({ emailVerifiedAt: null, passwordHash: 'argon2-hash' }),
     );
+    userRepo.findById.mockResolvedValue(makeUser({ sessionVersion: 1 }));
 
     await useCase.execute({ idToken: 't' });
 
@@ -148,10 +151,10 @@ describe('LoginWithGoogleUseCase', () => {
       name: "alice's household",
       baseCurrency: 'PLN',
     });
-    // Every session the registrant may hold dies with the claim.
-    expect(loginPolicy.revokeSessions).toHaveBeenCalledWith(USER_ID);
     expect(authMethodRepo.linkGoogle).toHaveBeenCalledWith(USER_ID, 'google-sub-1');
-    expect(loginPolicy.issueSession).toHaveBeenCalledWith(USER_ID);
+    // The claim bumped the session version; the session is issued under the new one, so every
+    // token the registrant holds (older version) is dead.
+    expect(loginPolicy.issueSession).toHaveBeenCalledWith(USER_ID, 1);
   });
 
   it('does not wipe an already verified account', async () => {
@@ -160,7 +163,6 @@ describe('LoginWithGoogleUseCase', () => {
     await useCase.execute({ idToken: 't' });
 
     expect(userRepo.claimUnverifiedAccount).not.toHaveBeenCalled();
-    expect(loginPolicy.revokeSessions).not.toHaveBeenCalled();
   });
 
   it('refuses an account already linked to a different Google subject', async () => {

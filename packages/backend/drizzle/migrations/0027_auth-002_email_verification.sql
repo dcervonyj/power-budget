@@ -10,3 +10,7 @@ ALTER TABLE "email_verification_tokens" ADD CONSTRAINT "email_verification_token
 -- verified (they signed in by magic link or Google, or belong to the PO household), so no
 -- existing user is locked out.
 UPDATE "users" SET "email_verified_at" = now() WHERE "email_verified_at" IS NULL;
+--> statement-breakpoint
+-- AUTH-002: bumped when an unverified account is claimed; refresh and access tokens carry the
+-- version they were issued under and stop working once it moved on.
+ALTER TABLE "users" ADD COLUMN "session_version" integer DEFAULT 0 NOT NULL;
