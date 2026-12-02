@@ -1,0 +1,65 @@
+{
+  "aspsps": [
+    {
+      "name": "PKO Bank Polski",
+      "country": "PL",
+      "logo": "https://example.test/x.png",
+      "psu_types": ["personal", "business"],
+      "auth_methods": [
+        {
+          "psu_type": "personal",
+          "approach": "REDIRECT",
+          "hidden_method": false
+        }
+      ],
+      "maximum_consent_validity": 15552000,
+      "beta": true
+    },
+    {
+      "name": "Wise",
+      "country": "PL",
+      "logo": "https://example.test/x.png",
+      "psu_types": ["personal", "business"],
+      "auth_methods": [
+        {
+          "psu_type": "personal",
+          "approach": "REDIRECT",
+          "hidden_method": false
+        }
+      ],
+      "maximum_consent_validity": 15552000,
+      "beta": false
+    },
+    {
+      "name": "Example Bank Headers",
+      "country": "PL",
+      "logo": "https://example.test/x.png",
+      "psu_types": ["personal", "business"],
+      "auth_methods": [
+        {
+          "psu_type": "personal",
+          "approach": "REDIRECT",
+          "hidden_method": false
+        }
+      ],
+      "maximum_consent_validity": 15552000,
+      "beta": false,
+      "required_psu_headers": ["Psu-Ip-Address", "Psu-User-Agent"]
+    },
+    {
+      "name": "Wise",
+      "country": "BE",
+      "logo": "https://example.test/x.png",
+      "psu_types": ["personal", "business"],
+      "auth_methods": [
+        {
+          "psu_type": "personal",
+          "approach": "REDIRECT",
+          "hidden_method": false
+        }
+      ],
+      "maximum_consent_validity": 15552000,
+      "beta": false
+    }
+  ]
+}

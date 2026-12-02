@@ -66,13 +66,14 @@ describe('InitiateBankConnectionUseCase', () => {
     totpSecretRepo.findByUser.mockResolvedValue(makeTotp());
     connectionRepo.findActiveByUserAndBank.mockResolvedValue(null);
     connectionRepo.create.mockResolvedValue(makeConnection());
+    const initiateConsent = vi.fn().mockResolvedValue({
+      consentUrl: 'https://mock.gocardless.test/consent?ref=ref-abc',
+      externalConsentRef: 'ref-abc',
+    });
     registry.resolve.mockReturnValue({
       provider: 'gocardless',
       listSupportedBanks: vi.fn(),
-      initiateConsent: vi.fn().mockResolvedValue({
-        consentUrl: 'https://mock.gocardless.test/consent?ref=ref-abc',
-        externalConsentRef: 'ref-abc',
-      }),
+      initiateConsent,
       completeConsent: vi.fn(),
       listAccounts: vi.fn(),
       fetchTransactions: vi.fn(),
@@ -98,6 +99,13 @@ describe('InitiateBankConnectionUseCase', () => {
     expect(created.bankId).toBe('PKO_PLPKOPPLPW');
     expect(created.provider).toBe('gocardless');
     expect(created.externalConsentRef).toBe('ref-abc');
+    expect(initiateConsent).toHaveBeenCalledWith({
+      connectionId: SequentialIdGenerator.idAt(1),
+      userId: TEST_USER_ID,
+      bankId: 'PKO_PLPKOPPLPW',
+      redirectUri: 'https://app.test/callback',
+      historyDays: 90,
+    });
   });
 
   it('throws BankConnectionAlreadyActiveError when active connection exists', async () => {

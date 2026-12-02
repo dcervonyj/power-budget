@@ -1,0 +1,38 @@
+{
+  "session_id": "00000000-0000-4000-8000-0000000000b3",
+  "accounts": [
+    {
+      "account_id": {
+        "iban": "PL00000000000000000000000001",
+        "other": null
+      },
+      "all_account_ids": null,
+      "account_servicer": null,
+      "name": "Anon PKO",
+      "details": null,
+      "usage": "PRIV",
+      "cash_account_type": "CACC",
+      "product": null,
+      "currency": "PLN",
+      "psu_status": null,
+      "credit_limit": null,
+      "legal_age": null,
+      "postal_address": null,
+      "uid": "00000000-0000-4000-8000-0000000000e1",
+      "identification_hash": "hash-pko-pln",
+      "identification_hashes": ["hash-pko-pln"]
+    }
+  ],
+  "aspsp": {
+    "name": "PKO Bank Polski",
+    "country": "PL"
+  },
+  "psu_type": "personal",
+  "access": {
+    "accounts": null,
+    "balances": true,
+    "transactions": true,
+    "valid_until": "2027-04-28T10:00:00Z"
+  },
+  "status": "AUTHORIZED"
+}

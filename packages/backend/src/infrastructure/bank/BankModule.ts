@@ -11,6 +11,8 @@ import { InMemoryBankConnector } from './InMemoryBankConnector.js';
 import { InMemoryBankConnectorRegistry } from './InMemoryBankConnectorRegistry.js';
 import { GoCardlessBankConnector } from './GoCardlessBankConnector.js';
 import { WiseBankConnector } from './WiseBankConnector.js';
+import { DrizzleCurrencyExponentSource } from './DrizzleCurrencyExponentSource.js';
+import { createEnableBankingConnector } from './enable-banking/createEnableBankingConnector.js';
 import { StubSyncRunRepository } from './StubSyncRunRepository.js';
 import { DrizzleSyncRunRepository } from './DrizzleSyncRunRepository.js';
 import { BullMQBankSyncQueue } from './BullMQBankSyncQueue.js';
@@ -31,16 +33,32 @@ import { RedisBankCatalogCache } from './RedisBankCatalogCache.js';
     DrizzleSyncRunRepository,
     BullMQBankSyncQueue,
     RedisBankCatalogCache,
+    DrizzleCurrencyExponentSource,
     {
       provide: InMemoryBankConnectorRegistry,
-      inject: [APP_CONFIG, EnvKekEncryption],
-      useFactory: (config: AppConfig, encryption: EnvKekEncryption) => {
+      inject: [APP_CONFIG, EnvKekEncryption, DrizzleCurrencyExponentSource],
+      useFactory: (
+        config: AppConfig,
+        encryption: EnvKekEncryption,
+        exponents: DrizzleCurrencyExponentSource,
+      ) => {
         const registry = new InMemoryBankConnectorRegistry();
         // The mock hands out fake consent URLs: only where BANK_MOCK_ENABLED (CLN-092).
         if (config.bankMockEnabled) {
           registry.register(new InMemoryBankConnector());
         }
         registry.register(new WiseBankConnector(encryption, config.wiseApiBaseUrl));
+
+        // Enable Banking is registered only when EB_APP_ID and EB_PRIVATE_KEY_PATH are set.
+        const enableBanking = createEnableBankingConnector(
+          config,
+          encryption,
+          config.jwtSecret,
+          exponents,
+        );
+        if (enableBanking !== null) {
+          registry.register(enableBanking);
+        }
 
         // GoCardless is legacy and optional (removed with BNK-008).
         const { gocardlessSecretId, gocardlessSecretKey } = config;

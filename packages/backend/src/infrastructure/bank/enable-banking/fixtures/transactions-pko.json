@@ -1,0 +1,218 @@
+{
+  "transactions": [
+    {
+      "entry_reference": "R1",
+      "transaction_id": null,
+      "merchant_category_code": "5411",
+      "transaction_amount": {
+        "currency": "PLN",
+        "amount": "9.50"
+      },
+      "creditor": {
+        "name": "Anon Shop",
+        "postal_address": null,
+        "organisation_id": null,
+        "private_id": null,
+        "contact_details": null
+      },
+      "creditor_account": {
+        "iban": "PL00000000000000000000000002",
+        "other": null
+      },
+      "creditor_agent": null,
+      "debtor": null,
+      "debtor_account": null,
+      "debtor_agent": null,
+      "bank_transaction_code": {
+        "description": null,
+        "code": "PMNT",
+        "sub_code": "CCRD"
+      },
+      "credit_debit_indicator": "DBIT",
+      "status": "BOOK",
+      "booking_date": "2026-01-02",
+      "value_date": null,
+      "transaction_date": null,
+      "balance_after_transaction": {
+        "currency": "PLN",
+        "amount": "90.50"
+      },
+      "reference_number": null,
+      "reference_number_schema": null,
+      "remittance_information": ["Anon payment"],
+      "debtor_account_additional_identification": null,
+      "creditor_account_additional_identification": null,
+      "exchange_rate": null,
+      "note": null
+    },
+    {
+      "entry_reference": "R2",
+      "transaction_id": null,
+      "merchant_category_code": null,
+      "transaction_amount": {
+        "currency": "PLN",
+        "amount": "1000.00"
+      },
+      "creditor": null,
+      "creditor_account": null,
+      "creditor_agent": null,
+      "debtor": {
+        "name": "Anon Employer",
+        "postal_address": null,
+        "organisation_id": null,
+        "private_id": null,
+        "contact_details": null
+      },
+      "debtor_account": {
+        "iban": "PL00000000000000000000000003",
+        "other": null
+      },
+      "debtor_agent": null,
+      "bank_transaction_code": null,
+      "credit_debit_indicator": "CRDT",
+      "status": "BOOK",
+      "booking_date": "2026-01-02",
+      "value_date": null,
+      "transaction_date": null,
+      "balance_after_transaction": null,
+      "reference_number": null,
+      "reference_number_schema": null,
+      "remittance_information": ["Anon payment"],
+      "debtor_account_additional_identification": null,
+      "creditor_account_additional_identification": null,
+      "exchange_rate": null,
+      "note": null
+    },
+    {
+      "entry_reference": "R3",
+      "transaction_id": null,
+      "merchant_category_code": null,
+      "transaction_amount": {
+        "currency": "PLN",
+        "amount": "36.40"
+      },
+      "creditor": {
+        "name": "Anon Abroad",
+        "postal_address": null,
+        "organisation_id": null,
+        "private_id": null,
+        "contact_details": null
+      },
+      "creditor_account": null,
+      "creditor_agent": null,
+      "debtor": null,
+      "debtor_account": null,
+      "debtor_agent": null,
+      "bank_transaction_code": null,
+      "credit_debit_indicator": "DBIT",
+      "status": "BOOK",
+      "booking_date": "2026-01-02",
+      "value_date": null,
+      "transaction_date": "2026-01-01",
+      "balance_after_transaction": null,
+      "reference_number": null,
+      "reference_number_schema": null,
+      "remittance_information": ["Anon payment"],
+      "debtor_account_additional_identification": null,
+      "creditor_account_additional_identification": null,
+      "exchange_rate": {
+        "unit_currency": "THB",
+        "exchange_rate": "8.7",
+        "rate_type": "AGRD",
+        "contract_identification": null,
+        "instructed_amount": {
+          "currency": "THB",
+          "amount": "316.68"
+        }
+      },
+      "note": null
+    },
+    {
+      "entry_reference": "R4",
+      "transaction_id": null,
+      "merchant_category_code": null,
+      "transaction_amount": {
+        "currency": "PLN",
+        "amount": "5.00"
+      },
+      "creditor": null,
+      "creditor_account": null,
+      "creditor_agent": null,
+      "debtor": null,
+      "debtor_account": null,
+      "debtor_agent": null,
+      "bank_transaction_code": null,
+      "credit_debit_indicator": "DBIT",
+      "status": "CNCL",
+      "booking_date": "2026-01-02",
+      "value_date": null,
+      "transaction_date": null,
+      "balance_after_transaction": null,
+      "reference_number": null,
+      "reference_number_schema": null,
+      "remittance_information": ["Anon payment"],
+      "debtor_account_additional_identification": null,
+      "creditor_account_additional_identification": null,
+      "exchange_rate": null,
+      "note": null
+    },
+    {
+      "entry_reference": "R5",
+      "transaction_id": null,
+      "merchant_category_code": null,
+      "transaction_amount": {
+        "currency": "PLN",
+        "amount": "7.00"
+      },
+      "creditor": null,
+      "creditor_account": null,
+      "creditor_agent": null,
+      "debtor": null,
+      "debtor_account": null,
+      "debtor_agent": null,
+      "bank_transaction_code": null,
+      "credit_debit_indicator": "DBIT",
+      "status": "SCHD",
+      "booking_date": "2026-01-02",
+      "value_date": null,
+      "transaction_date": null,
+      "balance_after_transaction": null,
+      "reference_number": null,
+      "reference_number_schema": null,
+      "remittance_information": ["Anon payment"],
+      "debtor_account_additional_identification": null,
+      "creditor_account_additional_identification": null,
+      "exchange_rate": null,
+      "note": null
+    },
+    {
+      "entry_reference": "R6",
+      "transaction_id": null,
+      "merchant_category_code": null,
+      "transaction_amount": {
+        "currency": "PLN",
+        "amount": "0.01"
+      },
+      "creditor": null,
+      "creditor_account": null,
+      "creditor_agent": null,
+      "debtor": null,
+      "debtor_account": null,
+      "debtor_agent": null,
+      "bank_transaction_code": null,
+      "credit_debit_indicator": "CRDT",
+      "status": "OTHR",
+      "booking_date": "2026-01-02",
+      "value_date": null,
+      "transaction_date": null,
+      "balance_after_transaction": null,
+      "reference_number": null,
+      "reference_number_schema": null,
+      "remittance_information": ["Anon payment"],
+      "debtor_account_additional_identification": null,
+      "creditor_account_additional_identification": null,
+      "exchange_rate": null,
+      "note": null
+    }
+  ]
+}

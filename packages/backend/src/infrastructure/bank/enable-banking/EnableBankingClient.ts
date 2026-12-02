@@ -44,7 +44,7 @@ export interface EnableBankingPsu {
 }
 
 interface RequestSpec {
-  readonly method: 'GET' | 'POST';
+  readonly method: 'GET' | 'POST' | 'DELETE';
   readonly path: string;
   readonly query?: Readonly<Record<string, string | undefined>>;
   readonly body?: unknown;
@@ -95,6 +95,14 @@ export class EnableBankingClient {
 
   getSession(sessionId: string): Promise<EbSession> {
     return this.request({ method: 'GET', path: `/sessions/${encodeURIComponent(sessionId)}` });
+  }
+
+  /** `DELETE /sessions/{id}`: closes the session and asks the bank to end the consent. */
+  async deleteSession(sessionId: string): Promise<void> {
+    await this.call({
+      method: 'DELETE',
+      path: `/sessions/${encodeURIComponent(sessionId)}`,
+    });
   }
 
   getAccountDetails(accountUid: string, psu?: EnableBankingPsu): Promise<EbAccount> {
@@ -158,6 +166,13 @@ export class EnableBankingClient {
   }
 
   private async request<T>(spec: RequestSpec): Promise<T> {
+    const response = await this.call(spec);
+
+    return response.json();
+  }
+
+  /** Sends the call and returns the successful response; a failure throws the domain error. */
+  private async call(spec: RequestSpec): Promise<Response> {
     const headers = {
       Authorization: `Bearer ${this.signer.token()}`,
       Accept: 'application/json',
@@ -171,7 +186,7 @@ export class EnableBankingClient {
     }
     this.logger?.debug(`${label} -> ${response.status}`);
 
-    return response.json();
+    return response;
   }
 
   private async send(

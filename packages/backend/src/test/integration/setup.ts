@@ -103,14 +103,15 @@ export function getPool(): Pool {
 /**
  * Per-test isolation for tests that commit (HTTP e2e): truncates every table
  * in the public schema (the drizzle migration bookkeeping lives in the
- * `drizzle` schema and is untouched) and flushes Redis.
+ * `drizzle` schema and is untouched) and flushes Redis. `currencies` is reference data seeded by
+ * migration 0026 and is kept.
  */
 export async function resetState(): Promise<void> {
   if (!containers) {
     throw new Error('Containers not started.');
   }
   const tables = await containers.pool.query<{ tablename: string }>(
-    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'",
+    "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'currencies'",
   );
   if (tables.rows.length > 0) {
     const names = tables.rows.map((row) => `"public"."${row.tablename}"`).join(', ');

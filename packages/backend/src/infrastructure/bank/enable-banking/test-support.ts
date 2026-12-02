@@ -1,7 +1,25 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { CurrencyExponentSource } from './CurrencyExponents.js';
 import { EnableBankingJwtSigner } from './EnableBankingJwtSigner.js';
+
+/** The `currencies` table as the tests see it: ISO 4217 minor-unit exponents. */
+export const TEST_EXPONENTS: ReadonlyMap<string, number> = new Map([
+  ['PLN', 2],
+  ['EUR', 2],
+  ['GBP', 2],
+  ['THB', 2],
+  ['USD', 2],
+  ['JPY', 0],
+  ['KWD', 3],
+]);
+
+export function testExponentSource(
+  exponents: ReadonlyMap<string, number> = TEST_EXPONENTS,
+): CurrencyExponentSource {
+  return { load: async () => exponents };
+}
 
 export const TEST_APP_ID = '00000000-0000-4000-8000-000000000001';
 
@@ -27,4 +45,9 @@ export function jsonResponse(body: unknown, status = 200, headers: HeadersInit =
     status,
     headers: { 'content-type': 'application/json', ...headers },
   });
+}
+
+/** A fixture read as a caller-chosen type: JSON.parse is untyped, so no assertion is needed. */
+export function fixtureAs<T>(name: string): T {
+  return JSON.parse(readFileSync(join(__dirname, 'fixtures', name), 'utf8'));
 }

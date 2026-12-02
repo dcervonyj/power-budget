@@ -172,6 +172,14 @@ describe('EnableBankingClient endpoints (fixtures)', () => {
     await expect(client.getTransactions(UID, {})).rejects.toBeInstanceOf(BankProviderDataError);
   });
 
+  it('DELETE /sessions/{id}', async () => {
+    const { client, fetchFn } = clientWith([new Response(null, { status: 204 })]);
+
+    await expect(client.deleteSession(SESSION_ID)).resolves.toBeUndefined();
+    expect(urlOf(fetchFn).pathname).toBe(`/sessions/${SESSION_ID}`);
+    expect(fetchFn.mock.calls[0]?.[1]?.method).toBe('DELETE');
+  });
+
   it('GET /application', async () => {
     const { client, fetchFn } = clientWith([jsonResponse({ name: 'Anon App' })]);
 
