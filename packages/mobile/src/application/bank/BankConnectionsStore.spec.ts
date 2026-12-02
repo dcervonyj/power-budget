@@ -252,7 +252,7 @@ describe('BankConnectionsStore.refresh', () => {
 
     expect(post).toHaveBeenCalledWith('/bank-connections/c1/refresh', {});
     expect(get).toHaveBeenCalledWith('/bank-connections');
-    expect([store.refreshingIds, store.refreshFailed]).toEqual([[], false]);
+    expect([store.refreshingIds, store.failedRefreshId]).toEqual([[], null]);
   });
 
   it('flags a failed refresh and stops the spinner', async () => {
@@ -261,7 +261,62 @@ describe('BankConnectionsStore.refresh', () => {
 
     await store.refresh('c1');
 
-    expect([store.refreshingIds, store.refreshFailed]).toEqual([[], true]);
+    expect([store.refreshingIds, store.failedRefreshId]).toEqual([[], 'c1']);
+  });
+});
+
+describe('BankConnectionsStore stale operations', () => {
+  it('does not reload the list when a refresh finishes after the session changed', async () => {
+    const { store, post, get } = setup({ kind: 'closed' });
+    let release: () => void = () => undefined;
+    post.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ status: 200, data: {}, headers: {} });
+        }),
+    );
+
+    const refreshing = store.refresh('c1');
+    store.resetSession();
+    release();
+    await refreshing;
+
+    expect(get).not.toHaveBeenCalled();
+    expect(store.refreshingIds).toEqual([]);
+  });
+
+  it('never completes a consent with the new session when the browser returns after sign-out', async () => {
+    const { store, get, open } = setup({ kind: 'closed' });
+    let release: (value: { kind: 'returned'; url: string }) => void = () => undefined;
+    open.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    const connecting = store.connect(BANK);
+    await vi.waitFor(() => {
+      expect(open).toHaveBeenCalled();
+    });
+    store.resetSession();
+    release({ kind: 'returned', url: `${RETURN}?status=ok&code=abc&state=${ID}.m%7En.mac` });
+    await connecting;
+
+    expect(get).not.toHaveBeenCalled();
+    expect(store.outcome).toBeNull();
+  });
+
+  it('retries the failed refresh of the same connection', async () => {
+    const { store, post } = setup({ kind: 'closed' });
+    post.mockRejectedValueOnce(new Error('HTTP 500'));
+    await store.refresh('c1');
+    post.mockImplementationOnce(() => res({ jobId: null }));
+
+    await store.refresh(store.failedRefreshId ?? '');
+
+    expect(post).toHaveBeenLastCalledWith('/bank-connections/c1/refresh', {});
+    expect(store.failedRefreshId).toBeNull();
   });
 });
 

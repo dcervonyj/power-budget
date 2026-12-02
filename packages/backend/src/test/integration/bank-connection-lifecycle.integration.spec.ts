@@ -285,6 +285,20 @@ describe('bank connection lifecycle (CLN-038, real app)', () => {
       return id;
     }
 
+    it('consumes a pending consent reference for exactly one of two concurrent callers', async () => {
+      const id = await seedConnection('pending', null);
+      const scope = { householdId: owner.householdId };
+
+      const results = await Promise.all([
+        repo.consumeConsentRef(id, `ref-${id}`, scope),
+        repo.consumeConsentRef(id, `ref-${id}`, scope),
+      ]);
+
+      expect(results.filter(Boolean)).toHaveLength(1);
+      expect((await connectionRow(id)).external_consent_ref).toBeNull();
+      expect(await repo.consumeConsentRef(id, `ref-${id}`, scope)).toBe(false);
+    });
+
     it('schedules only active connections that hold a consent', async () => {
       const synced = await seedConnection('active', 'enc-token');
       await seedConnection('active', null);

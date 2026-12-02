@@ -21,7 +21,13 @@ export const BankConnectionsScreen = observer(function BankConnectionsScreen({
       connections={bankConnectionsStore.connections}
       outcome={bankConnectionsStore.outcome}
       refreshingIds={bankConnectionsStore.refreshingIds}
-      refreshFailed={bankConnectionsStore.refreshFailed}
+      refreshFailed={bankConnectionsStore.failedRefreshId !== null}
+      onRetryRefresh={() => {
+        const id = bankConnectionsStore.failedRefreshId;
+        if (id !== null) {
+          void bankConnectionsStore.refresh(id);
+        }
+      }}
       connecting={bankConnectionsStore.connecting}
       onReconnect={(row) => {
         void bankConnectionsStore.reconnect(row);

@@ -188,6 +188,19 @@ describe('BankConnectionsScreen actions', () => {
     expect(screen.queryByText('Could not refresh this connection. Please try again.')).toBeNull();
   });
 
+  it('retries the failed refresh from the error', async () => {
+    http.get.mockReturnValue(ok([connection({})]));
+    http.post.mockRejectedValueOnce(new Error('HTTP 500')).mockReturnValue(ok({ jobId: null }));
+    await listScreen();
+    await fireEvent.press(await screen.findByText('Refresh'));
+    await fireEvent.press(await screen.findByText('Retry'));
+
+    await waitFor(() => {
+      expect(http.post).toHaveBeenCalledTimes(2);
+    });
+    expect(http.post).toHaveBeenLastCalledWith(`/bank-connections/${PKO_ID}/refresh`, {});
+  });
+
   it('says so when a refresh fails and keeps the list', async () => {
     http.get.mockReturnValue(ok([connection({})]));
     http.post.mockRejectedValue(new Error('HTTP 500'));

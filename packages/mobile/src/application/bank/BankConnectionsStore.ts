@@ -50,8 +50,8 @@ export class BankConnectionsStore {
   outcome: ConsentOutcome | null = null;
   /** Connections whose refresh is in flight (the card shows it as updating). */
   refreshingIds: string[] = [];
-  /** The last manual refresh failed; the list stays on screen. */
-  refreshFailed = false;
+  /** The connection whose last manual refresh failed (the list stays on screen), else null. */
+  failedRefreshId: string | null = null;
   /** Bumped on every session change; a response from an older session is dropped. */
   private session = 0;
 
@@ -98,7 +98,7 @@ export class BankConnectionsStore {
     this.connecting = false;
     this.outcome = null;
     this.refreshingIds = [];
-    this.refreshFailed = false;
+    this.failedRefreshId = null;
   }
 
   /** Asks the bank for a new consent for a connection that ended; the same flow as a new bank. */
@@ -108,13 +108,16 @@ export class BankConnectionsStore {
 
   async refresh(id: string): Promise<void> {
     const session = this.session;
-    this.refreshFailed = false;
+    this.failedRefreshId = null;
     this.refreshingIds = [...this.refreshingIds, id];
     try {
       await this.http.post(`/bank-connections/${id}/refresh`, {});
+      if (session !== this.session) {
+        return;
+      }
       await this.loadConnections();
     } catch {
-      this.setRefreshFailed(session);
+      this.setRefreshFailed(session, id);
     } finally {
       this.stopRefreshing(session, id);
     }
@@ -129,7 +132,7 @@ export class BankConnectionsStore {
     const session = this.session;
     this.connecting = true;
     this.outcome = null;
-    const outcome = await this.runConsent(bank);
+    const outcome = await this.runConsent(session, bank);
     if (session !== this.session) {
       return;
     }
@@ -144,10 +147,10 @@ export class BankConnectionsStore {
 
   dismissOutcome(): void {
     this.outcome = null;
-    this.refreshFailed = false;
+    this.failedRefreshId = null;
   }
 
-  private async runConsent(bank: Bank): Promise<ConsentOutcome> {
+  private async runConsent(session: number, bank: Bank): Promise<ConsentOutcome> {
     try {
       const link = await this.http.post<BankConsentLinkDto>('/bank-connections', {
         provider: bank.provider,
@@ -159,8 +162,11 @@ export class BankConnectionsStore {
         connectionId: link.data.connectionId,
         state: stateOfUrl(link.data.consentUrl),
       };
+      if (session !== this.session) {
+        return 'cancelled';
+      }
       const result = await this.browser.open(link.data.consentUrl);
-      if (result.kind === 'closed') {
+      if (result.kind === 'closed' || session !== this.session) {
         return 'cancelled';
       }
 
@@ -234,10 +240,10 @@ export class BankConnectionsStore {
     });
   }
 
-  private setRefreshFailed(session: number): void {
+  private setRefreshFailed(session: number, id: string): void {
     runInAction(() => {
       if (session === this.session) {
-        this.refreshFailed = true;
+        this.failedRefreshId = id;
       }
     });
   }

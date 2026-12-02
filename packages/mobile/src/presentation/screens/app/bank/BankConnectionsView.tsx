@@ -22,6 +22,7 @@ export interface BankConnectionsViewProps {
   readonly outcome: ConsentOutcome | null;
   readonly refreshingIds: readonly string[];
   readonly refreshFailed: boolean;
+  readonly onRetryRefresh: () => void;
   readonly connecting: boolean;
   readonly onReconnect: (row: BankConnectionRow) => void;
   readonly onRefresh: (id: string) => void;
@@ -48,7 +49,7 @@ export function BankConnectionsView(props: BankConnectionsViewProps): React.JSX.
         <OutcomeNotice outcome={props.outcome} labels={labels} onDismiss={props.onDismissOutcome} />
       )}
       {props.refreshFailed ? (
-        <ErrorBanner message={labels.refreshError()} onRetry={props.onDismissOutcome} />
+        <ErrorBanner message={labels.refreshError()} onRetry={props.onRetryRefresh} />
       ) : null}
       {props.status === 'error' ? (
         <ErrorBanner message={labels.loadError()} onRetry={props.onRetry} />

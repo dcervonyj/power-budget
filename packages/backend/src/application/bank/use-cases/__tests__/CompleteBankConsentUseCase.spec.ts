@@ -69,6 +69,7 @@ describe('CompleteBankConsentUseCase', () => {
     connectionRepo = createMock<BankConnectionRepository>();
     connectionRepo.findById.mockImplementation(findScoped);
     connectionRepo.findActiveByUserAndBank.mockResolvedValue(null);
+    connectionRepo.consumeConsentRef.mockResolvedValue(true);
     connector = createMock<BankConnector>();
     connector.completeConsent.mockResolvedValue({ consentToken: MALLORY_TOKEN, expiresAt: null });
     const registry = createMock<BankConnectorRegistry>();
@@ -147,6 +148,32 @@ describe('CompleteBankConsentUseCase', () => {
     expect(connectionRepo.markActive).toHaveBeenCalledWith(MALLORY_CONN, {
       householdId: MALLORY_HOUSEHOLD,
     });
+  });
+
+  it('refuses an Enable Banking state that another callback already consumed', async () => {
+    connections = [
+      makeConnection({
+        id: MALLORY_CONN,
+        householdId: MALLORY_HOUSEHOLD,
+        userId: MALLORY,
+        provider: 'enable_banking',
+        externalConsentRef: 'eb-state',
+      }),
+    ];
+    connectionRepo.consumeConsentRef.mockResolvedValue(false);
+
+    await expect(
+      useCase.execute({
+        connectionId: MALLORY_CONN,
+        userId: MALLORY,
+        householdId: MALLORY_HOUSEHOLD,
+        callbackPayload: { code: 'c', state: 'eb-state' },
+      }),
+    ).rejects.toBeInstanceOf(BankConsentNotFoundError);
+    expect(connectionRepo.consumeConsentRef).toHaveBeenCalledWith(MALLORY_CONN, 'eb-state', {
+      householdId: MALLORY_HOUSEHOLD,
+    });
+    expect(connector.completeConsent).not.toHaveBeenCalled();
   });
 
   it('refuses to replay the state of an Enable Banking connection that is already active', async () => {

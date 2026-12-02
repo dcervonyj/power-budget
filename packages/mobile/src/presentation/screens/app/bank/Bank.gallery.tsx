@@ -41,6 +41,7 @@ const LIST: BankConnectionsViewProps = {
   outcome: null,
   refreshingIds: [],
   refreshFailed: false,
+  onRetryRefresh: noop,
   connecting: false,
   onReconnect: noop,
   onRefresh: noop,

@@ -15,6 +15,7 @@ import { ExpoSecureStoreTokenStore } from './tokens/ExpoSecureStoreTokenStore.js
 import { resolveApiBaseUrl } from './config/ApiBaseUrl.js';
 import { AuthService } from './auth/AuthService.js';
 import { BankConnectionsStore } from '../application/bank/BankConnectionsStore.js';
+import { bindBankSession } from './bank/bindBankSession.js';
 import { ExpoConsentBrowser } from './bank/ExpoConsentBrowser.js';
 
 // Expo only inlines the literal `process.env.EXPO_PUBLIC_*` form.
@@ -38,9 +39,4 @@ export const onboardingApi = new OnboardingApi(apiClient);
 /** Bank connections and the consent flow in the system browser. */
 export const bankConnectionsStore = new BankConnectionsStore(apiClient, new ExpoConsentBrowser());
 
-// A signed-out app holds nobody's bank data, and a late response of the old session is dropped.
-tokenStore.subscribe(() => {
-  if (!tokenStore.isAuthenticated()) {
-    bankConnectionsStore.resetSession();
-  }
-});
+bindBankSession(tokenStore, bankConnectionsStore);

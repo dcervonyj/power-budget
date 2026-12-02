@@ -100,6 +100,26 @@ export class DrizzleBankConnectionRepository implements BankConnectionRepository
       .where(this.inScope(id, scope));
   }
 
+  async consumeConsentRef(
+    id: BankConnectionId,
+    expectedRef: string,
+    scope: HouseholdScope,
+  ): Promise<boolean> {
+    const taken = await this.db
+      .update(schema.bankConnections)
+      .set({ externalConsentRef: null })
+      .where(
+        and(
+          this.inScope(id, scope),
+          eq(schema.bankConnections.externalConsentRef, expectedRef),
+          eq(schema.bankConnections.status, 'pending'),
+        ),
+      )
+      .returning({ id: schema.bankConnections.id });
+
+    return taken.length === 1;
+  }
+
   async markDisconnected(id: BankConnectionId, at: Date, scope: HouseholdScope): Promise<void> {
     await this.db
       .update(schema.bankConnections)

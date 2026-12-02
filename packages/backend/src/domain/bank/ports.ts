@@ -109,6 +109,16 @@ export interface BankConnectionRepository {
     scope: HouseholdScope,
   ): Promise<void>;
   markActive(id: BankConnectionId, scope: HouseholdScope): Promise<void>;
+  /**
+   * Atomically takes the pending connection's consent reference (clears it) when it still equals
+   * `expectedRef`. True for exactly one caller: a state is consumed once, concurrent or later
+   * callbacks of the same state get false.
+   */
+  consumeConsentRef(
+    id: BankConnectionId,
+    expectedRef: string,
+    scope: HouseholdScope,
+  ): Promise<boolean>;
   /** Marks the connection `disconnected` and drops the stored consent, so nothing can sync it. */
   markDisconnected(id: BankConnectionId, at: Date, scope: HouseholdScope): Promise<void>;
 }

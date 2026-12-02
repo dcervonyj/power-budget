@@ -56,6 +56,19 @@ export class CompleteBankConsentUseCase {
       );
     }
 
+    // The state is consumed before the code is exchanged, so of two callbacks carrying the same
+    // state only one gets to complete (the code is single-use at the bank anyway).
+    if (
+      connection.provider === 'enable_banking' &&
+      !(await this.connectionRepo.consumeConsentRef(
+        connection.id,
+        connection.externalConsentRef,
+        scope,
+      ))
+    ) {
+      throw new BankConsentNotFoundError();
+    }
+
     const connector = this.registry.resolve(connection.provider);
     const { consentToken, expiresAt } = await connector.completeConsent({
       externalConsentRef: connection.externalConsentRef,
