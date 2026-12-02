@@ -1,0 +1,5 @@
+{
+  "code": 429,
+  "message": "Anonymised ASPSP_RATE_LIMIT_EXCEEDED",
+  "error": "ASPSP_RATE_LIMIT_EXCEEDED"
+}

@@ -1,0 +1,26 @@
+{
+  "balances": [
+    {
+      "name": "Available",
+      "balance_amount": {
+        "currency": "PLN",
+        "amount": "100.00"
+      },
+      "balance_type": "ITAV",
+      "last_change_date_time": null,
+      "reference_date": null,
+      "last_committed_transaction": null
+    },
+    {
+      "name": "Booked",
+      "balance_amount": {
+        "currency": "PLN",
+        "amount": "90.50"
+      },
+      "balance_type": "ITBD",
+      "last_change_date_time": null,
+      "reference_date": "2026-01-02",
+      "last_committed_transaction": null
+    }
+  ]
+}

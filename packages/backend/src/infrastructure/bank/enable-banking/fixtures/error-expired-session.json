@@ -1,0 +1,5 @@
+{
+  "code": 422,
+  "message": "Session has expired",
+  "error": "EXPIRED_SESSION"
+}

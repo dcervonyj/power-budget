@@ -1,0 +1,140 @@
+{
+  "transactions": [
+    {
+      "entry_reference": "1.FEE-CARD-9",
+      "transaction_id": null,
+      "merchant_category_code": null,
+      "transaction_amount": {
+        "currency": "PLN",
+        "amount": "0.10"
+      },
+      "creditor": {
+        "name": null,
+        "postal_address": null,
+        "organisation_id": null,
+        "private_id": null,
+        "contact_details": null
+      },
+      "creditor_account": null,
+      "creditor_agent": null,
+      "debtor": {
+        "name": null,
+        "postal_address": null,
+        "organisation_id": null,
+        "private_id": null,
+        "contact_details": null
+      },
+      "debtor_account": null,
+      "debtor_agent": null,
+      "bank_transaction_code": {
+        "description": null,
+        "code": "CARD",
+        "sub_code": null
+      },
+      "credit_debit_indicator": "DBIT",
+      "status": "BOOK",
+      "booking_date": "2026-01-03",
+      "value_date": null,
+      "transaction_date": null,
+      "balance_after_transaction": null,
+      "reference_number": "REF-A",
+      "reference_number_schema": null,
+      "remittance_information": ["Anon payment"],
+      "debtor_account_additional_identification": null,
+      "creditor_account_additional_identification": null,
+      "exchange_rate": null,
+      "note": null
+    },
+    {
+      "entry_reference": "1.FEE-CARD-9",
+      "transaction_id": null,
+      "merchant_category_code": null,
+      "transaction_amount": {
+        "currency": "PLN",
+        "amount": "0.10"
+      },
+      "creditor": {
+        "name": null,
+        "postal_address": null,
+        "organisation_id": null,
+        "private_id": null,
+        "contact_details": null
+      },
+      "creditor_account": null,
+      "creditor_agent": null,
+      "debtor": {
+        "name": null,
+        "postal_address": null,
+        "organisation_id": null,
+        "private_id": null,
+        "contact_details": null
+      },
+      "debtor_account": null,
+      "debtor_agent": null,
+      "bank_transaction_code": {
+        "description": null,
+        "code": "CARD",
+        "sub_code": null
+      },
+      "credit_debit_indicator": "DBIT",
+      "status": "BOOK",
+      "booking_date": "2026-01-03",
+      "value_date": null,
+      "transaction_date": null,
+      "balance_after_transaction": null,
+      "reference_number": "REF-A",
+      "reference_number_schema": null,
+      "remittance_information": ["Anon payment"],
+      "debtor_account_additional_identification": null,
+      "creditor_account_additional_identification": null,
+      "exchange_rate": null,
+      "note": null
+    },
+    {
+      "entry_reference": "1.CARD-9",
+      "transaction_id": null,
+      "merchant_category_code": null,
+      "transaction_amount": {
+        "currency": "PLN",
+        "amount": "5.00"
+      },
+      "creditor": {
+        "name": null,
+        "postal_address": null,
+        "organisation_id": null,
+        "private_id": null,
+        "contact_details": null
+      },
+      "creditor_account": null,
+      "creditor_agent": null,
+      "debtor": {
+        "name": null,
+        "postal_address": null,
+        "organisation_id": null,
+        "private_id": null,
+        "contact_details": null
+      },
+      "debtor_account": null,
+      "debtor_agent": null,
+      "bank_transaction_code": {
+        "description": null,
+        "code": "CARD",
+        "sub_code": null
+      },
+      "credit_debit_indicator": "DBIT",
+      "status": "PDNG",
+      "booking_date": "2026-01-03",
+      "value_date": null,
+      "transaction_date": null,
+      "balance_after_transaction": null,
+      "reference_number": "REF-B",
+      "reference_number_schema": null,
+      "remittance_information": ["Anon payment"],
+      "debtor_account_additional_identification": null,
+      "creditor_account_additional_identification": null,
+      "exchange_rate": null,
+      "note": null
+    }
+  ],
+  "continuation_key": null
+}

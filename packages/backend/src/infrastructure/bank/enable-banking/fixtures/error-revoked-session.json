@@ -1,0 +1,5 @@
+{
+  "code": 422,
+  "message": "Anonymised REVOKED_SESSION",
+  "error": "REVOKED_SESSION"
+}

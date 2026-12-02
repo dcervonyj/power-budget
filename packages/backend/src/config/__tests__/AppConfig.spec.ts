@@ -62,6 +62,22 @@ describe('parseAppConfig', () => {
     });
   });
 
+  it('boots without the Enable Banking settings and reads them when present', () => {
+    expect(parseAppConfig(VALID, 'api')).toMatchObject({
+      enableBankingAppId: null,
+      enableBankingPrivateKeyPath: null,
+    });
+    expect(
+      parseAppConfig(
+        { ...VALID, EB_APP_ID: ' app-1 ', EB_PRIVATE_KEY_PATH: '/etc/secrets/eb-private.pem' },
+        'worker',
+      ),
+    ).toMatchObject({
+      enableBankingAppId: 'app-1',
+      enableBankingPrivateKeyPath: '/etc/secrets/eb-private.pem',
+    });
+  });
+
   it('reports a missing JWT_SECRET and KEK_BASE64 together', () => {
     const message = problemsOf({ NODE_ENV: 'production' }, 'api');
 
