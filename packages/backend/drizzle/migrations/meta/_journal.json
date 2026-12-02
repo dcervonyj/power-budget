@@ -218,6 +218,13 @@
       "when": 1796237375476,
       "tag": "0028_bnk-006_unknown_balance_fetch_cursor",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796237376476,
+      "tag": "0029_bnk-006_sync_lock_needs_attended",
+      "breakpoints": true
     }
   ]
 }

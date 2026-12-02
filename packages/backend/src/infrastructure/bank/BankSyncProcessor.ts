@@ -31,6 +31,7 @@ import {
   BankRateLimitedError,
   isBankConnectorFailure,
 } from '../../domain/bank/errors.js';
+import { headlineBalance } from '../../domain/bank/balances.js';
 import { validPsu } from '../../domain/bank/psu.js';
 import { QUEUE_BANK_SYNC, WORKER_DRAIN_DELAY_SECONDS } from '../queue/queue.constants.js';
 import { bullmqBackoffStrategy } from '../queue/retry-config.js';
@@ -75,6 +76,10 @@ export class BankSyncProcessor extends WorkerHost {
    * picked up; ingest is idempotent, so the overlap only costs a few duplicates to skip.
    */
   static readonly OVERLAP_DAYS = 3;
+  /** A sync's lease on its connection; a crashed worker's lapses after it. */
+  static readonly SYNC_LOCK_MS = 30 * 60 * 1000;
+  /** A scheduled slot refreshes a balance older than this (or unknown). */
+  static readonly BALANCE_MAX_AGE_MS = 20 * 3600 * 1000;
 
   constructor(
     private readonly connectionRepo: BankConnectionRepository,
@@ -113,25 +118,59 @@ export class BankSyncProcessor extends WorkerHost {
       return;
     }
 
+    // One sync per connection at a time (F1/F2/F15): a job that finds the lease taken sends no
+    // provider request and ends quietly (the running sync does the work; it is no failure).
+    const lease = new Date(this.now().getTime() + BankSyncProcessor.SYNC_LOCK_MS);
+    if (!(await this.connectionRepo.tryAcquireSyncLock(connection.id, lease, scope))) {
+      this.logger.warn(`Sync of connection ${connection.id} skipped: another sync is running`);
+
+      return;
+    }
+    try {
+      await this.sync(connection, { psu, options: runOptions, scope, since });
+    } finally {
+      await this.connectionRepo.releaseSyncLock(connection.id, scope);
+    }
+  }
+
+  private async sync(
+    connection: BankConnection,
+    request: {
+      readonly psu: PsuContext | undefined;
+      readonly options: SyncRunStartOptions;
+      readonly scope: { householdId: HouseholdId };
+      readonly since: string | undefined;
+    },
+  ): Promise<void> {
+    const { psu, options: runOptions, scope } = request;
+    const connectionId = connection.id;
     const connector = this.connectorRegistry.resolve(connection.provider);
     const knownAccounts = await this.bankAccountRepo.listByConnection(connectionId, scope);
+    if (!runOptions.attended && knownAccounts.length === 0) {
+      // No unattended listing (F13/F17): the accounts are discovered by an attended sync only, so
+      // this run makes no provider request and tells the owner an attended sync is needed.
+      await this.connectionRepo.setNeedsAttendedSync(connectionId, true, scope);
+      this.logger.warn(`Connection ${connectionId} has no known account: needs an attended sync`);
+
+      return;
+    }
 
     // Read the watermark before start(): start() inserts this run, which must not shadow it.
-    const sinceDt = since ? new Date(since) : await this.getDefaultSince(connectionId);
+    const sinceDt = request.since
+      ? new Date(request.since)
+      : await this.getDefaultSince(connectionId);
     const syncRunId = await this.syncRunRepo.start(connectionId, runOptions);
     let totalFetched = 0;
     let totalRejected = 0;
     let skipped = 0;
+    const fetchStarts: Date[] = [];
 
     try {
-      // Every provider request is reserved on its own, just before it is made (F2/F8/F9/F13). An
-      // unattended sync of known accounts asks the provider for no listing and no balance: its
-      // quota is for the transactions. Accounts are discovered by an attended sync, or by the
-      // first sync of a connection that has none (nothing to reserve against yet: charged below).
-      const discovery = knownAccounts.length === 0;
-      const listed = runOptions.attended || discovery;
+      // Every provider request is reserved on its own, just before it is made, and a refusal
+      // stops the work (F2/F8/F9/F13). An unattended slot asks for no listing: it resumes the
+      // stored continuation or fetches from the watermark, then refreshes a stale balance.
       const listing = new ListingRequests(knownAccounts);
-      if (listed) {
+      if (runOptions.attended) {
         const accounts = await this.listAccounts(connector, connection, psu ?? null, {
           gate: (externalId, kind = 'listing') =>
             this.listingGate(externalId, kind, listing, connection, runOptions),
@@ -140,6 +179,9 @@ export class BankSyncProcessor extends WorkerHost {
         await this.bankAccountRepo.upsertAll(accounts, connectionId, connection.userId, scope);
         await this.chargeDiscovered(accounts, listing, connection, runOptions, scope);
         listing.listed = new Set(accounts.map((a) => a.externalId));
+        if (connection.needsAttendedSync && accounts.length > 0) {
+          await this.connectionRepo.setNeedsAttendedSync(connectionId, false, scope);
+        }
       }
 
       const dbAccounts = await this.bankAccountRepo.listByConnection(connectionId, scope);
@@ -159,6 +201,15 @@ export class BankSyncProcessor extends WorkerHost {
         totalRejected += fetched.newRejected;
         if (fetched.incomplete) {
           skipped += 1;
+        } else {
+          fetchStarts.push(fetched.fetchStart);
+          if (!runOptions.attended) {
+            await this.refreshBalance(connector, connection, dbAccount, {
+              psu: psu ?? null,
+              options: runOptions,
+              scope,
+            });
+          }
         }
       }
 
@@ -170,7 +221,12 @@ export class BankSyncProcessor extends WorkerHost {
           error: `partial: ${skipped} account(s) incomplete, no PSD2 quota`,
         });
       } else {
-        await this.syncRunRepo.finish(syncRunId, { ok: true, fetched: totalFetched });
+        // The next run resumes from the start of the oldest fetch this run completed (F16).
+        await this.syncRunRepo.finish(syncRunId, {
+          ok: true,
+          fetched: totalFetched,
+          ...(fetchStarts.length > 0 ? { watermarkAt: this.earliest(fetchStarts) } : {}),
+        });
       }
       if (totalRejected > 0) {
         this.logger.warn(
@@ -236,10 +292,10 @@ export class BankSyncProcessor extends WorkerHost {
   }
 
   /**
-   * Reserves a listing request. Connection-wide (a session or profile lookup): an attended run
-   * records it against every known account, discovery allows it; per account (a balance, an
-   * account detail): an attended run records it against that account. An unattended run never
-   * lists known accounts (the listing is skipped), so nothing else is allowed.
+   * Reserves a listing request. Listing is attended only (F13/F17): an unattended run is refused
+   * every listing request. Connection-wide (a session or profile lookup): recorded against every
+   * known account; per account (a balance, an account detail): recorded against that account,
+   * or, for a first-seen account, charged once it exists (chargeDiscovered).
    */
   private async listingGate(
     externalId: string,
@@ -256,13 +312,13 @@ export class BankSyncProcessor extends WorkerHost {
         }
       }
 
-      return options.attended || listing.known.length === 0;
+      return options.attended;
     }
     const account = listing.known.find((a) => a.externalId === externalId);
     if (account === undefined) {
       // A first-seen account: its detail request is charged once it exists (chargeDiscovered); its
       // balance is never requested (unknown until a later attended sync).
-      if (kind !== 'listing' || !(listing.known.length === 0 || options.attended)) {
+      if (kind !== 'listing' || !options.attended) {
         return false;
       }
       listing.perAccount.set(externalId, (listing.perAccount.get(externalId) ?? 0) + 1);
@@ -331,9 +387,10 @@ export class BankSyncProcessor extends WorkerHost {
       readonly options: SyncRunStartOptions;
       readonly scope: { householdId: HouseholdId };
     },
-  ): Promise<{ rows: number; newRejected: number; incomplete: boolean }> {
+  ): Promise<{ rows: number; newRejected: number; incomplete: boolean; fetchStart: Date }> {
+    const fetchStart = this.now();
     if (connection.encryptedConsent === null) {
-      return { rows: 0, newRejected: 0, incomplete: false };
+      return { rows: 0, newRejected: 0, incomplete: false, fetchStart };
     }
     const calls: string[] = [];
     const denial = { denied: false };
@@ -342,6 +399,8 @@ export class BankSyncProcessor extends WorkerHost {
     // A previous run that ran out of budget mid-pagination continues at the page it stopped before.
     const cursor = await this.bankAccountRepo.fetchCursor(dbAccount.id, request.scope);
     const dateFrom = cursor === null ? request.dateFrom : new Date(cursor.dateFrom);
+    // The window of a fetch is fixed when it starts and travels with its continuation (F16).
+    const startedAt = cursor === null ? fetchStart : new Date(cursor.startedAt);
     const resume: { key: string | null | undefined } = { key: undefined };
     let rows: RawTransaction[];
     try {
@@ -365,7 +424,7 @@ export class BankSyncProcessor extends WorkerHost {
     }
     await this.finishCalls(calls, null);
     if (calls.length === 0) {
-      return { rows: 0, newRejected: 0, incomplete: true };
+      return { rows: 0, newRejected: 0, incomplete: true, fetchStart };
     }
     const newRejected = await this.quarantine(dbAccount.id, rejected, request.scope);
     await this.ingestUseCase.execute({
@@ -379,12 +438,64 @@ export class BankSyncProcessor extends WorkerHost {
         dbAccount.id,
         resume.key === null
           ? null
-          : { key: resume.key, dateFrom: dateFrom.toISOString().slice(0, 10) },
+          : {
+              key: resume.key,
+              dateFrom: dateFrom.toISOString().slice(0, 10),
+              startedAt: startedAt.toISOString(),
+            },
         request.scope,
       );
     }
 
-    return { rows: rows.length, newRejected, incomplete: denial.denied };
+    return { rows: rows.length, newRejected, incomplete: denial.denied, fetchStart: startedAt };
+  }
+
+  /** A stale or unknown balance is fetched once, reserved first; a refusal just leaves it for the next slot. */
+  private async refreshBalance(
+    connector: BankConnector,
+    connection: BankConnection,
+    dbAccount: BankAccount,
+    request: {
+      readonly psu: PsuContext | null;
+      readonly options: SyncRunStartOptions;
+      readonly scope: { householdId: HouseholdId };
+    },
+  ): Promise<void> {
+    const asOf = dbAccount.balanceAsOf;
+    const fresh =
+      asOf !== null &&
+      this.now().getTime() - asOf.getTime() <= BankSyncProcessor.BALANCE_MAX_AGE_MS;
+    if (fresh || connection.encryptedConsent === null) {
+      return;
+    }
+    const call = await this.reserve(dbAccount.id, connection, request.options);
+    if (call === null) {
+      return;
+    }
+    try {
+      const balances = await connector.fetchBalances({
+        account: { externalId: dbAccount.externalId },
+        consent: connection.encryptedConsent,
+        psu: request.psu,
+      });
+      const balanceMinor = headlineBalance(balances, dbAccount.currency);
+      if (balanceMinor !== null) {
+        await this.bankAccountRepo.saveBalance(
+          dbAccount.id,
+          balanceMinor,
+          this.now(),
+          request.scope,
+        );
+      }
+    } catch (err: unknown) {
+      await this.finishCalls([call], err);
+      throw err;
+    }
+    await this.finishCalls([call], null);
+  }
+
+  private earliest(dates: readonly Date[]): Date {
+    return new Date(Math.min(...dates.map((d) => d.getTime())));
   }
 
   /** Reserves one page request of an account; a refusal is remembered so the run ends partial. */

@@ -28,13 +28,13 @@ export class DrizzleSyncRunRepository implements SyncRunRepository {
 
   async finish(
     id: SyncRunId,
-    result: { ok: boolean; fetched: number; error?: string },
+    result: { ok: boolean; fetched: number; error?: string; watermarkAt?: Date },
   ): Promise<void> {
     await this.db
       .update(schema.syncRuns)
       .set({
         status: result.ok ? 'success' : 'failed',
-        lastSuccessfulAt: result.ok ? new Date() : null,
+        lastSuccessfulAt: result.ok ? (result.watermarkAt ?? new Date()) : null,
         fetched: result.fetched,
         errorMessage: result.error ?? null,
         updatedAt: new Date(),

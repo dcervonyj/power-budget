@@ -20,6 +20,7 @@ describe('toBankConnectionDto (audit M7)', () => {
       expiresAt: new Date('2026-12-01T00:00:00.000Z'),
       status: 'active',
       disconnectedAt: null,
+      needsAttendedSync: false,
       createdAt: new Date('2026-10-21T10:00:00.000Z'),
     };
 

@@ -26,6 +26,7 @@ function makeConnection(overrides: Partial<BankConnection>): BankConnection {
     expiresAt: null,
     status: 'reconnect_required',
     disconnectedAt: null,
+    needsAttendedSync: false,
     createdAt: new Date('2026-01-01T00:00:00Z'),
     ...overrides,
   };

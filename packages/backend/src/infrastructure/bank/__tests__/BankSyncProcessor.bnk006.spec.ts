@@ -68,6 +68,8 @@ function tx(reference: string): RawTransaction {
 class InstrumentedConnector {
   listCalls = 0;
   balanceCalls = 0;
+  /** Balance requests of a scheduled slot (fetchBalances), apart from those of a listing. */
+  refreshCalls = 0;
   fetchCalls = 0;
   listPsu: (PsuContext | null)[] = [];
   fetchPsu: (PsuContext | null)[] = [];
@@ -103,6 +105,12 @@ class InstrumentedConnector {
       }
 
       return accounts;
+    });
+    connector.fetchBalances.mockImplementation(async () => {
+      this.refreshCalls += 1;
+      this.onRequest();
+
+      return [];
     });
     connector.fetchTransactions.mockImplementation(async (input: FetchTransactionsInput) => {
       this.fetchPsu.push(input.psu);
@@ -169,8 +177,15 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
     accounts = createMock<BankAccountRepository>();
     accounts.recordIgnoredRows.mockResolvedValue(0);
     accounts.upsertAll.mockResolvedValue(undefined);
+    accounts.fetchCursor.mockResolvedValue(null);
+    accounts.saveFetchCursor.mockResolvedValue(undefined);
+    accounts.saveBalance.mockResolvedValue(undefined);
     accounts.listByConnection.mockResolvedValue([
-      makeBankAccount({ id: BankAccountId.of(testUuid('acc-1')), externalId: 'ext-1' }),
+      makeBankAccount({
+        id: BankAccountId.of(testUuid('acc-1')),
+        externalId: 'ext-1',
+        balanceAsOf: at(5),
+      }),
     ]);
     const registry = createMock<BankConnectorRegistry>();
     registry.resolve.mockReturnValue(provider.asConnector());
@@ -287,6 +302,7 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
       expect(syncRunRepo.finish).toHaveBeenCalledExactlyOnceWith(SYNC_RUN_ID, {
         ok: true,
         fetched: 2,
+        watermarkAt: clock,
       });
     });
   });
@@ -387,7 +403,7 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
     it('F3: a run that skipped an account finishes not-ok, so the watermark stays', async () => {
       await exhaust(ACC_1);
 
-      await newAccountProcessor(provider.asConnector()).process(job());
+      await processor.process(job());
 
       expect(syncRunRepo.finish).toHaveBeenCalledExactlyOnceWith(SYNC_RUN_ID, {
         ok: false,
@@ -463,8 +479,8 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
     it('F7: an account without quota does not consume the quota of another one', async () => {
       provider.externalIds = ['ext-1', 'ext-2'];
       accounts.listByConnection.mockResolvedValue([
-        makeBankAccount({ id: ACC_1, externalId: 'ext-1' }),
-        makeBankAccount({ id: ACC_2, externalId: 'ext-2' }),
+        makeBankAccount({ id: ACC_1, externalId: 'ext-1', balanceAsOf: at(5) }),
+        makeBankAccount({ id: ACC_2, externalId: 'ext-2', balanceAsOf: at(5) }),
       ]);
       await exhaust(ACC_2);
 

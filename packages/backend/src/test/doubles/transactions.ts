@@ -84,6 +84,7 @@ export function makeBankAccount(overrides: Partial<BankAccount> = {}): BankAccou
     iban: null,
     currency: 'PLN',
     balanceMinor: 0n,
+    balanceAsOf: null,
     lastSyncedAt: null,
     createdAt: new Date('2026-10-05T10:00:00.000Z'),
     ...overrides,
@@ -102,6 +103,7 @@ export function makeBankConnection(overrides: Partial<BankConnection> = {}): Ban
     expiresAt: null,
     status: 'active',
     disconnectedAt: null,
+    needsAttendedSync: false,
     createdAt: new Date('2026-10-05T10:00:00.000Z'),
     ...overrides,
   };

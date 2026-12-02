@@ -41,6 +41,23 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
     }
   }
 
+  async saveBalance(
+    accountId: BankAccountId,
+    balanceMinor: bigint,
+    at: Date,
+    scope: HouseholdScope,
+  ): Promise<void> {
+    await this.db
+      .update(schema.bankAccounts)
+      .set({ balanceMinor, balanceAsOf: at })
+      .where(
+        and(
+          eq(schema.bankAccounts.id, accountId),
+          eq(schema.bankAccounts.householdId, scope.householdId),
+        ),
+      );
+  }
+
   async fetchCursor(accountId: BankAccountId, scope: HouseholdScope): Promise<FetchCursor | null> {
     const [account] = await this.db
       .select({ cursor: schema.bankAccounts.fetchCursor })
@@ -186,7 +203,12 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
           providerAccountUid: sql`excluded.provider_account_uid`,
           name: sql`excluded.name`,
           iban: sql`excluded.iban`,
-          ...(updateBalance ? { balanceMinor: sql`excluded.balance_minor` } : {}),
+          ...(updateBalance
+            ? {
+                balanceMinor: sql`excluded.balance_minor`,
+                balanceAsOf: sql`excluded.balance_as_of`,
+              }
+            : {}),
           lastSyncedAt: new Date(),
         },
         setWhere: eq(schema.bankAccounts.ownerUserId, ownerUserId),
@@ -210,6 +232,8 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
           name: account.name,
           iban: account.iban,
           balanceMinor: account.balanceMinor ?? sql`${schema.bankAccounts.balanceMinor}`,
+          balanceAsOf:
+            account.balanceMinor === null ? sql`${schema.bankAccounts.balanceAsOf}` : new Date(),
           lastSyncedAt: new Date(),
         },
       });
@@ -234,6 +258,7 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
       iban: a.iban,
       currency: a.currency,
       balanceMinor: a.balanceMinor,
+      balanceAsOf: a.balanceMinor === null ? null : new Date(),
       identificationHash: hash,
       providerAccountUid: hash === null ? null : a.externalId,
     };
@@ -259,6 +284,7 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
         iban: r.iban,
         currency: r.currency,
         balanceMinor: r.balanceMinor,
+        balanceAsOf: r.balanceAsOf,
         lastSyncedAt: r.lastSyncedAt,
         createdAt: r.createdAt,
       },

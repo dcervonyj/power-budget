@@ -115,6 +115,8 @@ describe('BankSyncProcessor provider requests (BNK-006 round 3)', () => {
   let syncRunRepo: ReturnType<typeof createMock<SyncRunRepository>>;
   let ingest: ReturnType<typeof createMock<IngestBankTransactionsUseCase>>;
   let processor: BankSyncProcessor;
+  let connectionRepo: ReturnType<typeof createMock<BankConnectionRepository>>;
+  let leaseHeld: boolean;
 
   function job(overrides: Partial<BankSyncJobPayload> = {}) {
     return makeBankSyncJob({
@@ -171,7 +173,18 @@ describe('BankSyncProcessor provider requests (BNK-006 round 3)', () => {
         requiredPsuHeaders: [],
       }),
     );
-    const connectionRepo = createMock<BankConnectionRepository>();
+    leaseHeld = false;
+    connectionRepo = createMock<BankConnectionRepository>();
+    connectionRepo.tryAcquireSyncLock.mockImplementation(async () => {
+      const free = !leaseHeld;
+      leaseHeld = true;
+
+      return free;
+    });
+    connectionRepo.releaseSyncLock.mockImplementation(async () => {
+      leaseHeld = false;
+    });
+    connectionRepo.setNeedsAttendedSync.mockResolvedValue(undefined);
     connectionRepo.findById.mockResolvedValue(
       makeBankConnection({
         id: CONNECTION_ID,
@@ -224,20 +237,20 @@ describe('BankSyncProcessor provider requests (BNK-006 round 3)', () => {
       expect(ledger.entries.filter((e) => !e.attended)).toHaveLength(4);
     });
 
-    it('unattended runs of a known account never ask for the listing or a balance', async () => {
+    it('unattended runs of a known account never ask for the listing; the unknown balance is fetched once', async () => {
       await knowAccount();
 
       await run(6);
 
       expect(bank.count(`/sessions/${SESSION}`)).toBe(0);
-      expect(bank.count('/balances')).toBe(0);
+      expect(bank.count('/balances')).toBe(1);
       expect(bank.count('/transactions')).toBe(1);
     });
   });
 
   describe('F2/F9/F14: a first-seen account', () => {
     it('is listed once, charged for it, fetched without a balance and stored with an unknown one', async () => {
-      await run(6);
+      await run(6, { trigger: 'manual', attended: true, psu: PSU });
 
       expect(bank.count(`/sessions/${SESSION}`)).toBe(1);
       expect(bank.count('/balances')).toBe(0);
@@ -246,14 +259,14 @@ describe('BankSyncProcessor provider requests (BNK-006 round 3)', () => {
     });
 
     it('is not fetched again once the budget is spent: 0 requests, calls equal reservations', async () => {
-      await run(6); // listing (charged) + page
-      for (const hour of [7, 8]) {
-        await run(hour);
-      }
+      await run(6, { trigger: 'manual', attended: true, psu: PSU }); // listing (charged) + page
+      await run(7); // a page, then the unknown balance (unattended 1, 2)
+      await run(8); // a page (3)
+      await run(9); // a page (4)
       const before = bank.requests.length;
-      expect(before).toBe(4);
+      expect(before).toBe(6);
 
-      await run(9);
+      await run(10);
 
       expect(bank.requests).toHaveLength(before);
       expectRequestsEqualReservations();
@@ -290,6 +303,156 @@ describe('BankSyncProcessor provider requests (BNK-006 round 3)', () => {
       expect(ingest.execute.mock.calls.map(([input]) => input.rawTransactions.length)).toEqual([
         1, 1,
       ]);
+    });
+  });
+  describe('round 4: one sync per connection, attended discovery, balance and continuation', () => {
+    const SCOPE = { householdId: HOUSEHOLD_ID };
+
+    async function freshBalance(asOf: Date): Promise<void> {
+      accounts.accounts = accounts.accounts.map((a) => ({
+        ...a,
+        balanceMinor: 100n,
+        balanceAsOf: asOf,
+      }));
+    }
+
+    it('F1/F2/F15: five concurrent first syncs of one connection make at most 4 requests per account', async () => {
+      await knowAccount();
+      clock = at(6);
+
+      await Promise.all([1, 2, 3, 4, 5].map(() => processor.process(job())));
+
+      expect(bank.requests.length).toBeLessThanOrEqual(4);
+      expect(syncRunRepo.start).toHaveBeenCalledTimes(1);
+      expectRequestsEqualReservations();
+    });
+
+    it('F1/F15: five concurrent attended discoveries list the connection once', async () => {
+      clock = at(6);
+
+      await Promise.all(
+        [1, 2, 3, 4, 5].map(() =>
+          processor.process(job({ trigger: 'manual', attended: true, psu: PSU })),
+        ),
+      );
+
+      expect(bank.count(`/sessions/${SESSION}`)).toBe(1);
+      expect(bank.requests.length).toBeLessThanOrEqual(4);
+      expectRequestsEqualReservations();
+    });
+
+    it('F1: a job that finds the lease taken ends without a request, a run or a failure', async () => {
+      await knowAccount();
+      leaseHeld = true;
+
+      await expect(processor.process(job())).resolves.toBeUndefined();
+
+      expect(bank.requests).toHaveLength(0);
+      expect(syncRunRepo.start).not.toHaveBeenCalled();
+      expect(leaseHeld).toBe(true);
+    });
+
+    it('F1: the lease is released when the sync fails', async () => {
+      await knowAccount();
+      bank.fetchFn.mockRejectedValueOnce(new Error('down'));
+
+      await expect(processor.process(job())).rejects.toThrow();
+
+      expect(leaseHeld).toBe(false);
+    });
+
+    it('F13/F15/F17: an unattended first sync with no known account makes no request and asks for an attended sync', async () => {
+      await run(6);
+
+      expect(bank.requests).toHaveLength(0);
+      expect(ledger.entries).toHaveLength(0);
+      expect(syncRunRepo.start).not.toHaveBeenCalled();
+      expect(connectionRepo.setNeedsAttendedSync).toHaveBeenCalledExactlyOnceWith(
+        CONNECTION_ID,
+        true,
+        SCOPE,
+      );
+    });
+
+    it('F13/F17: an attended sync lists the accounts, stores them and clears the need', async () => {
+      const consent = (await connectionRepo.findById(CONNECTION_ID, SCOPE))?.encryptedConsent;
+      connectionRepo.findById.mockResolvedValue(
+        makeBankConnection({
+          id: CONNECTION_ID,
+          householdId: HOUSEHOLD_ID,
+          userId: UserId.of(testUuid('user-1')),
+          encryptedConsent: consent,
+          needsAttendedSync: true,
+        }),
+      );
+      await run(6, { trigger: 'manual', attended: true, psu: PSU });
+
+      expect(accounts.accounts).toHaveLength(1);
+      expect(bank.count(`/sessions/${SESSION}`)).toBe(1);
+      expect(connectionRepo.setNeedsAttendedSync).toHaveBeenCalledWith(CONNECTION_ID, false, SCOPE);
+      expectRequestsEqualReservations();
+    });
+
+    it('F17: 4 slots in 24 h refresh a stale balance at least once and never pass 4 requests', async () => {
+      await knowAccount();
+      await freshBalance(at(6 - 21)); // 21 h old at the first slot
+
+      for (const hour of [6, 12, 18, 23]) {
+        await run(hour);
+      }
+
+      expect(bank.count('/balances')).toBeGreaterThanOrEqual(1);
+      expect(bank.requests.length).toBeLessThanOrEqual(4);
+      expect(accounts.accounts.map((a) => a.balanceAsOf)).toEqual([at(6)]);
+      expectRequestsEqualReservations();
+    });
+
+    it('F17: a balance fetched less than 20 h ago is not requested again', async () => {
+      await knowAccount();
+      await freshBalance(at(0));
+
+      await run(19);
+
+      expect(bank.count('/balances')).toBe(0);
+      expect(bank.count('/transactions')).toBe(1);
+    });
+
+    it('F12: a 6-page fetch under the quota resumes from the stored key and stores every page', async () => {
+      await knowAccount();
+      await freshBalance(at(5));
+      bank.pages = 6;
+
+      await run(6); // 4 pages, then the quota is spent
+      const accountId = accounts.accounts[0]!.id;
+      expect(await accounts.fetchCursor(accountId)).not.toBeNull();
+      await run(31); // the first slot left the window: pages 5 and 6
+
+      const keys = bank.requests
+        .filter((r) => r.path.endsWith('/transactions'))
+        .map((r) => r.continuationKey);
+      expect(keys).toEqual([null, 'k1', 'k2', 'k3', 'k4', 'k5']);
+      expect(ingest.execute).toHaveBeenCalledTimes(2);
+      expect(await accounts.fetchCursor(accountId)).toBeNull();
+    });
+
+    it('F16: a fetch spanning more than 3 days keeps its start: the watermark is that start, the window never moves', async () => {
+      await knowAccount();
+      await freshBalance(at(5));
+      bank.pages = 6;
+
+      await run(6); // 4 pages
+      syncRunRepo.lastSuccessfulAt.mockResolvedValue(at(70)); // a newer watermark must not move the open window
+      await run(6 + 80); // 3.3 days later: pages 5 and 6
+
+      const dateFroms = bank.requests
+        .filter((r) => r.path.endsWith('/transactions'))
+        .map((r) => r.dateFrom);
+      expect(new Set(dateFroms).size).toBe(1);
+      expect(syncRunRepo.finish).toHaveBeenLastCalledWith(expect.anything(), {
+        ok: true,
+        fetched: 2,
+        watermarkAt: at(6),
+      });
     });
   });
 });

@@ -33,6 +33,7 @@ function makeConnection(userId: UserId, overrides: Partial<BankConnection> = {})
     expiresAt: null,
     status: 'active',
     disconnectedAt: null,
+    needsAttendedSync: false,
     createdAt: new Date('2026-01-01T00:00:00Z'),
     ...overrides,
   };

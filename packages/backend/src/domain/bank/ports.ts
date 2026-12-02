@@ -103,6 +103,8 @@ export interface FetchTransactionsInput {
 export interface FetchCursor {
   readonly key: string;
   readonly dateFrom: string;
+  /** When the fetch started (ISO datetime): the watermark moves here once its last page is stored. */
+  readonly startedAt: string;
 }
 
 export interface RejectedProviderRow {
@@ -162,6 +164,13 @@ export interface BankConnectionRepository {
     externalConsentRef: string,
     scope: HouseholdScope,
   ): Promise<void>;
+  /**
+   * Takes the connection's sync lease until `until`: false when another sync holds it. One sync
+   * per connection at a time (BNK-006), so concurrent jobs cannot each spend the account quota.
+   */
+  tryAcquireSyncLock(id: BankConnectionId, until: Date, scope: HouseholdScope): Promise<boolean>;
+  releaseSyncLock(id: BankConnectionId, scope: HouseholdScope): Promise<void>;
+  setNeedsAttendedSync(id: BankConnectionId, needs: boolean, scope: HouseholdScope): Promise<void>;
 }
 
 export interface BankAccountRepository {
@@ -173,6 +182,13 @@ export interface BankAccountRepository {
     scope: HouseholdScope,
   ): Promise<void>;
   listByConnection(connectionId: BankConnectionId, scope: HouseholdScope): Promise<BankAccount[]>;
+  /** Stores a balance fetched at `at`; the account then counts as having a known balance. */
+  saveBalance(
+    accountId: BankAccountId,
+    balanceMinor: bigint,
+    at: Date,
+    scope: HouseholdScope,
+  ): Promise<void>;
   /** Where the account's last budget-limited fetch stopped, null when none is pending. */
   fetchCursor(accountId: BankAccountId, scope: HouseholdScope): Promise<FetchCursor | null>;
   saveFetchCursor(
@@ -210,7 +226,14 @@ export interface SyncRunStartOptions {
 
 export interface SyncRunRepository {
   start(connectionId: BankConnectionId, options: SyncRunStartOptions): Promise<SyncRunId>;
-  finish(id: SyncRunId, result: { ok: boolean; fetched: number; error?: string }): Promise<void>;
+  /**
+   * `watermarkAt`: on success, the instant the next run resumes from (the start of the fetch it
+   * completed); default the finish time.
+   */
+  finish(
+    id: SyncRunId,
+    result: { ok: boolean; fetched: number; error?: string; watermarkAt?: Date },
+  ): Promise<void>;
   lastSuccessfulAt(connectionId: BankConnectionId): Promise<Date | null>;
 }
 

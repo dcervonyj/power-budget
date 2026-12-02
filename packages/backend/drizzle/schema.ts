@@ -264,6 +264,9 @@ export const bankConnections = pgTable(
     lastErrorCode: varchar('last_error_code', { length: 100 }),
     reauthRequiredAt: timestamp('reauth_required_at', { withTimezone: true }),
     disconnectedAt: timestamp('disconnected_at', { withTimezone: true }),
+    // BNK-006: one sync per connection at a time (a lease), and no account known for scheduled syncs.
+    syncLockUntil: timestamp('sync_lock_until', { withTimezone: true }),
+    needsAttendedSync: boolean('needs_attended_sync').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -297,7 +300,11 @@ export const bankAccounts = pgTable(
     // BNK-006: null = the balance was never fetched (unknown, never shown as 0).
     balanceMinor: bigint('balance_minor', { mode: 'bigint' }).default(sql`0`),
     // BNK-006: where a transactions fetch that ran out of PSD2 budget resumes (same date window).
-    fetchCursor: jsonb('fetch_cursor').$type<{ key: string; dateFrom: string } | null>(),
+    fetchCursor: jsonb('fetch_cursor').$type<{
+      key: string;
+      dateFrom: string;
+      startedAt: string;
+    } | null>(),
     lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
     // BNK-003 (bank v2). identificationHash is the stable per-household key (NULL for rows that
     // predate it and for manual accounts); providerAccountUid changes with every session.

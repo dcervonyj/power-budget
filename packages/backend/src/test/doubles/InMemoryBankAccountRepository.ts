@@ -40,6 +40,7 @@ export class InMemoryBankAccountRepository implements BankAccountRepository {
         iban: raw.iban,
         currency: raw.currency,
         balanceMinor: raw.balanceMinor,
+        balanceAsOf: null,
         lastSyncedAt: null,
         createdAt: new Date('2026-10-05T10:00:00.000Z'),
       });
@@ -48,6 +49,12 @@ export class InMemoryBankAccountRepository implements BankAccountRepository {
 
   async listByConnection(): Promise<BankAccount[]> {
     return [...this.accounts];
+  }
+
+  async saveBalance(accountId: BankAccountId, balanceMinor: bigint, at: Date): Promise<void> {
+    this.accounts = this.accounts.map((a) =>
+      a.id === accountId ? { ...a, balanceMinor, balanceAsOf: at } : a,
+    );
   }
 
   async fetchCursor(accountId: BankAccountId): Promise<FetchCursor | null> {

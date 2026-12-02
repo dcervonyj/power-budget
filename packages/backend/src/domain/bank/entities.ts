@@ -56,6 +56,8 @@ export interface BankConnection {
   readonly expiresAt: Date | null;
   readonly status: BankConnectionStatus;
   readonly disconnectedAt: Date | null;
+  /** No account is known and a scheduled sync cannot list: an attended sync must discover them. */
+  readonly needsAttendedSync: boolean;
   readonly createdAt: Date;
 }
 
@@ -78,6 +80,8 @@ export interface BankAccount {
   readonly currency: string;
   /** Null: the balance was never fetched, so it is unknown (never shown as 0). */
   readonly balanceMinor: bigint | null;
+  /** When the balance was last fetched from the bank; null while it is unknown. */
+  readonly balanceAsOf: Date | null;
   readonly lastSyncedAt: Date | null;
   readonly createdAt: Date;
 }
