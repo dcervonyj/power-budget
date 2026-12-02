@@ -16,7 +16,7 @@ The system uses a two-layer encryption scheme:
 
 ### Prerequisites
 
-- Access to the production environment variables (the Render dashboard today; the VPS `.env` after HOST-002 per ADR-003)
+- Access to the production environment variables (the Render dashboard; there is no VPS (HOST-002 is superseded, ADR-003))
 - Database admin access
 - Ability to run a Node.js migration script
 
@@ -53,8 +53,7 @@ The script must:
 
 ```bash
 # Render (current): Dashboard -> power-budget-api-eu -> Environment -> set KEK_BASE64, then redeploy.
-# VPS (after HOST-002): edit the compose .env, then `docker compose up -d api worker`.
-# Verify the deployment completed (Render deploy log, or `docker compose ps`).
+# Verify the deployment completed (Render deploy log, see docs/runbooks/monitoring.md).
 ```
 
 #### 1.4 Verify
@@ -68,7 +67,7 @@ The script must:
 If decryption failures occur after rotation:
 
 ```bash
-# Put the old KEK_BASE64 back (Render dashboard, or the VPS .env) and redeploy.
+# Put the old KEK_BASE64 back (Render dashboard) and redeploy.
 ```
 
 ---
