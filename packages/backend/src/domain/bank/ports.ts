@@ -35,6 +35,8 @@ export interface BankConnector {
     userId: UserId;
     bankId: BankId;
     redirectUri: string;
+    /** The app that starts the consent; a provider may carry it through its callback state. */
+    client?: 'web' | 'mobile';
     historyDays: number;
   }): Promise<{ consentUrl: string; externalConsentRef: string }>;
   completeConsent(input: {

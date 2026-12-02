@@ -1,0 +1,23 @@
+{
+  "banks.add.connecting": "Otwieranie banku…",
+  "banks.add.empty": "Nie znaleziono banków. Spróbuj innego wyszukiwania.",
+  "banks.add.loadError": "Nie udało się wczytać listy banków.",
+  "banks.add.loading": "Wczytywanie banków…",
+  "banks.add.pick": "Połącz: {name}",
+  "banks.add.search": "Szukaj banków",
+  "banks.add.title": "Wybierz bank",
+  "banks.list.add": "Dodaj połączenie",
+  "banks.list.empty.subtitle": "Połącz bank, aby automatycznie synchronizować transakcje",
+  "banks.list.empty.title": "Brak połączeń bankowych",
+  "banks.list.expires": "Ważne do {date}",
+  "banks.list.loadError": "Nie udało się wczytać połączeń bankowych.",
+  "banks.list.retry": "Spróbuj ponownie",
+  "banks.outcome.cancelled": "Strona banku została zamknięta przed zakończeniem. Nic nie zostało połączone.",
+  "banks.outcome.dismiss": "Zamknij",
+  "banks.outcome.error": "Nie udało się dokończyć połączenia z bankiem. Spróbuj ponownie.",
+  "banks.outcome.ok": "Bank połączony.",
+  "banks.status.active": "Aktywne",
+  "banks.status.disconnected": "Rozłączono",
+  "banks.status.expired": "Wygasło",
+  "banks.status.reconnect_required": "Wymagane ponowne połączenie"
+}

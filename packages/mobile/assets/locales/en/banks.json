@@ -1,0 +1,23 @@
+{
+  "banks.add.connecting": "Opening your bank…",
+  "banks.add.empty": "No banks found. Try a different search.",
+  "banks.add.loadError": "Could not load the list of banks.",
+  "banks.add.loading": "Loading banks…",
+  "banks.add.pick": "Connect {name}",
+  "banks.add.search": "Search banks",
+  "banks.add.title": "Pick your bank",
+  "banks.list.add": "Add connection",
+  "banks.list.empty.subtitle": "Connect your bank to automatically sync transactions",
+  "banks.list.empty.title": "No bank connections yet",
+  "banks.list.expires": "Valid until {date}",
+  "banks.list.loadError": "Could not load your bank connections.",
+  "banks.list.retry": "Try again",
+  "banks.outcome.cancelled": "You closed the bank page before finishing. Nothing was connected.",
+  "banks.outcome.dismiss": "Dismiss",
+  "banks.outcome.error": "The bank connection did not complete. Please try again.",
+  "banks.outcome.ok": "Bank connected.",
+  "banks.status.active": "Active",
+  "banks.status.disconnected": "Disconnected",
+  "banks.status.expired": "Expired",
+  "banks.status.reconnect_required": "Reconnect needed"
+}

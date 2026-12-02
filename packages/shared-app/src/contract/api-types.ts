@@ -1403,6 +1403,11 @@ export interface components {
        * @example https://app.power-budget.test/connect/callback
        */
       redirectUri: string;
+      /**
+       * @description The app that starts the consent; a mobile consent is sent back to the app by the web callback page
+       * @enum {string}
+       */
+      client?: 'web' | 'mobile';
     };
     BankConsentLinkDto: {
       /** @description Provider consent page to redirect the user to */

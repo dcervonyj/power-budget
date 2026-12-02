@@ -108,6 +108,38 @@ describe('InitiateBankConnectionUseCase', () => {
     });
   });
 
+  it('passes the client that starts the consent to the connector', async () => {
+    totpSecretRepo.findByUser.mockResolvedValue(makeTotp());
+    connectionRepo.findActiveByUserAndBank.mockResolvedValue(null);
+    connectionRepo.create.mockResolvedValue(makeConnection());
+    const initiateConsent = vi
+      .fn()
+      .mockResolvedValue({ consentUrl: 'https://bank.test/consent', externalConsentRef: 'ref' });
+    registry.resolve.mockReturnValue({
+      provider: 'gocardless',
+      listSupportedBanks: vi.fn(),
+      initiateConsent,
+      completeConsent: vi.fn(),
+      listAccounts: vi.fn(),
+      fetchTransactions: vi.fn(),
+      fetchBalances: vi.fn(),
+      getConsentStatus: vi.fn(),
+      refreshConsent: vi.fn(),
+      disconnect: vi.fn(),
+    });
+
+    await useCase.execute({
+      userId: TEST_USER_ID,
+      householdId: TEST_HOUSEHOLD_ID,
+      provider: 'gocardless',
+      bankId: 'PKO_PLPKOPPLPW',
+      redirectUri: 'https://app.test/callback',
+      client: 'mobile',
+    });
+
+    expect(initiateConsent).toHaveBeenCalledWith(expect.objectContaining({ client: 'mobile' }));
+  });
+
   it('throws BankConnectionAlreadyActiveError when active connection exists', async () => {
     totpSecretRepo.findByUser.mockResolvedValue(makeTotp());
     connectionRepo.findActiveByUserAndBank.mockResolvedValue(makeConnection());

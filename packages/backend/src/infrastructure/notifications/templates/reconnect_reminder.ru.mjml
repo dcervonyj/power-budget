@@ -9,12 +9,14 @@
   <mj-body background-color="#f4f4f4">
     <mj-section background-color="#ffffff" padding="20px">
       <mj-column>
-        <mj-text font-size="22px" font-weight="bold" color="#d97706">🔗 Подключение к банку истекает</mj-text>
+        <mj-text font-size="22px" font-weight="bold" color="#d97706"
+          >🔗 Подключение к банку истекает</mj-text
+        >
         <mj-divider border-color="#d97706" border-width="2px" />
-        <mj-text>Привет, {{name}}!</mj-text>
+        <mj-text>Привет, {{ name }}!</mj-text>
         <mj-text>
-          Срок действия вашего подключения к <strong>{{connectionName}}</strong> истекает
-          через <strong>{{daysUntilExpiry}} дн.</strong>.
+          Срок действия вашего подключения к <strong>{{ connectionName }}</strong> истекает через
+          <strong>{{ daysUntilExpiry }} дн.</strong>.
         </mj-text>
         <mj-text>
           Пожалуйста, переподключите банковский счёт для бесперебойной синхронизации.

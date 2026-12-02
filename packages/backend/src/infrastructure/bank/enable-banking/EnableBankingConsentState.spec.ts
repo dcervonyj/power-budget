@@ -12,6 +12,21 @@ describe('EnableBankingConsentState (BNK-004 D2)', () => {
     expect(state.verify(state.issue(CONNECTION))).toBe(CONNECTION);
   });
 
+  it('marks a mobile consent in the signed nonce and keeps a web one unmarked', () => {
+    const mobile = state.issue(CONNECTION, 'mobile');
+    const web = state.issue(CONNECTION, 'web');
+
+    expect(mobile.split('.')[1]).toMatch(/^m~/);
+    expect(web.split('.')[1]).not.toMatch(/^m~/);
+    expect(state.verify(mobile)).toBe(CONNECTION);
+  });
+
+  it('rejects a web state turned into a mobile one', () => {
+    const [id, nonce, mac] = state.issue(CONNECTION).split('.');
+
+    expect(state.verify(`${id}.m~${nonce}.${mac}`)).toBeNull();
+  });
+
   it('issues a fresh nonce each time', () => {
     expect(state.issue(CONNECTION)).not.toBe(state.issue(CONNECTION));
   });

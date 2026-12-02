@@ -3809,6 +3809,11 @@
             "type": "string",
             "description": "OAuth redirect URI after consent",
             "example": "https://app.power-budget.test/connect/callback"
+          },
+          "client": {
+            "type": "string",
+            "enum": ["web", "mobile"],
+            "description": "The app that starts the consent; a mobile consent is sent back to the app by the web callback page"
           }
         },
         "required": ["provider", "bankId", "redirectUri"]

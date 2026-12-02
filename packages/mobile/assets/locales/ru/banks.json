@@ -1,0 +1,23 @@
+{
+  "banks.add.connecting": "Открываем банк…",
+  "banks.add.empty": "Банки не найдены. Попробуйте другой запрос.",
+  "banks.add.loadError": "Не удалось загрузить список банков.",
+  "banks.add.loading": "Загрузка банков…",
+  "banks.add.pick": "Подключить {name}",
+  "banks.add.search": "Поиск банков",
+  "banks.add.title": "Выберите банк",
+  "banks.list.add": "Добавить подключение",
+  "banks.list.empty.subtitle": "Подключите банк, чтобы транзакции синхронизировались автоматически",
+  "banks.list.empty.title": "Банковских подключений пока нет",
+  "banks.list.expires": "Действует до {date}",
+  "banks.list.loadError": "Не удалось загрузить банковские подключения.",
+  "banks.list.retry": "Повторить",
+  "banks.outcome.cancelled": "Вы закрыли страницу банка, не завершив. Ничего не подключено.",
+  "banks.outcome.dismiss": "Закрыть",
+  "banks.outcome.error": "Не удалось завершить подключение банка. Попробуйте ещё раз.",
+  "banks.outcome.ok": "Банк подключён.",
+  "banks.status.active": "Активно",
+  "banks.status.disconnected": "Отключено",
+  "banks.status.expired": "Истекло",
+  "banks.status.reconnect_required": "Нужно подключить заново"
+}

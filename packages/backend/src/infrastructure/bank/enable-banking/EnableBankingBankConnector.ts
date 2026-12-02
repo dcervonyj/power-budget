@@ -79,10 +79,11 @@ export class EnableBankingBankConnector implements BankConnector {
     userId: UserId;
     bankId: BankId;
     redirectUri: string;
+    client?: 'web' | 'mobile';
     historyDays: number;
   }): Promise<{ consentUrl: string; externalConsentRef: string }> {
     const aspsp = await this.findOffered(input.bankId);
-    const state = this.state.issue(input.connectionId);
+    const state = this.state.issue(input.connectionId, input.client);
     const auth = await this.client.startAuth({
       access: { valid_until: this.validUntil(aspsp) },
       aspsp: { name: aspsp.name, country: aspsp.country },

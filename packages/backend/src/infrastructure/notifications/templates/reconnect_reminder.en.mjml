@@ -9,12 +9,14 @@
   <mj-body background-color="#f4f4f4">
     <mj-section background-color="#ffffff" padding="20px">
       <mj-column>
-        <mj-text font-size="22px" font-weight="bold" color="#d97706">🔗 Bank Connection Expiring</mj-text>
+        <mj-text font-size="22px" font-weight="bold" color="#d97706"
+          >🔗 Bank Connection Expiring</mj-text
+        >
         <mj-divider border-color="#d97706" border-width="2px" />
-        <mj-text>Hi {{name}},</mj-text>
+        <mj-text>Hi {{ name }},</mj-text>
         <mj-text>
-          Your bank connection to <strong>{{connectionName}}</strong> is expiring
-          in <strong>{{daysUntilExpiry}} day(s)</strong>.
+          Your bank connection to <strong>{{ connectionName }}</strong> is expiring in
+          <strong>{{ daysUntilExpiry }} day(s)</strong>.
         </mj-text>
         <mj-text>
           Please reconnect your bank account to ensure uninterrupted transaction syncing.

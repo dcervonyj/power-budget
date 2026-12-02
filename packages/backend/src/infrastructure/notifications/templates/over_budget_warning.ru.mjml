@@ -9,15 +9,19 @@
   <mj-body background-color="#f4f4f4">
     <mj-section background-color="#ffffff" padding="20px">
       <mj-column>
-        <mj-text font-size="22px" font-weight="bold" color="#e53e3e">⚠️ Бюджет почти исчерпан</mj-text>
+        <mj-text font-size="22px" font-weight="bold" color="#e53e3e"
+          >⚠️ Бюджет почти исчерпан</mj-text
+        >
         <mj-divider border-color="#e53e3e" border-width="2px" />
-        <mj-text>Привет, {{name}}!</mj-text>
+        <mj-text>Привет, {{ name }}!</mj-text>
         <mj-text>
-          Ваши расходы в категории <strong>{{category}}</strong> достигли {{percent}}% запланированной
-          суммы в плане <strong>{{planName}}</strong>.
+          Ваши расходы в категории <strong>{{ category }}</strong> достигли {{ percent }}%
+          запланированной суммы в плане <strong>{{ planName }}</strong
+          >.
         </mj-text>
         <mj-text>
-          Текущие расходы: <strong>{{amount}} {{currency}}</strong> из <strong>{{planned}} {{currency}}</strong>
+          Текущие расходы: <strong>{{ amount }} {{ currency }}</strong> из
+          <strong>{{ planned }} {{ currency }}</strong>
         </mj-text>
         <mj-text color="#888888" font-size="13px">
           Войдите в Power Budget, чтобы просмотреть расходы и скорректировать план.
