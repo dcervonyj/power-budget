@@ -259,6 +259,7 @@ describe('accounts and balances', () => {
       name: 'PKO Bank Polski',
       countryCode: 'PL',
       logoUrl: 'https://example.test/x.png',
+      provider: 'enable_banking',
     });
   });
 });

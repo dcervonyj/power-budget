@@ -4,7 +4,7 @@ Kontroluj swoje pieniądze z Power Budget — aplikacją do budżetowania dla go
 
 FUNKCJE:
 • Wielowalutowy budżet z kursami wymiany w czasie rzeczywistym
-• Automatyczna synchronizacja transakcji bankowych (GoCardless PSD2, Wise API)
+• Automatyczna synchronizacja transakcji bankowych (PSD2 open banking, Wise API)
 • Wspólne plany gospodarstwa domowego z ustawieniami prywatności
 • Szczegółowa analityka wydatków według kategorii
 • Bezpieczne uwierzytelnianie biometryczne

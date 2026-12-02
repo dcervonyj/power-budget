@@ -132,13 +132,23 @@ describe('bank provider errors and the mock switch (CLN-092, real app)', () => {
       },
     );
 
-    it('unknown provider enable_banking is a 4xx, not a 500 (AC3)', async () => {
+    it('an unknown provider is a 400, not a 500 (AC3)', async () => {
       const res = await connect(app, 'unknown-provider@example.com', {
+        ...BANK,
+        provider: 'nordigen',
+      });
+
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('enable_banking passes validation and, with no connector registered, is a typed 422 (BNK-005)', async () => {
+      const res = await connect(app, 'eb-unconfigured@example.com', {
         ...BANK,
         provider: 'enable_banking',
       });
 
-      expect(res.statusCode).toBe(400);
+      expect(res.statusCode).toBe(422);
+      expect(res.json<ErrorBody>()).toMatchObject({ code: 'bank_provider_not_configured' });
     });
   });
 

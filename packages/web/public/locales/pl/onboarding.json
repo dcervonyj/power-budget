@@ -12,7 +12,7 @@
   "onboarding.step.interestingCurrencies.description": "Wybierz do {max} walut do śledzenia obok waluty bazowej.",
   "onboarding.step.interestingCurrencies.maxHint": "Wybrano maksymalną liczbę walut: {max}.",
   "onboarding.step.bankConnect.title": "Połącz swój bank",
-  "onboarding.step.bankConnect.description": "Połącz konta bankowe, aby transakcje importowały się automatycznie. Obsługujemy GoCardless (PSD2) i Wise.",
+  "onboarding.step.bankConnect.description": "Połącz konta bankowe, aby transakcje importowały się automatycznie. Obsługujemy banki Open Banking (PSD2) i Wise.",
   "onboarding.step.bankConnect.connectNow": "Połącz teraz",
   "onboarding.step.createPlan.title": "Utwórz pierwszy plan",
   "onboarding.step.createPlan.description": "Plan pozwala ustawić cele przychodów i wydatków na okres (tydzień, miesiąc lub własny). Przypisuj transakcje do zaplanowanych pozycji, aby śledzić faktyczne kwoty.",

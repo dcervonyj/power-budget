@@ -1,3 +1,4 @@
+import { BANK_PROVIDERS } from '@power-budget/core';
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
@@ -192,6 +193,9 @@ describe('Registration and bank catalogue hardening (real app)', () => {
       expect(second.statusCode).toBe(200);
       expect(second.json()).toEqual(first.json());
       expect(first.json<unknown[]>().length).toBeGreaterThan(0);
+      for (const entry of first.json<Array<{ provider: string }>>()) {
+        expect(BANK_PROVIDERS).toContain(entry.provider);
+      }
       expect(providerCall).toHaveBeenCalledTimes(1);
       expect(providerCall).toHaveBeenCalledWith('PL');
     });

@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { BankConnectionId } from '@power-budget/core';
+import { BANK_PROVIDERS, type BankConnectionId } from '@power-budget/core';
 import type { BankCatalogEntry, BankConnection } from '../../../domain/bank/entities.js';
 
 export class BankCatalogEntryDto {
@@ -14,6 +14,13 @@ export class BankCatalogEntryDto {
 
   @ApiProperty({ type: String, nullable: true })
   logoUrl!: string | null;
+
+  @ApiProperty({
+    type: String,
+    enum: [...BANK_PROVIDERS],
+    description: 'Provider that serves this bank; send it back as `provider` when connecting',
+  })
+  provider!: string;
 }
 
 export class BankConsentLinkDto {
@@ -53,7 +60,7 @@ export class BankConnectionDto {
   @ApiProperty({ type: String })
   userId!: string;
 
-  @ApiProperty({ type: String, enum: ['gocardless', 'wise_personal'] })
+  @ApiProperty({ type: String, enum: [...BANK_PROVIDERS] })
   provider!: string;
 
   @ApiProperty({ type: String, example: 'PKO_BPKOPLPW' })
@@ -78,6 +85,7 @@ export function toBankCatalogEntryDto(entry: BankCatalogEntry): BankCatalogEntry
     name: entry.name,
     countryCode: entry.countryCode,
     logoUrl: entry.logoUrl,
+    provider: entry.provider,
   };
 }
 

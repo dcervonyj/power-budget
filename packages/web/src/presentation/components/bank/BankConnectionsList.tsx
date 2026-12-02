@@ -1,6 +1,7 @@
 import React from 'react';
 import { FormattedMessage, useIntl, type IntlShape } from 'react-intl';
 import type { BankProviderDto } from '@power-budget/shared-app/contract';
+import { bankDisplayName } from '../../../application/bank/bankDisplayName.js';
 import { consentStateOf, type ConsentState } from '../../../application/bank/ConsentRenewal.js';
 import type { BankConnection } from '../../../infrastructure/api/BankConnectionMapper.js';
 import { Icon } from '../../glass/atoms/Icon.js';
@@ -182,7 +183,7 @@ function ConnectionCard({
           <Icon name="bank" size={28} />
         </span>
         <div>
-          <h2 style={NAME_STYLE}>{connection.bankId}</h2>
+          <h2 style={NAME_STYLE}>{bankDisplayName(connection.bankId)}</h2>
           <p style={CAPTION_STYLE}>{providerLabel(intl, connection.provider)}</p>
         </div>
       </div>
@@ -341,6 +342,11 @@ function providerLabel(intl: IntlShape, provider: BankProviderDto): string {
     case 'gocardless':
       return intl.formatMessage({
         id: 'bank.provider.gocardless',
+        defaultMessage: 'Open Banking (PSD2)',
+      });
+    case 'enable_banking':
+      return intl.formatMessage({
+        id: 'bank.provider.enable_banking',
         defaultMessage: 'Open Banking (PSD2)',
       });
     case 'wise_personal':

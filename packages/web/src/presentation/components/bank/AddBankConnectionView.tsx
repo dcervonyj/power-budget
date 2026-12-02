@@ -6,17 +6,17 @@ import { GlassPanel } from '../../glass/material/GlassPanel.js';
 import { Button } from '../Button.js';
 import { Input } from '../Input.js';
 import { ErrorBanner } from '../shared/ErrorBanner.js';
-import type { Bank, Provider, Step } from '../../../application/bank/addBankFlow.js';
+import type { Bank, Step } from '../../../application/bank/addBankFlow.js';
 
 export interface AddBankConnectionViewProps {
   readonly step: Step;
-  readonly provider: Provider | null;
   readonly banks: readonly Bank[];
+  readonly loading: boolean;
+  readonly loadFailed: boolean;
   readonly bankSearch: string;
   readonly selectedBank: Bank | null;
   readonly submitting: boolean;
   readonly failed: boolean;
-  readonly onProvider: (provider: Provider) => void;
   readonly onSearch: (value: string) => void;
   readonly onBank: (bank: Bank) => void;
   readonly onBack: () => void;
@@ -24,7 +24,7 @@ export interface AddBankConnectionViewProps {
   readonly onConnect: () => void;
 }
 
-const STEP_ORDER: readonly Step[] = ['provider', 'bank', 'scope', 'connect'];
+const STEP_ORDER: readonly Step[] = ['bank', 'scope', 'connect'];
 
 const PAGE_STYLE: React.CSSProperties = {
   display: 'flex',
@@ -94,7 +94,7 @@ const ACTIONS_STYLE: React.CSSProperties = {
   gap: 'var(--pb-glass-space-xs)',
 };
 
-/** The add-bank flow: provider, bank, what is read, then the redirect to the bank. */
+/** The add-bank flow: bank, what is read, then the redirect to the bank. */
 export function AddBankConnectionView(props: AddBankConnectionViewProps): React.JSX.Element {
   const { step } = props;
 
@@ -119,10 +119,6 @@ export function AddBankConnectionView(props: AddBankConnectionViewProps): React.
 
 function StepTitle({ step }: { step: Step }): React.JSX.Element {
   switch (step) {
-    case 'provider':
-      return (
-        <FormattedMessage id="bank.add.provider.title" defaultMessage="Choose your provider" />
-      );
     case 'bank':
       return <FormattedMessage id="bank.add.bank.title" defaultMessage="Pick your bank" />;
     case 'scope':
@@ -134,8 +130,6 @@ function StepTitle({ step }: { step: Step }): React.JSX.Element {
 
 function StepBody(props: AddBankConnectionViewProps): React.JSX.Element {
   switch (props.step) {
-    case 'provider':
-      return <ProviderStep onProvider={props.onProvider} />;
     case 'bank':
       return <BankStep {...props} />;
     case 'scope':
@@ -145,68 +139,10 @@ function StepBody(props: AddBankConnectionViewProps): React.JSX.Element {
   }
 }
 
-function ProviderStep({
-  onProvider,
-}: {
-  onProvider: (provider: Provider) => void;
-}): React.JSX.Element {
-  return (
-    <ul style={LIST_STYLE}>
-      <li>
-        <button
-          type="button"
-          className="pbg-ctl"
-          style={OPTION_STYLE}
-          onClick={() => {
-            onProvider('gocardless');
-          }}
-        >
-          <Icon name="bank" size={24} />
-          <span>
-            <span style={OPTION_NAME_STYLE}>
-              <FormattedMessage
-                id="bank.add.provider.gocardless.name"
-                defaultMessage="GoCardless (PSD2 banks)"
-              />
-            </span>
-            <p style={CAPTION_STYLE}>
-              <FormattedMessage
-                id="bank.add.provider.gocardless.description"
-                defaultMessage="Connect EU banks via Open Banking (PSD2)"
-              />
-            </p>
-          </span>
-        </button>
-      </li>
-      <li>
-        <button
-          type="button"
-          className="pbg-ctl"
-          style={OPTION_STYLE}
-          onClick={() => {
-            onProvider('wise_personal');
-          }}
-        >
-          <Icon name="wallet" size={24} />
-          <span>
-            <span style={OPTION_NAME_STYLE}>
-              <FormattedMessage id="bank.add.provider.wise.name" defaultMessage="Wise" />
-            </span>
-            <p style={CAPTION_STYLE}>
-              <FormattedMessage
-                id="bank.add.provider.wise.description"
-                defaultMessage="Connect your Wise account directly"
-              />
-            </p>
-          </span>
-        </button>
-      </li>
-    </ul>
-  );
-}
-
 function BankStep({
   banks,
+  loading,
+  loadFailed,
   bankSearch,
   onSearch,
   onBank,
@@ -226,7 +162,22 @@ function BankStep({
         value={bankSearch}
         onChange={onSearch}
       />
-      {banks.length === 0 ? (
+      {loadFailed && (
+        <ErrorBanner
+          message={
+            <FormattedMessage
+              id="bank.add.bank.loadFailed"
+              defaultMessage="Could not load the banks. Please try again."
+            />
+          }
+        />
+      )}
+      {loading && (
+        <p style={CAPTION_STYLE}>
+          <FormattedMessage id="bank.add.bank.loading" defaultMessage="Loading banks…" />
+        </p>
+      )}
+      {loading || loadFailed ? null : banks.length === 0 ? (
         <p style={CAPTION_STYLE}>
           <FormattedMessage
             id="bank.add.bank.empty"

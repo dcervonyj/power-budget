@@ -1,11 +1,12 @@
 import { IsString, IsNotEmpty, IsOptional, IsIn, Matches } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { BANK_PROVIDERS } from '@power-budget/core';
 import type { BankAccount, BankProvider } from '../../../domain/bank/entities.js';
 import { minorUnitsToString } from '../../http/money.js';
 
 export class InitiateBankConnectionDto {
-  @ApiProperty({ type: String, enum: ['gocardless', 'wise_personal'] })
-  @IsIn(['gocardless', 'wise_personal'])
+  @ApiProperty({ type: String, enum: [...BANK_PROVIDERS] })
+  @IsIn([...BANK_PROVIDERS])
   provider!: BankProvider;
 
   @ApiProperty({

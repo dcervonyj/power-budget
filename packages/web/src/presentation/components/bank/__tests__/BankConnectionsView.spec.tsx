@@ -44,6 +44,23 @@ function card(bankId: string): HTMLElement {
   return item;
 }
 
+describe('BankConnectionsView bank names', () => {
+  it('shows the name of an Enable Banking bank, not its raw id', () => {
+    renderWithProviders(
+      <BankConnectionsView
+        {...props({
+          connections: [
+            connection({ id: 'eb', bankId: 'PL:PKO Bank Polski', provider: 'enable_banking' }),
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'PKO Bank Polski' })).toBeInTheDocument();
+    expect(screen.queryByText('PL:PKO Bank Polski')).not.toBeInTheDocument();
+  });
+});
+
 describe('BankConnectionsView', () => {
   it('shows a connected card with its expiry date and no renewal action', () => {
     renderWithProviders(<BankConnectionsView {...props()} />);

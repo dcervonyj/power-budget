@@ -132,12 +132,14 @@ describe('EnableBankingBankConnector', () => {
           name: 'PKO Bank Polski',
           countryCode: 'PL',
           logoUrl: 'https://example.test/x.png',
+          provider: 'enable_banking',
         },
         {
           bankId: 'PL:Wise',
           name: 'Wise',
           countryCode: 'PL',
           logoUrl: 'https://example.test/x.png',
+          provider: 'enable_banking',
         },
       ]);
       expect(calls.map((c) => c.query.get('country'))).toEqual(['PL']);

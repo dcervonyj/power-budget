@@ -46,6 +46,7 @@ describe('WiseBankConnector', () => {
           name: 'Wise',
           countryCode: 'GB',
           logoUrl: 'https://wise.com/favicon.ico',
+          provider: 'wise_personal',
         },
       ]);
     });

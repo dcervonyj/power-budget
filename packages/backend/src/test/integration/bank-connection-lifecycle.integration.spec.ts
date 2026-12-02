@@ -15,6 +15,8 @@ import type {
 } from '../../domain/bank/ports.js';
 import type { IngestBankTransactionsUseCase } from '../../application/transactions/use-cases/IngestBankTransactionsUseCase.js';
 import { BankSyncSchedulerUseCase } from '../../application/bank/use-cases/BankSyncSchedulerUseCase.js';
+import { InMemoryBankConnector } from '../../infrastructure/bank/InMemoryBankConnector.js';
+import { InMemoryBankConnectorRegistry } from '../../infrastructure/bank/InMemoryBankConnectorRegistry.js';
 import { DrizzleBankConnectionRepository } from '../../infrastructure/bank/DrizzleBankConnectionRepository.js';
 import {
   BankSyncProcessor,
@@ -126,6 +128,43 @@ describe('bank connection lifecycle (CLN-038, real app)', () => {
 
     return row;
   }
+
+  it('accepts the enable_banking provider and stores the connection under it (BNK-005)', async () => {
+    const registry = app.get(InMemoryBankConnectorRegistry, { strict: false });
+    registry.register(new InMemoryBankConnector('enable_banking'));
+    const owner = await registerOwner('enable-banking@example.com');
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/bank-connections',
+      headers: owner.auth,
+      payload: {
+        provider: 'enable_banking',
+        bankId: 'PL:PKO Bank Polski',
+        redirectUri: REDIRECT_URI,
+      },
+    });
+
+    expect(res.statusCode).toBe(201);
+    const { rows } = await getPool().query<{ provider: string }>(
+      'SELECT provider FROM bank_connections WHERE id = $1',
+      [res.json<{ connectionId: string }>().connectionId],
+    );
+    expect(rows[0]?.provider).toBe('enable_banking');
+  });
+
+  it('rejects an unknown provider with 400 (BNK-005)', async () => {
+    const owner = await registerOwner('bad-provider@example.com');
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/bank-connections',
+      headers: owner.auth,
+      payload: { provider: 'nordigen', bankId: 'X', redirectUri: REDIRECT_URI },
+    });
+
+    expect(res.statusCode).toBe(400);
+  });
 
   it('a new connection is pending until the consent completes', async () => {
     const owner = await registerOwner('pending@example.com');

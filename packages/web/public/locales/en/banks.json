@@ -30,11 +30,6 @@
   "bank.add.progress": "Step {current} of {total}",
   "bank.add.back": "Back",
   "bank.add.next": "Next",
-  "bank.add.provider.title": "Choose your provider",
-  "bank.add.provider.gocardless.name": "GoCardless (PSD2 banks)",
-  "bank.add.provider.gocardless.description": "Connect EU banks via Open Banking (PSD2)",
-  "bank.add.provider.wise.name": "Wise",
-  "bank.add.provider.wise.description": "Connect your Wise account directly",
   "bank.add.bank.title": "Pick your bank",
   "bank.add.bank.search": "Search banks",
   "bank.add.bank.searchPlaceholder": "Search banks…",
@@ -46,5 +41,8 @@
   "bank.add.connect.title": "Connect",
   "bank.add.connect.bank": "Bank",
   "bank.add.connect.redirect": "You will go to your bank to approve access, then come back here.",
-  "bank.add.connect.action": "Continue to your bank"
+  "bank.add.connect.action": "Continue to your bank",
+  "bank.provider.enable_banking": "Open Banking (PSD2)",
+  "bank.add.bank.loading": "Loading banks…",
+  "bank.add.bank.loadFailed": "Could not load the banks. Please try again."
 }

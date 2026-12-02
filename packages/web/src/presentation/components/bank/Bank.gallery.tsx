@@ -1,6 +1,6 @@
 import React from 'react';
 import type { BankConnection } from '../../../infrastructure/api/BankConnectionMapper.js';
-import { BANKS } from '../../../application/bank/addBankFlow.js';
+import type { Bank } from '../../../application/bank/addBankFlow.js';
 import { AmbientField } from '../../glass/material/AmbientField.js';
 import { AddBankConnectionView, type AddBankConnectionViewProps } from './AddBankConnectionView.js';
 import { BankConnectionsView, type BankConnectionsViewProps } from './BankConnectionsView.js';
@@ -78,16 +78,22 @@ function listProps(overrides: Partial<BankConnectionsViewProps> = {}): BankConne
   };
 }
 
+const GALLERY_BANKS: readonly Bank[] = [
+  { id: 'PL:PKO Bank Polski', name: 'PKO Bank Polski', provider: 'enable_banking' },
+  { id: 'PL:mBank', name: 'mBank', provider: 'enable_banking' },
+  { id: 'wise', name: 'Wise', provider: 'wise_personal' },
+];
+
 function addProps(overrides: Partial<AddBankConnectionViewProps>): AddBankConnectionViewProps {
   return {
-    step: 'provider',
-    provider: 'gocardless',
-    banks: BANKS.filter((bank) => bank.provider === 'gocardless'),
+    step: 'bank',
+    banks: GALLERY_BANKS,
+    loading: false,
+    loadFailed: false,
     bankSearch: '',
-    selectedBank: BANKS[0] ?? null,
+    selectedBank: GALLERY_BANKS[0] ?? null,
     submitting: false,
     failed: false,
-    onProvider: noop,
     onSearch: noop,
     onBank: noop,
     onBack: noop,
@@ -193,14 +199,6 @@ export function BankBanners(): React.JSX.Element {
           onDismiss={noop}
         />
       </div>
-    </Stage>
-  );
-}
-
-export function AddBankProvider(): React.JSX.Element {
-  return (
-    <Stage>
-      <AddBankConnectionView {...addProps({ step: 'provider', provider: null })} />
     </Stage>
   );
 }

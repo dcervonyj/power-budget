@@ -3689,16 +3689,21 @@
           "logoUrl": {
             "type": "string",
             "nullable": true
+          },
+          "provider": {
+            "type": "string",
+            "enum": ["enable_banking", "gocardless", "wise_personal"],
+            "description": "Provider that serves this bank; send it back as `provider` when connecting"
           }
         },
-        "required": ["bankId", "name", "countryCode", "logoUrl"]
+        "required": ["bankId", "name", "countryCode", "logoUrl", "provider"]
       },
       "InitiateBankConnectionDto": {
         "type": "object",
         "properties": {
           "provider": {
             "type": "string",
-            "enum": ["gocardless", "wise_personal"]
+            "enum": ["enable_banking", "gocardless", "wise_personal"]
           },
           "bankId": {
             "type": "string",
@@ -3749,7 +3754,7 @@
           },
           "provider": {
             "type": "string",
-            "enum": ["gocardless", "wise_personal"]
+            "enum": ["enable_banking", "gocardless", "wise_personal"]
           },
           "bankId": {
             "type": "string",

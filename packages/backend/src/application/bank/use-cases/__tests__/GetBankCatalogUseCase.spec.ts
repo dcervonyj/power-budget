@@ -14,12 +14,14 @@ const PKO: BankCatalogEntry = {
   name: 'PKO BP',
   countryCode: 'PL',
   logoUrl: null,
+  provider: 'gocardless',
 };
 const WISE: BankCatalogEntry = {
   bankId: 'wise',
   name: 'Wise',
   countryCode: 'PL',
   logoUrl: 'https://wise.com/favicon.ico',
+  provider: 'wise_personal',
 };
 
 describe('GetBankCatalogUseCase', () => {

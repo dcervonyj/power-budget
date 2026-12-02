@@ -12,7 +12,7 @@
   "onboarding.step.interestingCurrencies.description": "Оберіть до {max} валют для відстеження поряд з основною.",
   "onboarding.step.interestingCurrencies.maxHint": "Обрано максимум валют: {max}.",
   "onboarding.step.bankConnect.title": "Підключіть банк",
-  "onboarding.step.bankConnect.description": "Підключіть банківські рахунки, щоб транзакції імпортувалися автоматично. Ми підтримуємо GoCardless (PSD2) і Wise.",
+  "onboarding.step.bankConnect.description": "Підключіть банківські рахунки, щоб транзакції імпортувалися автоматично. Ми підтримуємо банки Open Banking (PSD2) і Wise.",
   "onboarding.step.bankConnect.connectNow": "Підключити",
   "onboarding.step.createPlan.title": "Створіть перший план",
   "onboarding.step.createPlan.description": "План дає змогу задати цілі за доходами та витратами на період (тиждень, місяць або власний). Зіставляйте транзакції із запланованими пунктами, щоб бачити фактичні суми.",

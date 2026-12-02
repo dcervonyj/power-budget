@@ -41,6 +41,8 @@ export interface BankCatalogEntry {
   readonly name: string;
   readonly countryCode: CountryCode;
   readonly logoUrl: string | null;
+  /** The provider that serves this bank: clients send it back when connecting. */
+  readonly provider: BankProvider;
 }
 
 export interface BankConnection {

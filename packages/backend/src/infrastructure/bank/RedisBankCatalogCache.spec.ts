@@ -5,8 +5,20 @@ import type { BankCatalogEntry } from '../../domain/bank/entities.js';
 import { RedisBankCatalogCache } from './RedisBankCatalogCache.js';
 
 const ENTRIES: BankCatalogEntry[] = [
-  { bankId: 'PKO_PLPKOPPLPW', name: 'PKO BP', countryCode: 'PL', logoUrl: null },
-  { bankId: 'wise', name: 'Wise', countryCode: 'PL', logoUrl: 'https://wise.com/favicon.ico' },
+  {
+    bankId: 'PKO_PLPKOPPLPW',
+    name: 'PKO BP',
+    countryCode: 'PL',
+    logoUrl: null,
+    provider: 'enable_banking',
+  },
+  {
+    bankId: 'wise',
+    name: 'Wise',
+    countryCode: 'PL',
+    logoUrl: 'https://wise.com/favicon.ico',
+    provider: 'wise_personal',
+  },
 ];
 
 describe('RedisBankCatalogCache', () => {
@@ -46,9 +58,15 @@ describe('RedisBankCatalogCache', () => {
     redis.get.mockResolvedValueOnce('not json');
     redis.get.mockResolvedValueOnce('{"bankId":"x"}');
     redis.get.mockResolvedValueOnce('[{"bankId":"x","name":"X","countryCode":"PL","logoUrl":1}]');
+    redis.get.mockResolvedValueOnce(
+      '[{"bankId":"x","name":"X","countryCode":"PL","logoUrl":null}]',
+    );
+    redis.get.mockResolvedValueOnce(
+      '[{"bankId":"x","name":"X","countryCode":"PL","logoUrl":null,"provider":"nope"}]',
+    );
 
-    expect(await cache.get('PL')).toBeNull();
-    expect(await cache.get('PL')).toBeNull();
-    expect(await cache.get('PL')).toBeNull();
+    for (let i = 0; i < 5; i += 1) {
+      expect(await cache.get('PL')).toBeNull();
+    }
   });
 });

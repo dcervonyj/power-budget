@@ -60,6 +60,7 @@ export class WiseBankConnector implements BankConnector {
         name: 'Wise',
         countryCode: country,
         logoUrl: 'https://wise.com/favicon.ico',
+        provider: 'wise_personal',
       },
     ];
   }
