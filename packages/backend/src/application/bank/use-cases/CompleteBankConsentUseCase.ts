@@ -73,6 +73,7 @@ export class CompleteBankConsentUseCase {
     const { consentToken, expiresAt } = await connector.completeConsent({
       externalConsentRef: connection.externalConsentRef,
       callbackPayload: input.callbackPayload,
+      bankId: connection.bankId,
     });
 
     await this.connectionRepo.updateConsent(connection.id, consentToken, expiresAt, scope);

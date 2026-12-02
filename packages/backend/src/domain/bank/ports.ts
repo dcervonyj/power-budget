@@ -42,6 +42,8 @@ export interface BankConnector {
   completeConsent(input: {
     externalConsentRef: string;
     callbackPayload: Record<string, string>;
+    /** The bank the pending connection was started for; a connector may check the session against it. */
+    bankId?: BankId;
   }): Promise<{ consentToken: EncryptedString; expiresAt: Date | null }>;
   /** `psu`: the present user's context when the call is attended (some banks require PSU headers). */
   listAccounts(

@@ -90,6 +90,7 @@ describe('CompleteBankConsentUseCase', () => {
     expect(connector.completeConsent).toHaveBeenCalledWith({
       externalConsentRef: 'wise-mallory-ref',
       callbackPayload: { apiToken: 'mallory-token' },
+      bankId: 'wise',
     });
     expect(connectionRepo.updateConsent).toHaveBeenCalledWith(MALLORY_CONN, MALLORY_TOKEN, null, {
       householdId: MALLORY_HOUSEHOLD,
@@ -199,6 +200,18 @@ describe('CompleteBankConsentUseCase', () => {
     ).rejects.toThrow('exchange failed');
     expect(connectionRepo.consumeConsentRef).toHaveBeenCalledTimes(1);
     expect(connectionRepo.markActive).not.toHaveBeenCalled();
+
+    // The state is gone: the store refuses the retry and no second exchange happens.
+    connectionRepo.consumeConsentRef.mockResolvedValue(false);
+    await expect(
+      useCase.execute({
+        connectionId: MALLORY_CONN,
+        userId: MALLORY,
+        householdId: MALLORY_HOUSEHOLD,
+        callbackPayload: { code: 'c2', state: 'eb-state' },
+      }),
+    ).rejects.toBeInstanceOf(BankConsentNotFoundError);
+    expect(connector.completeConsent).toHaveBeenCalledTimes(1);
   });
 
   it('refuses to replay the state of an Enable Banking connection that is already active', async () => {
