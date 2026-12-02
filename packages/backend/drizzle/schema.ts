@@ -313,6 +313,13 @@ export const bankAccounts = pgTable(
     cooldownUntil: timestamp('cooldown_until', { withTimezone: true }),
     wiseBalanceId: varchar('wise_balance_id', { length: 100 }),
     cardHints: jsonb('card_hints'),
+    // BNK-006: provider rows that failed mapping, by fingerprint (never the row itself).
+    ignoredRows: jsonb('ignored_rows')
+      .$type<
+        Record<string, { reason: string; firstSeenAt: string; lastSeenAt: string; count: number }>
+      >()
+      .notNull()
+      .default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

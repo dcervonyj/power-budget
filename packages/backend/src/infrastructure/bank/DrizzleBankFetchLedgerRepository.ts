@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject } from '@nestjs/common';
-import { and, count, eq, gte, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import {
   RATE_LIMIT_COOLDOWN_MS,
@@ -23,10 +23,8 @@ export class DrizzleBankFetchLedgerRepository implements BankFetchLedgerReposito
 
   async reserveUnattended(entry: FetchLedgerEntry): Promise<FetchReservation> {
     return this.db.transaction(async (tx) => {
-      // Serialise the decision per account and call kind: two workers cannot both see room for one slot.
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${entry.accountId}:${entry.callKind}`}, 0))`,
-      );
+      // Serialise the decision per account: two workers cannot both see room for one slot.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${entry.accountId}, 0))`);
       const windowStart = new Date(entry.at.getTime() - UNATTENDED_WINDOW_MS);
       const used = await tx
         .select({ n: count() })
@@ -34,7 +32,6 @@ export class DrizzleBankFetchLedgerRepository implements BankFetchLedgerReposito
         .where(
           and(
             eq(schema.bankFetchLedger.accountId, entry.accountId),
-            eq(schema.bankFetchLedger.callKind, entry.callKind),
             eq(schema.bankFetchLedger.attended, false),
             gte(schema.bankFetchLedger.at, windowStart),
           ),
@@ -59,6 +56,15 @@ export class DrizzleBankFetchLedgerRepository implements BankFetchLedgerReposito
 
       return { granted: true, id: await this.insert(tx, entry) } as const;
     });
+  }
+
+  async release(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) {
+      return;
+    }
+    await this.db
+      .delete(schema.bankFetchLedger)
+      .where(inArray(schema.bankFetchLedger.id, [...ids]));
   }
 
   async recordOutcome(

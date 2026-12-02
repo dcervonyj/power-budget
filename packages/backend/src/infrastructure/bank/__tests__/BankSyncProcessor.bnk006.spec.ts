@@ -88,7 +88,7 @@ class InstrumentedConnector {
         throw this.failure;
       }
       for (let i = 0; i < this.rejectedByProvider; i += 1) {
-        input.onRejectedRow?.({ index: i, reason: 'malformed amount' });
+        input.onRejectedRow?.({ index: i, reason: 'malformed amount', fingerprint: `fp-${i}` });
       }
 
       return this.rows;
@@ -102,6 +102,7 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
   let clock: Date;
   let ledger: InMemoryFetchLedger;
   let provider: InstrumentedConnector;
+  let accounts: ReturnType<typeof createMock<BankAccountRepository>>;
   let connectionRepo: ReturnType<typeof createMock<BankConnectionRepository>>;
   let syncRunRepo: ReturnType<typeof createMock<SyncRunRepository>>;
   let ingest: ReturnType<typeof createMock<IngestBankTransactionsUseCase>>;
@@ -135,7 +136,8 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
     syncRunRepo.start.mockResolvedValue(SYNC_RUN_ID);
     syncRunRepo.lastSuccessfulAt.mockResolvedValue(null);
     syncRunRepo.finish.mockResolvedValue(undefined);
-    const accounts = createMock<BankAccountRepository>();
+    accounts = createMock<BankAccountRepository>();
+    accounts.recordIgnoredRows.mockResolvedValue(0);
     accounts.upsertAll.mockResolvedValue(undefined);
     accounts.listByConnection.mockResolvedValue([
       makeBankAccount({ id: BankAccountId.of(testUuid('acc-1')), externalId: 'ext-1' }),
@@ -258,6 +260,149 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
         ok: true,
         fetched: 2,
       });
+    });
+  });
+
+  describe('review round 1', () => {
+    const ACC_1 = BankAccountId.of(testUuid('acc-1'));
+    const ACC_2 = BankAccountId.of(testUuid('acc-2'));
+
+    async function exhaust(accountId: BankAccountId): Promise<void> {
+      for (let i = 0; i < 4; i += 1) {
+        await ledger.reserveUnattended({
+          householdId: HOUSEHOLD_ID,
+          accountId,
+          connectionId: CONNECTION_ID,
+          at: at(5),
+          callKind: 'transactions',
+          attended: false,
+          httpStatus: null,
+          errorCode: null,
+          syncRunId: null,
+        });
+      }
+    }
+
+    function newAccountProcessor(connector: BankConnector): BankSyncProcessor {
+      accounts.listByConnection
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([makeBankAccount({ id: ACC_1, externalId: 'ext-1' })]);
+      const registry = createMock<BankConnectorRegistry>();
+      registry.resolve.mockReturnValue(connector);
+
+      return new BankSyncProcessor(
+        connectionRepo,
+        accounts,
+        syncRunRepo,
+        registry,
+        ingest,
+        ledger,
+        () => clock,
+      );
+    }
+
+    it('F1: one reservation per account per sync covers balance and transactions', async () => {
+      await processor.process(job());
+
+      expect(ledger.entries).toHaveLength(1);
+      expect(provider.listCalls).toBe(1);
+      expect(provider.fetchCalls).toBe(1);
+    });
+
+    it('F2: an account first seen in the run is reserved before its transactions are fetched', async () => {
+      let reservedAtFetch = -1;
+      const connector = createMock<BankConnector>();
+      connector.listAccounts.mockResolvedValue([
+        { externalId: 'ext-1', name: 'Main', iban: null, currency: 'PLN', balanceMinor: 0n },
+      ]);
+      connector.fetchTransactions.mockImplementation(async () => {
+        reservedAtFetch = ledger.entries.length;
+
+        return [];
+      });
+
+      await newAccountProcessor(connector).process(job());
+
+      expect(reservedAtFetch).toBe(1);
+    });
+
+    it('F2: a new account without quota is not fetched', async () => {
+      await exhaust(ACC_1);
+
+      await newAccountProcessor(provider.asConnector()).process(job());
+
+      expect(provider.fetchCalls).toBe(0);
+    });
+
+    it('F3: a run that skipped an account finishes not-ok, so the watermark stays', async () => {
+      await exhaust(ACC_1);
+
+      await newAccountProcessor(provider.asConnector()).process(job());
+
+      expect(syncRunRepo.finish).toHaveBeenCalledExactlyOnceWith(SYNC_RUN_ID, {
+        ok: false,
+        fetched: 0,
+        error: 'partial: 1 account(s) skipped, no PSD2 quota',
+      });
+    });
+
+    it('F4: rejected rows are persisted by fingerprint for the account', async () => {
+      provider.rejectedByProvider = 2;
+      accounts.recordIgnoredRows.mockResolvedValue(2);
+
+      await processor.process(job());
+
+      expect(accounts.recordIgnoredRows).toHaveBeenCalledExactlyOnceWith(
+        ACC_1,
+        [
+          { index: 0, reason: 'malformed amount', fingerprint: 'fp-0' },
+          { index: 1, reason: 'malformed amount', fingerprint: 'fp-1' },
+        ],
+        clock,
+        { householdId: HOUSEHOLD_ID },
+      );
+    });
+
+    it('F5: a connection past its expiresAt goes to reconnect_required without a bank call', async () => {
+      connectionRepo.findById.mockResolvedValue(
+        makeBankConnection({
+          id: CONNECTION_ID,
+          householdId: HOUSEHOLD_ID,
+          userId: UserId.of(testUuid('user-1')),
+          encryptedConsent: EncryptedString.of('enc'),
+          expiresAt: at(5),
+        }),
+      );
+
+      await processor.process(job());
+
+      expect(connectionRepo.markReconnectRequired).toHaveBeenCalledExactlyOnceWith(CONNECTION_ID, {
+        householdId: HOUSEHOLD_ID,
+      });
+      expect(provider.listCalls).toBe(0);
+      expect(provider.fetchCalls).toBe(0);
+    });
+
+    it('F6: a manual job without PSU context counts against the unattended quota', async () => {
+      for (let i = 0; i < 5; i += 1) {
+        await processor.process(job({ trigger: 'manual', attended: true }));
+      }
+
+      expect(provider.fetchCalls).toBe(4);
+      expect(ledger.entries.every((e) => !e.attended)).toBe(true);
+    });
+
+    it('F7: reservations are released when a later account has no quota', async () => {
+      accounts.listByConnection.mockResolvedValue([
+        makeBankAccount({ id: ACC_1, externalId: 'ext-1' }),
+        makeBankAccount({ id: ACC_2, externalId: 'ext-2' }),
+      ]);
+      await exhaust(ACC_2);
+
+      await processor.process(job());
+
+      expect(ledger.entries.filter((e) => e.accountId === ACC_1)).toHaveLength(0);
+      expect(provider.listCalls).toBe(0);
     });
   });
 });

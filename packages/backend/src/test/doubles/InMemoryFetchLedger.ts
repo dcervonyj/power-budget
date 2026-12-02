@@ -27,9 +27,7 @@ export class InMemoryFetchLedger implements BankFetchLedgerRepository {
   async reserveUnattended(entry: FetchLedgerEntry): Promise<FetchReservation> {
     const unattended = this.entries.filter((e) => !e.attended && e.accountId === entry.accountId);
     const used = unattended.filter(
-      (e) =>
-        e.callKind === entry.callKind &&
-        e.at.getTime() >= entry.at.getTime() - UNATTENDED_WINDOW_MS,
+      (e) => e.at.getTime() >= entry.at.getTime() - UNATTENDED_WINDOW_MS,
     );
     if (used.length >= UNATTENDED_FETCH_LIMIT) {
       return { granted: false, reason: 'quota_exhausted' };
@@ -44,6 +42,10 @@ export class InMemoryFetchLedger implements BankFetchLedgerRepository {
     }
 
     return { granted: true, id: await this.record(entry) };
+  }
+
+  async release(ids: readonly string[]): Promise<void> {
+    this.entries = this.entries.filter((e) => !ids.includes(e.id));
   }
 
   async recordOutcome(

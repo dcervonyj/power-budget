@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { BankConnectionId, HouseholdId, UserId } from '@power-budget/core';
+import { BankAccountId, BankConnectionId, HouseholdId, UserId } from '@power-budget/core';
 import * as schema from '../../../drizzle/schema.js';
 import type { RawBankAccount } from '../../domain/bank/entities.js';
 import { runInDbScope } from '../../infrastructure/database/DbScope.js';
@@ -232,5 +232,34 @@ describe('Integration: bank account upsert by identification_hash (BNK-004 D7)',
       'bank_accounts_legacy_external_unique',
     ]);
     expect(r.rows[1]?.indexdef).toContain('WHERE (identification_hash IS NULL)');
+  });
+
+  it('F4: stores a rejected row once by fingerprint, a repeat only raises its count', async () => {
+    await upsert(A, A.owner, [account()]);
+    const [stored] = await rows(A.householdId);
+    const accountId = BankAccountId.of(stored?.id ?? '');
+    const scope = { householdId: A.householdId };
+    const bad = { index: 0, reason: 'bad amount', fingerprint: 'fp-1' };
+    const record = (at: string) =>
+      runInDbScope({ kind: 'household', householdId: A.householdId, userId: A.owner.userId }, () =>
+        repo.recordIgnoredRows(accountId, [bad], new Date(at), scope),
+      );
+
+    const first = await record('2026-11-10T06:00:00Z');
+    const repeat = await record('2026-11-10T12:00:00Z');
+
+    const r = await fixtures.query<{ ignored_rows: unknown }>(
+      'SELECT ignored_rows FROM bank_accounts WHERE id = $1',
+      [accountId],
+    );
+    expect([first, repeat]).toEqual([1, 0]);
+    expect(r.rows[0]?.ignored_rows).toEqual({
+      'fp-1': {
+        reason: 'bad amount',
+        firstSeenAt: '2026-11-10T06:00:00.000Z',
+        lastSeenAt: '2026-11-10T12:00:00.000Z',
+        count: 2,
+      },
+    });
   });
 });

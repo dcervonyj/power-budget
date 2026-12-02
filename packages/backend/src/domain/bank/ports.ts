@@ -1,4 +1,4 @@
-import type { BankConnectionId, HouseholdId, UserId } from '@power-budget/core';
+import type { BankAccountId, BankConnectionId, HouseholdId, UserId } from '@power-budget/core';
 import type {
   Account,
   BankAccount,
@@ -76,6 +76,8 @@ export interface FetchTransactionsInput {
 export interface RejectedProviderRow {
   readonly index: number;
   readonly reason: string;
+  /** SHA-256 of the raw row: its identity across fetches, not reversible. */
+  readonly fingerprint: string;
 }
 
 export interface FetchBalancesInput {
@@ -139,6 +141,16 @@ export interface BankAccountRepository {
     scope: HouseholdScope,
   ): Promise<void>;
   listByConnection(connectionId: BankConnectionId, scope: HouseholdScope): Promise<BankAccount[]>;
+  /**
+   * Persists provider rows that failed mapping, by fingerprint (never the row): a repeat only
+   * raises its counter. Returns how many fingerprints were new.
+   */
+  recordIgnoredRows(
+    accountId: BankAccountId,
+    rows: readonly RejectedProviderRow[],
+    at: Date,
+    scope: HouseholdScope,
+  ): Promise<number>;
 }
 
 /** Every account kind (bank and manual), owner-filtered: accounts are private. */

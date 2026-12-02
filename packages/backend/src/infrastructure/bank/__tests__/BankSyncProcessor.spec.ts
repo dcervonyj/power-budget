@@ -146,7 +146,13 @@ describe('BankSyncProcessor', () => {
     connector.listAccounts.mockResolvedValue([]);
     bankAccountRepo.listByConnection.mockResolvedValue([]);
 
-    await processor.process(makeJob({ trigger: 'manual', attended: true }));
+    await processor.process(
+      makeJob({
+        trigger: 'manual',
+        attended: true,
+        psu: { ipAddress: '203.0.113.7', userAgent: 'agent', acceptLanguage: 'pl' },
+      }),
+    );
 
     expect(syncRunRepo.start).toHaveBeenCalledWith(CONNECTION_ID, {
       trigger: 'manual',

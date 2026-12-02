@@ -46,7 +46,7 @@ export class RefreshConnectionUseCase {
       connectionId: input.connectionId,
       householdId: input.householdId,
       trigger: 'manual',
-      attended: true,
+      attended: input.psu !== undefined,
       ...(input.psu === undefined ? {} : { psu: input.psu }),
     });
 

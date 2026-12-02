@@ -111,4 +111,31 @@ describe('DrizzleBankFetchLedgerRepository against real Postgres (BNK-006)', () 
     });
     expect((await ledger.reserveUnattended(entry(12.1))).granted).toBe(true);
   });
+
+  it('F1: balance and transaction call kinds share one quota per account', async () => {
+    const kinds = ['balances', 'transactions', 'balances', 'transactions', 'balances'] as const;
+    const granted: boolean[] = [];
+    for (const callKind of kinds) {
+      granted.push((await ledger.reserveUnattended(entry(6, { callKind }))).granted);
+    }
+
+    expect(granted).toEqual([true, true, true, true, false]);
+  });
+
+  it('F7: a released reservation gives its slot back', async () => {
+    const ids: string[] = [];
+    for (const hour of [6, 7, 8, 9]) {
+      const r = await ledger.reserveUnattended(entry(hour));
+      if (r.granted) {
+        ids.push(r.id);
+      }
+    }
+    expect((await ledger.reserveUnattended(entry(10))).granted).toBe(false);
+
+    await ledger.release(ids.slice(0, 2));
+
+    expect((await ledger.reserveUnattended(entry(10))).granted).toBe(true);
+    expect((await ledger.reserveUnattended(entry(10))).granted).toBe(true);
+    expect((await ledger.reserveUnattended(entry(10))).granted).toBe(false);
+  });
 });

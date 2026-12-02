@@ -67,7 +67,7 @@ describe('RefreshConnectionUseCase', () => {
       connectionId: CONNECTION_ID,
       householdId: HOUSEHOLD_ID,
       trigger: 'manual',
-      attended: true,
+      attended: false,
     });
   });
 
@@ -123,6 +123,24 @@ describe('RefreshConnectionUseCase', () => {
       trigger: 'manual',
       attended: true,
       psu,
+    });
+  });
+
+  it('F6: a manual refresh without PSU context is queued unattended', async () => {
+    connectionRepo.findById.mockResolvedValue(makeConnection(USER_ID));
+    syncQueue.enqueue.mockResolvedValue({ jobId: 'job-1' });
+
+    await useCase.execute({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      userId: USER_ID,
+    });
+
+    expect(syncQueue.enqueue).toHaveBeenCalledExactlyOnceWith({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      trigger: 'manual',
+      attended: false,
     });
   });
 });

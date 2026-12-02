@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { EncryptedString, type BankConnectionId, type UserId } from '@power-budget/core';
 import type { Encryption } from '../../../domain/auth/ports.js';
 import type {
@@ -125,6 +126,8 @@ export class EnableBankingBankConnector implements BankConnector {
     const payload = await this.decodeConsent(consent);
     const exponents = await this.exponentSource.load();
     const session = await this.client.getSession(payload.sessionId);
+    // A session can answer 200 with an ended status: the consent is over, not the sync broken.
+    this.assertConsentLive(session);
     const accounts: RawBankAccount[] = [];
     for (const account of session.accounts) {
       const balances = await this.client.getBalances(account.uid, await this.psuOf(payload, psu));
@@ -155,7 +158,7 @@ export class EnableBankingBankConnector implements BankConnector {
         if (!(error instanceof BankProviderDataError) || input.onRejectedRow === undefined) {
           throw error;
         }
-        input.onRejectedRow({ index, reason: error.detail });
+        input.onRejectedRow({ index, reason: error.detail, fingerprint: fingerprintOf(row) });
       }
     }
 
@@ -196,6 +199,13 @@ export class EnableBankingBankConnector implements BankConnector {
       if (!(error instanceof BankConsentEndedError)) {
         throw error;
       }
+    }
+  }
+
+  private assertConsentLive(session: EbSession): void {
+    const status = mapSessionStatus(session, this.now());
+    if (status === 'expired' || status === 'revoked' || status === 'closed') {
+      throw new BankConsentEndedError(status);
     }
   }
 
@@ -318,4 +328,9 @@ function isAspspRef(value: unknown): value is ConsentPayload['aspsp'] {
     'country' in value &&
     typeof value.country === 'string'
   );
+}
+
+/** The identity of a raw provider row across fetches; a hash, so nothing of the row is kept. */
+function fingerprintOf(row: unknown): string {
+  return createHash('sha256').update(JSON.stringify(row)).digest('hex');
 }

@@ -5,7 +5,11 @@ import { sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { BankConnectionId, UserId } from '@power-budget/core';
 import type { BankAccount, RawBankAccount } from '../../domain/bank/entities.js';
-import type { BankAccountRepository, HouseholdScope } from '../../domain/bank/ports.js';
+import type {
+  BankAccountRepository,
+  HouseholdScope,
+  RejectedProviderRow,
+} from '../../domain/bank/ports.js';
 import { uuidv7 } from 'uuidv7';
 import { DRIZZLE_DB } from '../database/database.module.js';
 import * as schema from '../../../drizzle/schema.js';
@@ -34,6 +38,53 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
     for (const account of legacy) {
       await this.upsertLegacy(account, connectionId, ownerUserId, scope);
     }
+  }
+
+  async recordIgnoredRows(
+    accountId: BankAccountId,
+    rows: readonly RejectedProviderRow[],
+    at: Date,
+    scope: HouseholdScope,
+  ): Promise<number> {
+    if (rows.length === 0) {
+      return 0;
+    }
+
+    return this.db.transaction(async (tx) => {
+      const [account] = await tx
+        .select({ ignoredRows: schema.bankAccounts.ignoredRows })
+        .from(schema.bankAccounts)
+        .where(
+          and(
+            eq(schema.bankAccounts.id, accountId),
+            eq(schema.bankAccounts.householdId, scope.householdId),
+          ),
+        )
+        .for('update');
+      if (account === undefined) {
+        return 0;
+      }
+      const stored = { ...account.ignoredRows };
+      let added = 0;
+      for (const row of rows) {
+        const seen = stored[row.fingerprint];
+        if (seen === undefined) {
+          added += 1;
+        }
+        stored[row.fingerprint] = {
+          reason: row.reason,
+          firstSeenAt: seen?.firstSeenAt ?? at.toISOString(),
+          lastSeenAt: at.toISOString(),
+          count: (seen?.count ?? 0) + 1,
+        };
+      }
+      await tx
+        .update(schema.bankAccounts)
+        .set({ ignoredRows: stored })
+        .where(eq(schema.bankAccounts.id, accountId));
+
+      return added;
+    });
   }
 
   async listByConnection(
