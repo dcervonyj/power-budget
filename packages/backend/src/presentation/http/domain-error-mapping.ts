@@ -1,6 +1,11 @@
 import { HttpStatus } from '@nestjs/common';
 import { TotpEnrollmentRequiredError, TotpLockedError } from '../../domain/auth/errors.js';
-import { BankConnectionInvalidStateError, BankRateLimitedError } from '../../domain/bank/errors.js';
+import {
+  BankConnectionInvalidStateError,
+  BankConnectorError,
+  BankProviderNotConfiguredError,
+  BankRateLimitedError,
+} from '../../domain/bank/errors.js';
 
 export interface HttpErrorMapping {
   readonly status: HttpStatus;
@@ -176,12 +181,15 @@ export function mapDomainError(error: unknown): HttpErrorMapping | null {
   if (error instanceof BankConnectionInvalidStateError) {
     return mapping(HttpStatus.CONFLICT, 'bank_connection_invalid_state', error.message);
   }
-  if (error instanceof BankRateLimitedError) {
+  if (error instanceof BankProviderNotConfiguredError) {
     return mapping(
-      HttpStatus.TOO_MANY_REQUESTS,
-      'bank_rate_limited',
-      'The bank provider is busy, try again later',
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'bank_provider_not_configured',
+      'This bank provider is not available',
     );
+  }
+  if (error instanceof BankConnectorError) {
+    return mapBankConnectorError(error);
   }
 
   const code = MESSAGE_CODE.exec(error.message)?.[1];
@@ -209,6 +217,56 @@ export function codeForStatus(status: number): string {
   const name = HttpStatus[status];
 
   return typeof name === 'string' ? name.toLowerCase() : 'error';
+}
+
+/** Provider failures (BankConnectorError); the detail in the message never reaches the client. */
+function mapBankConnectorError(error: BankConnectorError): HttpErrorMapping {
+  switch (error.code) {
+    case 'rate_limited':
+      return mapping(
+        HttpStatus.TOO_MANY_REQUESTS,
+        'bank_rate_limited',
+        'The bank provider is busy, try again later',
+      );
+    case 'consent_ended':
+      return mapping(HttpStatus.CONFLICT, 'bank_consent_ended', 'The bank consent has ended');
+    case 'psu_context':
+      return mapping(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'bank_psu_context',
+        'The bank rejected the request context',
+      );
+    case 'consent_flow':
+      return mapping(
+        HttpStatus.CONFLICT,
+        'bank_consent_flow',
+        'The consent flow must be started again',
+      );
+    case 'transient':
+      return mapping(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        'bank_unavailable',
+        'The bank provider is unavailable, try again later',
+      );
+    case 'provider_auth':
+      return mapping(
+        HttpStatus.BAD_GATEWAY,
+        'bank_provider_auth',
+        'The bank provider rejected our credentials',
+      );
+    case 'provider_data':
+      return mapping(
+        HttpStatus.BAD_GATEWAY,
+        'bank_provider_data',
+        'The bank provider returned unusable data',
+      );
+    default:
+      return assertNever(error.code);
+  }
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled bank connector error code: ${String(value)}`);
 }
 
 function mapping(status: HttpStatus, code: string, message: string): HttpErrorMapping {

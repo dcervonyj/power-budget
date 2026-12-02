@@ -36,7 +36,10 @@ import { RedisBankCatalogCache } from './RedisBankCatalogCache.js';
       inject: [APP_CONFIG, EnvKekEncryption],
       useFactory: (config: AppConfig, encryption: EnvKekEncryption) => {
         const registry = new InMemoryBankConnectorRegistry();
-        registry.register(new InMemoryBankConnector());
+        // The mock hands out fake consent URLs: only where BANK_MOCK_ENABLED (CLN-092).
+        if (config.bankMockEnabled) {
+          registry.register(new InMemoryBankConnector());
+        }
         registry.register(new WiseBankConnector(encryption, config.wiseApiBaseUrl));
 
         // GoCardless is legacy and optional (removed with BNK-008).

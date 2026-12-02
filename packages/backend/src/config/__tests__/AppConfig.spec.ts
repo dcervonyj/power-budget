@@ -31,11 +31,32 @@ describe('parseAppConfig', () => {
       redisUrl: 'redis://localhost:6379',
       appBaseUrl: 'http://localhost:3000',
       wiseApiBaseUrl: 'https://api.wise.com',
+      bankMockEnabled: true,
       auditRedactionThresholdMinor: 1000000n,
       jwtSecret: JWT,
       gocardlessSecretId: '',
       sentryDsn: null,
     });
+  });
+
+  it('turns the bank mock on by default in development and test only (CLN-092)', () => {
+    const mock = (env: AppEnv) => parseAppConfig(env, 'api').bankMockEnabled;
+
+    expect(mock({ ...VALID, NODE_ENV: 'test' })).toBe(true);
+    expect(mock({ ...VALID, NODE_ENV: 'production' })).toBe(false);
+    expect(mock({ ...VALID, NODE_ENV: 'staging' })).toBe(false);
+  });
+
+  it('lets BANK_MOCK_ENABLED override the default either way and rejects other values', () => {
+    const prod = { ...VALID, NODE_ENV: 'production' };
+
+    expect(parseAppConfig({ ...prod, BANK_MOCK_ENABLED: 'true' }, 'api').bankMockEnabled).toBe(
+      true,
+    );
+    expect(parseAppConfig({ ...VALID, BANK_MOCK_ENABLED: 'false' }, 'api').bankMockEnabled).toBe(
+      false,
+    );
+    expect(problemsOf({ ...prod, BANK_MOCK_ENABLED: 'yes' }, 'api')).toContain('BANK_MOCK_ENABLED');
   });
 
   it('reads explicit values', () => {

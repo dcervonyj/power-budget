@@ -29,6 +29,11 @@ export interface AppConfig {
   readonly resendWebhookSecret: string | null;
   readonly auditRedactionThresholdMinor: bigint;
   readonly wiseApiBaseUrl: string;
+  /**
+   * Registers the in-memory mock connector (fake consent URL, scripted accounts). From
+   * `BANK_MOCK_ENABLED`; unset means on in development and test, off everywhere else.
+   */
+  readonly bankMockEnabled: boolean;
   /** @deprecated GoCardless is legacy; removed with BNK-008. */
   readonly gocardlessSecretId: string;
   /** @deprecated GoCardless is legacy; removed with BNK-008. */
@@ -103,6 +108,7 @@ export function parseAppConfig(env: AppEnv, role: AppRole): AppConfig {
     HTTP_SCHEMES,
     problems,
   );
+  const bankMockEnabled = parseBankMockEnabled(env['BANK_MOCK_ENABLED'], nodeEnv, problems);
   const threshold = parseThreshold(env['AUDIT_REDACTION_THRESHOLD_MINOR'], problems);
   attempt(() => parseCorsOrigins(env['CORS_ORIGINS']), null, problems);
   const email =
@@ -141,6 +147,7 @@ export function parseAppConfig(env: AppEnv, role: AppRole): AppConfig {
     resendWebhookSecret: secret(env['RESEND_WEBHOOK_SECRET']),
     auditRedactionThresholdMinor: threshold,
     wiseApiBaseUrl,
+    bankMockEnabled,
     gocardlessSecretId: secret(env['GOCARDLESS_SECRET_ID']) ?? '',
     gocardlessSecretKey: secret(env['GOCARDLESS_SECRET_KEY']) ?? '',
     sentryDsn: text(env['SENTRY_DSN']),
@@ -201,6 +208,20 @@ function parseBoolean(name: string, raw: string | undefined, problems: string[])
   problems.push(`${name} must be "true" or "false", got "${value}".`);
 
   return false;
+}
+
+const MOCK_BY_DEFAULT_ENVS: readonly string[] = ['development', 'test'];
+
+function parseBankMockEnabled(
+  raw: string | undefined,
+  nodeEnv: string,
+  problems: string[],
+): boolean {
+  if (text(raw) === null) {
+    return MOCK_BY_DEFAULT_ENVS.includes(nodeEnv);
+  }
+
+  return parseBoolean('BANK_MOCK_ENABLED', raw, problems);
 }
 
 function parsePort(raw: string | undefined, problems: string[]): number {
