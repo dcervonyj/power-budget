@@ -25,6 +25,7 @@ import {
   BankRateLimitedError,
   BankTransientError,
 } from '../../../domain/bank/errors.js';
+import { CONNECTION_WIDE_REQUEST } from '../../../domain/bank/ports.js';
 import { BankSyncProcessor, type BankSyncJobPayload } from '../BankSyncProcessor.js';
 import { InMemoryFetchLedger } from '../../../test/doubles/InMemoryFetchLedger.js';
 import { makeBankSyncJob } from '../../../test/doubles/bankSyncJob.js';
@@ -74,6 +75,8 @@ class InstrumentedConnector {
   rows: RawTransaction[] = [];
   rejectedByProvider = 0;
   pages = 1;
+  /** A provider whose listing starts with a connection-wide request (a session or profile lookup). */
+  wideLookup = false;
   externalIds = ['ext-1'];
   quarantinedSeen: ReadonlySet<string> | undefined;
   onRequest: () => void = () => undefined;
@@ -84,8 +87,11 @@ class InstrumentedConnector {
       this.listCalls += 1;
       this.listPsu.push(psu ?? null);
       const accounts = [];
+      if (this.wideLookup && gate !== undefined) {
+        await gate(CONNECTION_WIDE_REQUEST, 'listing');
+      }
       for (const externalId of this.externalIds) {
-        const allowed = gate === undefined || (await gate(externalId));
+        const allowed = gate === undefined || (await gate(externalId, 'balance'));
         this.balanceCalls += allowed ? 1 : 0;
         accounts.push({
           externalId,
@@ -355,6 +361,7 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
 
     it('F2/F9: a first-seen account has no balance request; its listing is charged and its page reserved before the fetch', async () => {
       let reservedAtFetch = -1;
+      provider.wideLookup = true;
       provider.onRequest = () => {
         reservedAtFetch = ledger.entries.length;
       };
