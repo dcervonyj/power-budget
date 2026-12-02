@@ -1,10 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createMock, type DeepMocked } from '@golevelup/ts-vitest';
-import type { PlanActualsView, PlannedItemActuals } from '@power-budget/core';
+import {
+  IsoDate,
+  PlannedItemId,
+  type PlanActualsView,
+  type PlannedItemActuals,
+} from '@power-budget/core';
 import type { HouseholdMemberRow } from '../../../../domain/notifications/entities.js';
 import type { NotificationRepository } from '../../../../domain/notifications/ports.js';
 import type { CategoryRepository } from '../../../../domain/categories/ports.js';
-import type { PlanActualsReader, PlanRepository } from '../../../../domain/plans/ports.js';
+import type {
+  PlanActualsReader,
+  PlanRepository,
+  PlannedItemRepository,
+} from '../../../../domain/plans/ports.js';
 import {
   CATEGORY,
   HH,
@@ -12,7 +21,9 @@ import {
   PARTNER,
   PLAN,
   USER,
+  OTHER_PLAN,
   makeCategory,
+  makeItem,
   makePlan,
 } from '../../../../test/doubles/plans.js';
 import { FixedClock } from '../../../../test/doubles/FixedClock.js';
@@ -44,6 +55,7 @@ function member(userId: typeof USER, name: string, emailBouncing = false): House
 
 describe('EvaluateOverBudgetUseCase', () => {
   let planRepo: DeepMocked<PlanRepository>;
+  let plannedItems: DeepMocked<PlannedItemRepository>;
   let actuals: DeepMocked<PlanActualsReader>;
   let notificationRepo: DeepMocked<NotificationRepository>;
   let detector: DeepMocked<OverBudgetDetectorUseCase>;
@@ -53,6 +65,7 @@ describe('EvaluateOverBudgetUseCase', () => {
   beforeEach(() => {
     planRepo = createMock<PlanRepository>();
     planRepo.findById.mockResolvedValue(makePlan());
+    plannedItems = createMock<PlannedItemRepository>();
     actuals = createMock<PlanActualsReader>();
     const categories = createMock<CategoryRepository>();
     categories.findById.mockResolvedValue(makeCategory({ name: 'Groceries' }));
@@ -65,6 +78,7 @@ describe('EvaluateOverBudgetUseCase', () => {
     logError = vi.fn<(message: string) => void>();
     useCase = new EvaluateOverBudgetUseCase(
       planRepo,
+      plannedItems,
       actuals,
       categories,
       notificationRepo,
@@ -81,20 +95,18 @@ describe('EvaluateOverBudgetUseCase', () => {
   }
 
   it.each([
-    [79_99n, null],
-    [80_00n, 80],
-    [99_99n, 80],
-    [100_00n, 100],
-    [250_00n, 100],
-  ])('with %s of 100.00 spent the threshold is %s', async (actualMinor, threshold) => {
+    [79_99n, []],
+    [80_00n, [80]],
+    [99_99n, [80]],
+    [100_00n, [80, 100]],
+    [250_00n, [80, 100]],
+  ])('with %s of 100.00 spent the thresholds crossed are %j', async (actualMinor, thresholds) => {
     spend(100_00n, actualMinor);
 
     await useCase.evaluatePlan({ planId: PLAN, householdId: HH });
 
-    if (threshold === null) {
-      expect(detector.execute).not.toHaveBeenCalled();
-    } else {
-      expect(detector.execute).toHaveBeenCalledTimes(2);
+    expect(detector.execute).toHaveBeenCalledTimes(thresholds.length * 2);
+    for (const threshold of thresholds) {
       expect(detector.execute).toHaveBeenCalledWith(
         expect.objectContaining({ threshold, planId: PLAN, plannedItemId: ITEM }),
       );
@@ -167,18 +179,54 @@ describe('EvaluateOverBudgetUseCase', () => {
     expect(logError).toHaveBeenCalledWith(`Over-budget check of plan ${PLAN} failed: fx missing`);
   });
 
-  it('evaluates every active plan of the user covering today', async () => {
+  it('evaluates the active plans overlapping the span of the imported dates', async () => {
     planRepo.list.mockResolvedValue([makePlan()]);
     spend(100_00n, 90_00n);
 
-    await useCase.evaluateActivePlans({ householdId: HH, userId: USER });
+    await useCase.evaluatePlansCoveringDates({
+      householdId: HH,
+      userId: USER,
+      dates: [IsoDate.of('2026-10-25'), IsoDate.of('2026-09-28'), IsoDate.of('2026-10-02')],
+    });
 
     expect(planRepo.list).toHaveBeenCalledWith({
       householdId: HH,
       viewerUserId: USER,
       status: 'active',
-      overlapping: { start: '2026-10-21', end: '2026-10-21' },
+      overlapping: { start: '2026-09-28', end: '2026-10-25' },
     });
     expect(detector.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('checks no plan when no dates are given', async () => {
+    await useCase.evaluatePlansCoveringDates({ householdId: HH, userId: USER, dates: [] });
+
+    expect(planRepo.list).not.toHaveBeenCalled();
+  });
+
+  it('resolves the plans from the planned items and checks each plan once', async () => {
+    const other = PlannedItemId.of('01900000-0000-7000-8000-0000000000d2');
+    const third = PlannedItemId.of('01900000-0000-7000-8000-0000000000d3');
+    plannedItems.findById.mockImplementation(async (id) =>
+      id === other ? makeItem({ id: other, planId: OTHER_PLAN }) : makeItem({ id, planId: PLAN }),
+    );
+    spend(100_00n, 90_00n);
+
+    await useCase.evaluatePlannedItems({
+      householdId: HH,
+      plannedItemIds: [ITEM, third, other, ITEM],
+    });
+
+    expect(planRepo.findById).toHaveBeenCalledTimes(2);
+    expect(planRepo.findById).toHaveBeenCalledWith(PLAN, { householdId: HH });
+    expect(planRepo.findById).toHaveBeenCalledWith(OTHER_PLAN, { householdId: HH });
+  });
+
+  it('checks no plan for an unknown planned item', async () => {
+    plannedItems.findById.mockResolvedValue(null);
+
+    await useCase.evaluatePlannedItems({ householdId: HH, plannedItemIds: [ITEM] });
+
+    expect(planRepo.findById).not.toHaveBeenCalled();
   });
 });

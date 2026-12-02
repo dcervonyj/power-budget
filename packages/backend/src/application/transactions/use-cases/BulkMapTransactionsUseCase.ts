@@ -2,7 +2,6 @@ import {
   PlannedItemId,
   type TransactionId,
   type UserId,
-  type PlanId,
   type HouseholdId,
 } from '@power-budget/core';
 import type {
@@ -21,7 +20,6 @@ export interface BulkMapTransactionsInput {
   readonly mappings: ReadonlyArray<{ transactionId: TransactionId; plannedItemId: string }>;
   readonly by: UserId;
   readonly householdId: HouseholdId;
-  readonly planId: PlanId;
 }
 
 export class BulkMapTransactionsUseCase {
@@ -57,7 +55,10 @@ export class BulkMapTransactionsUseCase {
     for (const mapping of mappings) {
       await this.learn(mapping, input, scope);
     }
-    await this.overBudget.evaluatePlan({ planId: input.planId, householdId: input.householdId });
+    await this.overBudget.evaluatePlannedItems({
+      householdId: input.householdId,
+      plannedItemIds: mappings.map((m) => m.plannedItemId),
+    });
   }
 
   private plannedItemIdOf(raw: string): PlannedItemId {

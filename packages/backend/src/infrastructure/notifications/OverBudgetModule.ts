@@ -3,6 +3,7 @@ import { CategoriesModule } from '../categories/CategoriesModule.js';
 import { DrizzleCategoryRepository } from '../categories/DrizzleCategoryRepository.js';
 import { PlansModule } from '../plans/PlansModule.js';
 import { DrizzlePlanRepository } from '../plans/DrizzlePlanRepository.js';
+import { DrizzlePlannedItemRepository } from '../plans/DrizzlePlannedItemRepository.js';
 import { CLOCK, SystemModule } from '../system/SystemModule.js';
 import { PlanActualsService } from '../../application/plans/PlanActualsService.js';
 import { EnqueueNotificationUseCase } from '../../application/notifications/use-cases/EnqueueNotificationUseCase.js';
@@ -28,6 +29,7 @@ import { NotificationsModule } from './NotificationsModule.js';
       provide: EvaluateOverBudgetUseCase,
       inject: [
         DrizzlePlanRepository,
+        DrizzlePlannedItemRepository,
         PlanActualsService,
         DrizzleCategoryRepository,
         DrizzleNotificationRepository,
@@ -36,6 +38,7 @@ import { NotificationsModule } from './NotificationsModule.js';
       ],
       useFactory: (
         plans: DrizzlePlanRepository,
+        plannedItems: DrizzlePlannedItemRepository,
         actuals: PlanActualsService,
         categories: DrizzleCategoryRepository,
         notificationRepo: DrizzleNotificationRepository,
@@ -44,6 +47,7 @@ import { NotificationsModule } from './NotificationsModule.js';
       ) =>
         new EvaluateOverBudgetUseCase(
           plans,
+          plannedItems,
           actuals,
           categories,
           notificationRepo,

@@ -51,9 +51,10 @@ export class IngestBankTransactionsUseCase {
         input.householdId,
       );
       await this.transactionRepo.insertBankBatch(suggested, input.ownerUserId);
-      await this.overBudget.evaluateActivePlans({
+      await this.overBudget.evaluatePlansCoveringDates({
         householdId: input.householdId,
         userId: input.ownerUserId,
+        dates: batch.map((tx) => tx.occurredOn),
       });
     }
   }

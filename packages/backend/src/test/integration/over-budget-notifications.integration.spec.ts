@@ -72,6 +72,8 @@ interface Fixture {
   readonly novPersonalGroceries: PlannedItemId;
   readonly novHousehold: PlanId;
   readonly novHouseholdRent: PlannedItemId;
+  readonly octPersonal: PlanId;
+  readonly octPersonalGroceries: PlannedItemId;
   readonly decPersonal: PlanId;
   readonly decPersonalGroceries: PlannedItemId;
 }
@@ -103,6 +105,8 @@ async function seed(): Promise<Fixture> {
     novPersonalGroceries: PlannedItemId.of(uuidv7()),
     novHousehold: PlanId.of(uuidv7()),
     novHouseholdRent: PlannedItemId.of(uuidv7()),
+    octPersonal: PlanId.of(uuidv7()),
+    octPersonalGroceries: PlannedItemId.of(uuidv7()),
     decPersonal: PlanId.of(uuidv7()),
     decPersonalGroceries: PlannedItemId.of(uuidv7()),
   };
@@ -146,6 +150,7 @@ async function seed(): Promise<Fixture> {
   const plans: readonly [PlanId, string, string, string, string, PlannedItemId][] = [
     [f.novPersonal, 'personal', 'Nov personal', '2026-11-01', '2026-11-30', f.novPersonalGroceries],
     [f.novHousehold, 'household', 'Nov household', '2026-11-01', '2026-11-30', f.novHouseholdRent],
+    [f.octPersonal, 'personal', 'Oct personal', '2026-10-01', '2026-10-31', f.octPersonalGroceries],
     [f.decPersonal, 'personal', 'Dec personal', '2026-12-01', '2026-12-31', f.decPersonalGroceries],
   ];
   for (const [planId, type, name, start, end, itemId] of plans) {
@@ -205,7 +210,6 @@ async function ingestRow(date: string, reference: string, zloty: number): Promis
 function mapTo(
   id: TransactionId,
   plannedItemId: PlannedItemId | null,
-  planId: PlanId,
   useCase: MapTransactionUseCase = mapUseCase,
 ): Promise<void> {
   return asHousehold(() =>
@@ -214,7 +218,6 @@ function mapTo(
       plannedItemId,
       by: F.ann,
       householdId: F.householdId,
-      planId,
     }),
   );
 }
@@ -262,6 +265,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     );
     const evaluator = new EvaluateOverBudgetUseCase(
       planRepo,
+      planItems,
       new PlanActualsService(
         planItems,
         new DrizzlePlanActivityReader(db),
@@ -323,10 +327,10 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
   });
 
   it('AC1: crossing 80 % of a planned item sends one warning email, below 80 % sends none', async () => {
-    await mapTo(await ingestRow('2026-11-03', 'a-1', 700), F.novPersonalGroceries, F.novPersonal);
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 700), F.novPersonalGroceries);
     expect(await dispatchPending()).toHaveLength(0);
 
-    await mapTo(await ingestRow('2026-11-04', 'a-2', 150), F.novPersonalGroceries, F.novPersonal);
+    await mapTo(await ingestRow('2026-11-04', 'a-2', 150), F.novPersonalGroceries);
 
     const sent = await dispatchPending();
     expect(sent).toHaveLength(1);
@@ -338,43 +342,47 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
   });
 
   it('AC2: crossing 100 % sends one more email, and repeat changes above a threshold send nothing', async () => {
-    await mapTo(await ingestRow('2026-11-03', 'a-1', 850), F.novPersonalGroceries, F.novPersonal);
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 850), F.novPersonalGroceries);
     expect(await dispatchPending()).toHaveLength(1);
 
-    await mapTo(await ingestRow('2026-11-04', 'a-2', 200), F.novPersonalGroceries, F.novPersonal);
+    await mapTo(await ingestRow('2026-11-04', 'a-2', 200), F.novPersonalGroceries);
     const afterExceeded = await dispatchPending();
     expect(afterExceeded.map((mail) => mail.subject)).toEqual([
       'Budget almost used — Power Budget',
       'Over Budget Alert — Power Budget',
     ]);
 
-    await mapTo(await ingestRow('2026-11-05', 'a-3', 50), F.novPersonalGroceries, F.novPersonal);
-    await mapTo(await ingestRow('2026-11-06', 'a-4', 10), F.novPersonalGroceries, F.novPersonal);
+    await mapTo(await ingestRow('2026-11-05', 'a-3', 50), F.novPersonalGroceries);
+    await mapTo(await ingestRow('2026-11-06', 'a-4', 10), F.novPersonalGroceries);
     expect(await dispatchPending()).toHaveLength(2);
     expect(await outboxKinds()).toEqual(['over_budget', 'over_budget_warning']);
   });
 
-  it('AC2: going from below 80 % straight past 100 % sends only the 100 % email', async () => {
-    await mapTo(await ingestRow('2026-11-03', 'a-1', 1200), F.novPersonalGroceries, F.novPersonal);
+  it('AC2: going from below 80 % straight past 100 % sends both the 80 % and the 100 % email', async () => {
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 1200), F.novPersonalGroceries);
 
-    expect(await outboxKinds()).toEqual(['over_budget']);
+    expect(await outboxKinds()).toEqual(['over_budget', 'over_budget_warning']);
+    expect((await dispatchPending()).map((mail) => mail.subject).sort()).toEqual([
+      'Budget almost used — Power Budget',
+      'Over Budget Alert — Power Budget',
+    ]);
   });
 
   it('dropping below a threshold and crossing it again in the same period does not resend', async () => {
     const big = await ingestRow('2026-11-03', 'a-1', 900);
-    await mapTo(big, F.novPersonalGroceries, F.novPersonal);
+    await mapTo(big, F.novPersonalGroceries);
     expect(await dispatchPending()).toHaveLength(1);
 
-    await mapTo(big, null, F.novPersonal);
-    await mapTo(big, F.novPersonalGroceries, F.novPersonal);
+    await mapTo(big, null);
+    await mapTo(big, F.novPersonalGroceries);
 
     expect(await dispatchPending()).toHaveLength(1);
     expect(await outboxKinds()).toEqual(['over_budget_warning']);
   });
 
   it('a different period re-arms the alert', async () => {
-    await mapTo(await ingestRow('2026-11-03', 'n-1', 900), F.novPersonalGroceries, F.novPersonal);
-    await mapTo(await ingestRow('2026-12-03', 'd-1', 900), F.decPersonalGroceries, F.decPersonal);
+    await mapTo(await ingestRow('2026-11-03', 'n-1', 900), F.novPersonalGroceries);
+    await mapTo(await ingestRow('2026-12-03', 'd-1', 900), F.decPersonalGroceries);
 
     const sent = await dispatchPending();
 
@@ -383,7 +391,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
   });
 
   it('a personal plan emails its owner only', async () => {
-    await mapTo(await ingestRow('2026-11-03', 'a-1', 900), F.novPersonalGroceries, F.novPersonal);
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 900), F.novPersonalGroceries);
 
     const sent = await dispatchPending();
 
@@ -391,7 +399,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
   });
 
   it('a household plan emails every member in their own language', async () => {
-    await bulkMapAs(await ingestRow('2026-11-03', 'h-1', 900), F.novHouseholdRent, F.novHousehold);
+    await bulkMapAs(await ingestRow('2026-11-03', 'h-1', 900), F.novHouseholdRent);
 
     const sent = await dispatchPending();
 
@@ -400,6 +408,8 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     );
     const bobMail = sent.find((mail) => mail.to.startsWith('bob-'));
     const annMail = sent.find((mail) => mail.to.startsWith('ann-'));
+    expect(bobMail?.subject).toBe('Budżet prawie wykorzystany — Power Budget');
+    expect(annMail?.subject).toBe('Budget almost used — Power Budget');
     expect(bobMail?.html).toContain('Budżet prawie wykorzystany');
     expect(annMail?.html).toContain('Budget almost used');
   });
@@ -407,14 +417,14 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
   it('a user who cannot receive email (bouncing) gets none while the partner still does', async () => {
     await fixtures.query(`UPDATE users SET email_bouncing = true WHERE id = $1`, [F.bob]);
 
-    await bulkMapAs(await ingestRow('2026-11-03', 'h-1', 900), F.novHouseholdRent, F.novHousehold);
+    await bulkMapAs(await ingestRow('2026-11-03', 'h-1', 900), F.novHouseholdRent);
 
     const sent = await dispatchPending();
     expect(sent.map((mail) => mail.to)).toEqual([`ann-${F.ann}@example.com`]);
   });
 
   it('editing the planned amount down so the spend crosses 80 % sends the email', async () => {
-    await mapTo(await ingestRow('2026-11-03', 'a-1', 500), F.novPersonalGroceries, F.novPersonal);
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 500), F.novPersonalGroceries);
     expect(await dispatchPending()).toHaveLength(0);
 
     await asHousehold(() =>
@@ -441,8 +451,22 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     expect(await outboxKinds()).toEqual(['over_budget_warning']);
   });
 
+  it('a late bank import dated in a previous period crosses that period limit and sends the email', async () => {
+    await fixtures.query(`UPDATE planned_items SET match_hint = $2::jsonb WHERE id = $1`, [
+      F.octPersonalGroceries,
+      JSON.stringify({ counterpartyPattern: 'shop', amountMinor: '90000', toleranceMinor: '0' }),
+    ]);
+
+    await ingestRow('2026-10-20', 'late-1', 900);
+
+    expect(await outboxKinds()).toEqual(['over_budget_warning']);
+    const sent = await dispatchPending();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.html).toContain('Oct personal');
+  });
+
   it('a failed send is retried from the outbox and delivered once', async () => {
-    await mapTo(await ingestRow('2026-11-03', 'a-1', 900), F.novPersonalGroceries, F.novPersonal);
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 900), F.novPersonalGroceries);
     email.failNext(1);
     const { rows } = await fixtures.query<{ id: string }>(`SELECT id FROM notifications_outbox`);
     const job = createMock<Job<DispatchNotificationJobPayload>>({
@@ -460,23 +484,17 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
   });
 
   it('positive control: without the evaluator wiring no email is queued', async () => {
-    await mapTo(
-      await ingestRow('2026-11-03', 'a-1', 900),
-      F.novPersonalGroceries,
-      F.novPersonal,
-      controlMap,
-    );
+    await mapTo(await ingestRow('2026-11-03', 'a-1', 900), F.novPersonalGroceries, controlMap);
 
     expect(await outboxKinds()).toEqual([]);
   });
 
-  async function bulkMapAs(id: TransactionId, item: PlannedItemId, planId: PlanId): Promise<void> {
+  async function bulkMapAs(id: TransactionId, item: PlannedItemId): Promise<void> {
     await asHousehold(() =>
       bulkMap.execute({
         mappings: [{ transactionId: id, plannedItemId: item }],
         by: F.ann,
         householdId: F.householdId,
-        planId,
       }),
     );
   }

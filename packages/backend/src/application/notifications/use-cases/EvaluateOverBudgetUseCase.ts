@@ -2,6 +2,7 @@ import {
   IsoDate,
   formatMoneyInput,
   type HouseholdId,
+  type PlannedItemId,
   type PlannedItemActuals,
 } from '@power-budget/core';
 import {
@@ -15,7 +16,11 @@ import type {
 } from '../../../domain/notifications/ports.js';
 import type { CategoryRepository } from '../../../domain/categories/ports.js';
 import type { Plan } from '../../../domain/plans/entities.js';
-import type { PlanActualsReader, PlanRepository } from '../../../domain/plans/ports.js';
+import type {
+  PlanActualsReader,
+  PlanRepository,
+  PlannedItemRepository,
+} from '../../../domain/plans/ports.js';
 import type { Clock } from '../../../domain/shared/ports.js';
 import type {
   OverBudgetDetectorUseCase,
@@ -24,13 +29,14 @@ import type {
 
 /**
  * Called after the actuals of a plan changed (transaction mapped, sync import, planned
- * amount edited). Each expense item at or above 80 % of its planned amount queues the
- * highest threshold it has reached; the outbox dedupe key keeps repeats out.
+ * amount edited). Each expense item at or above 80 % of its planned amount queues every
+ * threshold it has reached; the outbox dedupe key keeps repeats out.
  * Household plans notify every member, personal plans their owner.
  */
 export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
   constructor(
     private readonly planRepo: PlanRepository,
+    private readonly plannedItems: PlannedItemRepository,
     private readonly actuals: PlanActualsReader,
     private readonly categories: CategoryRepository,
     private readonly notificationRepo: NotificationRepository,
@@ -53,17 +59,37 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     }
   }
 
-  async evaluateActivePlans(input: {
+  async evaluatePlannedItems(input: {
     readonly householdId: HouseholdId;
-    readonly userId: HouseholdMemberRow['userId'];
+    readonly plannedItemIds: readonly PlannedItemId[];
   }): Promise<void> {
     try {
-      const day = IsoDate.of(this.clock.now().toISOString().slice(0, 10));
+      const planIds = await this.planIdsOf(input.plannedItemIds, input.householdId);
+      for (const planId of planIds) {
+        await this.evaluatePlan({ planId, householdId: input.householdId });
+      }
+    } catch (err) {
+      this.logError(`Over-budget check of planned items failed: ${this.messageOf(err)}`);
+    }
+  }
+
+  async evaluatePlansCoveringDates(input: {
+    readonly householdId: HouseholdId;
+    readonly userId: HouseholdMemberRow['userId'];
+    readonly dates: readonly IsoDate[];
+  }): Promise<void> {
+    try {
+      const sorted = [...input.dates].sort();
+      const first = sorted[0];
+      const last = sorted[sorted.length - 1];
+      if (first === undefined || last === undefined) {
+        return;
+      }
       const plans = await this.planRepo.list({
         householdId: input.householdId,
         viewerUserId: input.userId,
         status: 'active',
-        overlapping: { start: day, end: day },
+        overlapping: { start: first, end: last },
       });
       for (const plan of plans) {
         await this.evaluatePlan({ planId: plan.id, householdId: plan.householdId });
@@ -80,8 +106,7 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     const view = await this.actuals.read(plan, this.clock.now());
     const recipients = await this.recipientsOf(plan);
     for (const line of view.expenseLines) {
-      const threshold = this.thresholdOf(line);
-      if (threshold !== null) {
+      for (const threshold of this.thresholdsOf(line)) {
         await this.notify(plan, line, threshold, recipients);
       }
     }
@@ -113,20 +138,40 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     }
   }
 
-  /** The highest threshold the item has reached, or null below 80 % (or without a planned amount). */
-  private thresholdOf(line: PlannedItemActuals): OverBudgetThreshold | null {
+  /**
+   * Every threshold the item has reached, lowest first: a jump from below 80 % straight past
+   * 100 % queues both alerts. Empty below 80 % (or without a planned amount).
+   */
+  private thresholdsOf(line: PlannedItemActuals): OverBudgetThreshold[] {
     const planned = line.planned.amountMinor;
     if (planned <= 0n) {
-      return null;
+      return [];
     }
     const scaled = line.actual.amountMinor * 100n;
+    const crossed: OverBudgetThreshold[] = [];
+    if (scaled >= planned * BigInt(OVER_BUDGET_WARNING_PERCENT)) {
+      crossed.push(OVER_BUDGET_WARNING_PERCENT);
+    }
     if (scaled >= planned * BigInt(OVER_BUDGET_EXCEEDED_PERCENT)) {
-      return OVER_BUDGET_EXCEEDED_PERCENT;
+      crossed.push(OVER_BUDGET_EXCEEDED_PERCENT);
     }
 
-    return scaled >= planned * BigInt(OVER_BUDGET_WARNING_PERCENT)
-      ? OVER_BUDGET_WARNING_PERCENT
-      : null;
+    return crossed;
+  }
+
+  private async planIdsOf(
+    plannedItemIds: readonly PlannedItemId[],
+    householdId: HouseholdId,
+  ): Promise<Plan['id'][]> {
+    const planIds = new Set<Plan['id']>();
+    for (const id of new Set(plannedItemIds)) {
+      const item = await this.plannedItems.findById(id, { householdId });
+      if (item !== null) {
+        planIds.add(item.planId);
+      }
+    }
+
+    return [...planIds];
   }
 
   private async recipientsOf(plan: Plan): Promise<HouseholdMemberRow[]> {

@@ -17,13 +17,49 @@ import {
 } from '../../queue/queue.constants.js';
 import type { DispatchNotificationJobPayload } from '../BullMQNotificationDispatchQueue.js';
 
-export const SUBJECT_BY_KIND: Record<NotificationOutboxRow['kind'], string> = {
-  over_budget_warning: 'Budget almost used — Power Budget',
-  over_budget: 'Over Budget Alert — Power Budget',
-  weekly_digest: 'Your Weekly Budget Summary — Power Budget',
-  reconnect_reminder: 'Bank Connection Expiring — Power Budget',
-  magic_link: 'Your sign-in link — Power Budget',
-  household_invite: 'You are invited to a household — Power Budget',
+type SubjectLocale = 'en' | 'uk' | 'ru' | 'pl';
+
+/** Subject per kind and recipient locale; the body comes from the same-named template. */
+export const SUBJECT_BY_KIND: Record<
+  NotificationOutboxRow['kind'],
+  Record<SubjectLocale, string>
+> = {
+  over_budget_warning: {
+    en: 'Budget almost used — Power Budget',
+    uk: 'Бюджет майже вичерпано — Power Budget',
+    ru: 'Бюджет почти исчерпан — Power Budget',
+    pl: 'Budżet prawie wykorzystany — Power Budget',
+  },
+  over_budget: {
+    en: 'Over Budget Alert — Power Budget',
+    uk: 'Перевищення бюджету — Power Budget',
+    ru: 'Превышение бюджета — Power Budget',
+    pl: 'Przekroczenie budżetu — Power Budget',
+  },
+  weekly_digest: {
+    en: 'Your Weekly Budget Summary — Power Budget',
+    uk: 'Щотижневий підсумок бюджету — Power Budget',
+    ru: 'Еженедельный итог бюджета — Power Budget',
+    pl: 'Tygodniowe podsumowanie budżetu — Power Budget',
+  },
+  reconnect_reminder: {
+    en: 'Bank Connection Expiring — Power Budget',
+    uk: 'Термін дії підключення закінчується — Power Budget',
+    ru: 'Срок действия подключения истекает — Power Budget',
+    pl: 'Połączenie bankowe wygasa — Power Budget',
+  },
+  magic_link: {
+    en: 'Your sign-in link — Power Budget',
+    uk: 'Ваше посилання для входу — Power Budget',
+    ru: 'Ваша ссылка для входа — Power Budget',
+    pl: 'Twój link do logowania — Power Budget',
+  },
+  household_invite: {
+    en: 'You are invited to a household — Power Budget',
+    uk: 'Запрошення до домогосподарства — Power Budget',
+    ru: 'Приглашение в домохозяйство — Power Budget',
+    pl: 'Zaproszenie do gospodarstwa domowego — Power Budget',
+  },
 };
 
 interface Recipient {
@@ -100,7 +136,7 @@ export class DispatchNotificationProcessor extends WorkerHost {
       );
       await this.emailChannel.send({
         to: user.email,
-        subject: SUBJECT_BY_KIND[notification.kind],
+        subject: this.subjectOf(notification.kind, user.locale),
         html,
         idempotencyKey: `notification-${notification.id}`,
       });
@@ -156,6 +192,20 @@ export class DispatchNotificationProcessor extends WorkerHost {
   }
 
   /** A user's address and locale, or the stored address of an invitee without an account. */
+  private subjectOf(kind: NotificationOutboxRow['kind'], locale: string): string {
+    const subjects = SUBJECT_BY_KIND[kind];
+    switch (locale) {
+      case 'uk':
+        return subjects.uk;
+      case 'ru':
+        return subjects.ru;
+      case 'pl':
+        return subjects.pl;
+      default:
+        return subjects.en;
+    }
+  }
+
   private resolveRecipient(claim: NotificationClaim): Recipient | null {
     const { notification } = claim;
     if (notification.recipientUserId !== null) {

@@ -12,14 +12,13 @@ import {
   AlreadyTransferError,
 } from '../../../../domain/transactions/errors.js';
 import type { LearnMerchantRuleUseCase } from '../../../categorisation/LearnMerchantRuleUseCase.js';
-import { TransactionId, PlannedItemId, UserId, HouseholdId, PlanId } from '@power-budget/core';
+import { TransactionId, PlannedItemId, UserId, HouseholdId } from '@power-budget/core';
 import { makeTransaction, makeTransfer } from '../../../../test/doubles/transactions.js';
 
 const txId = TransactionId.of('01900000-2321-7f77-806b-ac43756e0a3f');
 const plannedItemId = PlannedItemId.of('01900000-fe68-73ab-8c0d-d36470d21b91');
 const userId = UserId.of('01900000-8ccf-7eb7-88be-5e5b937e1768');
 const householdId = HouseholdId.of('01900000-b56d-7643-8d0f-31b1680a84b6');
-const planId = PlanId.of('01900000-9df3-7cd5-8459-d2fb1d3f0b7c');
 
 const fakeTx = makeTransaction({ id: txId, householdId });
 const fakeTransfer = makeTransfer();
@@ -29,7 +28,6 @@ const baseInput = {
   plannedItemId,
   by: userId,
   householdId,
-  planId,
 };
 
 describe('MapTransactionUseCase', () => {
@@ -78,13 +76,16 @@ describe('MapTransactionUseCase', () => {
     expect(mappingRepo.set).toHaveBeenCalledWith(txId, plannedItemId, userId, { householdId });
   });
 
-  it('re-checks the over-budget thresholds of the plan after mapping to a planned item', async () => {
+  it('re-checks the over-budget thresholds of the plan owning the item after mapping to a planned item', async () => {
     txRepo.findOwnedById.mockResolvedValue(fakeTx);
     transferRepo.findByTransaction.mockResolvedValue(null);
 
     await useCase.execute(baseInput);
 
-    expect(overBudget.evaluatePlan).toHaveBeenCalledWith({ planId, householdId });
+    expect(overBudget.evaluatePlannedItems).toHaveBeenCalledWith({
+      householdId,
+      plannedItemIds: [plannedItemId],
+    });
   });
 
   it('teaches merchant memory when it maps to a planned item', async () => {

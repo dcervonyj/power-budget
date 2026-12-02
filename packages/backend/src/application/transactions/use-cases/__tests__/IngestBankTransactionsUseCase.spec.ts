@@ -80,16 +80,17 @@ describe('IngestBankTransactionsUseCase', () => {
       rawTransactions: [makeRawTx({ entryReference: 'ext-1' })],
     });
 
-    expect(overBudget.evaluateActivePlans).toHaveBeenCalledWith({
+    expect(overBudget.evaluatePlansCoveringDates).toHaveBeenCalledWith({
       householdId,
       userId: ownerUserId,
+      dates: [IsoDate.of('2024-01-15')],
     });
   });
 
   it('does not re-check plans when nothing was stored', async () => {
     await useCase.execute({ accountId, householdId, ownerUserId, rawTransactions: [] });
 
-    expect(overBudget.evaluateActivePlans).not.toHaveBeenCalled();
+    expect(overBudget.evaluatePlansCoveringDates).not.toHaveBeenCalled();
   });
 
   it('writes all booked rows of an account with one insertBankBatch call', async () => {

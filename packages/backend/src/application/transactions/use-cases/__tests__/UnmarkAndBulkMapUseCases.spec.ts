@@ -1,7 +1,7 @@
 import type { OverBudgetEvaluator } from '../../../../domain/notifications/ports.js';
 import { describe, it, expect } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
-import { HouseholdId, PlanId, PlannedItemId, TransactionId, UserId } from '@power-budget/core';
+import { HouseholdId, PlannedItemId, TransactionId, UserId } from '@power-budget/core';
 import type {
   MappingRepository,
   TransactionRepository,
@@ -18,7 +18,6 @@ const USER = UserId.of('01900000-0000-7000-8000-0000000000b2');
 const TX_1 = TransactionId.of('01900000-0000-7000-8000-0000000000b3');
 const TX_2 = TransactionId.of('01900000-0000-7000-8000-0000000000b4');
 const ITEM = PlannedItemId.of('01900000-0000-7000-8000-0000000000b5');
-const PLAN = PlanId.of('01900000-0000-7000-8000-0000000000b6');
 const scope = { householdId: HOUSEHOLD };
 
 describe('UnmarkTransferUseCase', () => {
@@ -62,7 +61,6 @@ describe('BulkMapTransactionsUseCase', () => {
     ],
     by: USER,
     householdId: HOUSEHOLD,
-    planId: PLAN,
   };
 
   it('maps the batch when every transaction is the caller’s own', async () => {
@@ -79,6 +77,24 @@ describe('BulkMapTransactionsUseCase', () => {
 
     expect(txRepo.findOwnedIds).toHaveBeenCalledWith([TX_1, TX_2], USER, scope);
     expect(mappingRepo.bulkSet).toHaveBeenCalledWith(input.mappings, USER, scope);
+  });
+
+  it('re-checks the over-budget thresholds of the plans owning the mapped planned items', async () => {
+    const txRepo = createMock<TransactionRepository>();
+    const overBudget = createMock<OverBudgetEvaluator>();
+    txRepo.findOwnedIds.mockResolvedValue([TX_1, TX_2]);
+
+    await new BulkMapTransactionsUseCase(
+      txRepo,
+      createMock<MappingRepository>(),
+      createMock<LearnMerchantRuleUseCase>(),
+      overBudget,
+    ).execute(input);
+
+    expect(overBudget.evaluatePlannedItems).toHaveBeenCalledWith({
+      householdId: HOUSEHOLD,
+      plannedItemIds: [ITEM, ITEM, ITEM],
+    });
   });
 
   it('teaches merchant memory for each mapped transaction', async () => {

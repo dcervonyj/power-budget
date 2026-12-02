@@ -1,4 +1,4 @@
-import type { TransactionId, PlannedItemId, UserId, HouseholdId, PlanId } from '@power-budget/core';
+import type { TransactionId, PlannedItemId, UserId, HouseholdId } from '@power-budget/core';
 import type {
   TransactionRepository,
   MappingRepository,
@@ -16,7 +16,6 @@ export interface MapTransactionInput {
   readonly plannedItemId: PlannedItemId | null;
   readonly by: UserId;
   readonly householdId: HouseholdId;
-  readonly planId: PlanId;
 }
 
 export class MapTransactionUseCase {
@@ -51,7 +50,10 @@ export class MapTransactionUseCase {
         by: input.by,
         householdId: input.householdId,
       });
-      await this.overBudget.evaluatePlan({ planId: input.planId, householdId: input.householdId });
+      await this.overBudget.evaluatePlannedItems({
+        householdId: input.householdId,
+        plannedItemIds: [input.plannedItemId],
+      });
     }
   }
 }

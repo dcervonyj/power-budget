@@ -1,4 +1,11 @@
-import type { NotificationEventId, HouseholdId, PlanId, UserId } from '@power-budget/core';
+import type {
+  NotificationEventId,
+  HouseholdId,
+  IsoDate,
+  PlanId,
+  PlannedItemId,
+  UserId,
+} from '@power-budget/core';
 import type {
   ExpiringConnectionRow,
   HouseholdMemberRow,
@@ -107,9 +114,18 @@ export interface OverBudgetEvaluator {
     readonly planId: PlanId;
     readonly householdId: HouseholdId;
   }): Promise<void>;
-  /** The user's active plans (household plans and their own personal plans) covering today. */
-  evaluateActivePlans(input: {
+  /** The plans that own these planned items (resolved from the items, deduplicated). */
+  evaluatePlannedItems(input: {
+    readonly householdId: HouseholdId;
+    readonly plannedItemIds: readonly PlannedItemId[];
+  }): Promise<void>;
+  /**
+   * The user's active plans (household plans and their own personal plans) whose period
+   * overlaps the span of `dates`, e.g. the booking dates of an imported batch.
+   */
+  evaluatePlansCoveringDates(input: {
     readonly householdId: HouseholdId;
     readonly userId: UserId;
+    readonly dates: readonly IsoDate[];
   }): Promise<void>;
 }
