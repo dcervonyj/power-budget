@@ -11,6 +11,7 @@ import type {
 } from '../../../domain/auth/ports.js';
 import {
   GoogleAccountLinkUnverifiedError,
+  GoogleChallengeExpiredError,
   GoogleSigninNotConfiguredError,
   InvalidCredentialsError,
 } from '../../../domain/auth/errors.js';
@@ -73,7 +74,7 @@ export class LoginWithGoogleUseCase {
     await this.loginPolicy.assertSecondFactor(user.id, input.totp);
 
     if (!(await this.nonceStore.consume(nonce))) {
-      throw new InvalidCredentialsError();
+      throw new GoogleChallengeExpiredError();
     }
 
     return this.loginPolicy.issueSession(user.id);
@@ -84,8 +85,11 @@ export class LoginWithGoogleUseCase {
     if (!identity.emailVerified || identity.email === '' || identity.subject === '') {
       throw new InvalidCredentialsError();
     }
-    if (identity.nonce === null || !(await this.nonceStore.exists(identity.nonce))) {
+    if (identity.nonce === null) {
       throw new InvalidCredentialsError();
+    }
+    if (!(await this.nonceStore.exists(identity.nonce))) {
+      throw new GoogleChallengeExpiredError();
     }
 
     return identity.nonce;

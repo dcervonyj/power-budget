@@ -160,6 +160,10 @@ export class AuthController {
     description: 'TOTP is enabled: resend with `totp` (code requires_totp)',
   })
   @ApiResponse({
+    status: 400,
+    description: 'The nonce expired or was spent (code google_challenge_expired): renew and retry',
+  })
+  @ApiResponse({
     status: 404,
     description: 'Google sign-in is off (code google_signin_not_configured)',
   })

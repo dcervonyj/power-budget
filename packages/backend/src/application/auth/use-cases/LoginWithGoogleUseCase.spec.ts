@@ -13,6 +13,7 @@ import type { LoginPolicy } from '../services/LoginPolicy.js';
 import { LoginWithGoogleUseCase } from './LoginWithGoogleUseCase.js';
 import {
   GoogleAccountLinkUnverifiedError,
+  GoogleChallengeExpiredError,
   GoogleSigninNotConfiguredError,
   InvalidCredentialsError,
   TotpRequiredError,
@@ -247,10 +248,10 @@ describe('LoginWithGoogleUseCase', () => {
     expect(registrationRepo.register).not.toHaveBeenCalled();
   });
 
-  it('rejects a nonce this API never issued or already spent', async () => {
+  it('answers a distinct expired-challenge error for a nonce this API never issued or already spent', async () => {
     nonceStore.exists.mockResolvedValue(false);
 
-    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(InvalidCredentialsError);
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(GoogleChallengeExpiredError);
     expect(registrationRepo.register).not.toHaveBeenCalled();
   });
 
@@ -258,7 +259,7 @@ describe('LoginWithGoogleUseCase', () => {
     userRepo.findByEmail.mockResolvedValue(makeUser());
     nonceStore.consume.mockResolvedValue(false);
 
-    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(InvalidCredentialsError);
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(GoogleChallengeExpiredError);
     expect(loginPolicy.issueSession).not.toHaveBeenCalled();
   });
 

@@ -7,6 +7,8 @@ import { loadGoogleIdentity } from '../../../infrastructure/security/googleIdent
 export interface GoogleSignInButtonProps {
   /** Called with the Google ID token. The button gets a fresh nonce once it settles. */
   readonly onCredential: (idToken: string) => Promise<void>;
+  /** Bumped by the parent when the API refused the token as expired: renew the challenge. */
+  readonly refreshKey: number;
 }
 
 interface Challenge {
@@ -26,8 +28,6 @@ const SECTION_STYLE: React.CSSProperties = {
   marginTop: 'var(--pb-glass-space-md)',
 };
 
-const DISABLED_SLOT_STYLE: React.CSSProperties = { pointerEvents: 'none', opacity: 0.5 };
-
 const DIVIDER_STYLE: React.CSSProperties = {
   fontSize: 'var(--pb-glass-type-body-web)',
   color: 'var(--pb-glass-dim)',
@@ -40,13 +40,14 @@ const DIVIDER_STYLE: React.CSSProperties = {
  */
 export function GoogleSignInButton({
   onCredential,
+  refreshKey,
 }: GoogleSignInButtonProps): React.JSX.Element | null {
   const intl = useIntl();
   const slot = useRef<HTMLDivElement>(null);
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [round, setRound] = useState(0);
-  // True from the moment a renewal starts until the fresh nonce is in place: the button is
-  // disabled so a click can never sign with an expired nonce.
+  // True from the moment a renewal starts until the fresh nonce is initialised. The Google
+  // button (an iframe that pointer and keyboard could still activate) is not mounted meanwhile.
   const [renewing, setRenewing] = useState(false);
   const issuedAt = useRef(Date.now());
   const latest = useRef(onCredential);
@@ -76,6 +77,13 @@ export function GoogleSignInButton({
     };
   }, [round]);
 
+  useEffect(() => {
+    if (refreshKey > 0) {
+      setRenewing(true);
+      setRound((current) => current + 1);
+    }
+  }, [refreshKey]);
+
   // Timers do not run while a tab is suspended: compare the clock whenever the user comes
   // back or points at the button, and renew at once when the nonce is too old.
   useEffect(() => {
@@ -103,7 +111,7 @@ export function GoogleSignInButton({
 
   useEffect(() => {
     const parent = slot.current;
-    if (challenge === null || parent === null) {
+    if (renewing || challenge === null || parent === null) {
       return undefined;
     }
     let active = true;
@@ -126,6 +134,7 @@ export function GoogleSignInButton({
           callback: handle,
           auto_select: false,
         });
+        parent.replaceChildren();
         google.renderButton(parent, {
           type: 'standard',
           theme: 'outline',
@@ -140,7 +149,7 @@ export function GoogleSignInButton({
     return () => {
       active = false;
     };
-  }, [challenge, intl.locale]);
+  }, [challenge, renewing, intl.locale]);
 
   if (challenge === null) {
     return null;
@@ -151,12 +160,7 @@ export function GoogleSignInButton({
       <span style={DIVIDER_STYLE}>
         <FormattedMessage id="screen.login.google.divider" defaultMessage="or" />
       </span>
-      <div
-        ref={slot}
-        aria-disabled={renewing}
-        style={renewing ? DISABLED_SLOT_STYLE : undefined}
-        data-renewing={renewing}
-      />
+      {!renewing && <div ref={slot} />}
     </div>
   );
 }

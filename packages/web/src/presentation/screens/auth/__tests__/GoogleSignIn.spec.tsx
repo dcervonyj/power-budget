@@ -264,26 +264,48 @@ describe('Login: Continue with Google', () => {
         document.dispatchEvent(new Event('visibilitychange'));
       });
 
+      // While renewing there is no Google button at all (nothing to click or tab to).
       await waitFor(() => {
-        expect(screen.getByTestId('google-signin').querySelector('[aria-disabled]')).toHaveProperty(
-          'ariaDisabled',
-          'true',
-        );
+        expect(screen.getByTestId('google-signin').children).toHaveLength(1);
       });
+      expect(google.renderButton).toHaveBeenCalledTimes(1);
       act(() => {
         gate.release();
       });
       await waitFor(() => {
         expect(google.initialize.mock.calls.at(-1)?.[0]).toMatchObject({ nonce: 'woke-nonce' });
       });
-      expect(
-        screen
-          .getByTestId('google-signin')
-          .querySelector('[aria-disabled]')
-          ?.getAttribute('aria-disabled'),
-      ).toBe('false');
+      await waitFor(() => {
+        expect(screen.getByTestId('google-signin').children).toHaveLength(2);
+      });
+      expect(google.renderButton).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows the tap-again message and renders the button with a new nonce when the API says the nonce expired', async () => {
+    const google = installFakeGoogle();
+    mockGoogleConfig(true);
+    renderLogin();
+    await waitFor(() => {
+      expect(google.initialize).toHaveBeenCalledTimes(1);
+    });
+    api.post.mockRejectedValueOnce(apiError(400, 'google_challenge_expired'));
+    api.post.mockResolvedValue({ status: 200, data: { nonce: 'renewed-nonce' }, headers: {} });
+
+    google.initialize.mock.calls[0]?.[0].callback({ credential: 'stale-token' });
+
+    expect(
+      await screen.findByText('The Google sign-in timed out. Please tap Google again.'),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(google.initialize.mock.calls.at(-1)?.[0]).toMatchObject({ nonce: 'renewed-nonce' });
+    });
+    await waitFor(() => {
+      expect(google.renderButton.mock.calls.length).toBeGreaterThan(1);
+    });
+    expect(screen.getByTestId('google-signin').children).toHaveLength(2);
+    expect(screen.queryByText('Something went wrong. Please try again.')).toBeNull();
   });
 });

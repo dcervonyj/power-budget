@@ -14,6 +14,17 @@ export class GoogleSigninNotConfiguredError extends Error {
 }
 
 /**
+ * The nonce in a Google ID token is unknown, expired or already spent. The client can recover
+ * by fetching a fresh challenge and asking the user to tap Google again.
+ */
+export class GoogleChallengeExpiredError extends Error {
+  constructor() {
+    super('GOOGLE_CHALLENGE_EXPIRED');
+    this.name = 'GoogleChallengeExpiredError';
+  }
+}
+
+/**
  * An account with this email exists but its email was never verified and it has a password:
  * whoever registered it may not own the address, so Google must not take it over.
  */

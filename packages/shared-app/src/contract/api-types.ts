@@ -2026,6 +2026,13 @@ export interface operations {
           'application/json': components['schemas']['AuthTokensDto'];
         };
       };
+      /** @description The nonce expired or was spent (code google_challenge_expired): renew and retry */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Invalid Google token, nonce or TOTP code */
       401: {
         headers: {

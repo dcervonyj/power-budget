@@ -31,6 +31,11 @@ const BY_MESSAGE_CODE: Readonly<Record<string, HttpErrorMapping>> = {
     'google_signin_not_configured',
     'Google sign-in is not configured',
   ),
+  GOOGLE_CHALLENGE_EXPIRED: mapping(
+    HttpStatus.BAD_REQUEST,
+    'google_challenge_expired',
+    'The Google sign-in challenge expired. Tap Google again',
+  ),
   GOOGLE_ACCOUNT_LINK_UNVERIFIED: mapping(
     HttpStatus.CONFLICT,
     'google_account_link_unverified',

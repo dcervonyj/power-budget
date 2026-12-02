@@ -19,6 +19,8 @@ function classifyLoginError(err: unknown): LoginOutcome {
       return 'invalidCredentials';
     case 'google_account_link_unverified':
       return 'googleLinkUnverified';
+    case 'google_challenge_expired':
+      return 'googleChallengeExpired';
     case 'too_many_requests':
       return 'tooManyAttempts';
     default:
@@ -38,6 +40,7 @@ export function LoginScreen(): React.JSX.Element {
   const [loginError, setLoginError] = useState<LoginError | null>(null);
   // The Google token waits here while the server asks for the authenticator code.
   const [googleToken, setGoogleToken] = useState<string | null>(null);
+  const [googleRefreshKey, setGoogleRefreshKey] = useState(0);
 
   const finishLogin = async (tokens: AuthTokensDto): Promise<void> => {
     await tokenStore.setTokens(tokens.accessToken, tokens.refreshToken);
@@ -57,6 +60,13 @@ export function LoginScreen(): React.JSX.Element {
       if (outcome === 'requiresTotp') {
         setGoogleToken(idToken);
         setShowTotp(true);
+      } else if (outcome === 'googleChallengeExpired') {
+        // The nonce is gone: drop the token and the code step, renew the button's challenge.
+        setGoogleToken(null);
+        setShowTotp(false);
+        setTotp('');
+        setGoogleRefreshKey((current) => current + 1);
+        setLoginError(outcome);
       } else {
         // A mistyped or throttled code is retryable with the same token (the server spends the
         // nonce only after the second factor passed); anything else needs a fresh Google token.
@@ -110,6 +120,7 @@ export function LoginScreen(): React.JSX.Element {
       loading={isLoading}
       error={loginError}
       linkState={location.state}
+      googleRefreshKey={googleRefreshKey}
       onEmailChange={setEmail}
       onPasswordChange={setPassword}
       onTotpChange={setTotp}

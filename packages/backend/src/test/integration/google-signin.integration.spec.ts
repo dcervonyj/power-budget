@@ -287,7 +287,8 @@ describe('Google sign-in (real app, local JWKS)', () => {
       token,
       generateSync({ secret, epoch: Math.floor(Date.now() / 1000) + 60 }),
     );
-    expect(replay.statusCode).toBe(401);
+    expect(replay.statusCode).toBe(400);
+    expect(replay.json()).toMatchObject({ code: 'google_challenge_expired' });
   });
 
   it('rejects a replayed token (nonce is single use)', async () => {
@@ -296,13 +297,15 @@ describe('Google sign-in (real app, local JWKS)', () => {
 
     const replay = await googleLogin(token);
 
-    expect(replay.statusCode).toBe(401);
+    expect(replay.statusCode).toBe(400);
+    expect(replay.json()).toMatchObject({ code: 'google_challenge_expired' });
   });
 
   it('rejects a token whose nonce this API never issued', async () => {
     const res = await googleLogin(await googleToken({ nonce: 'made-up-by-attacker' }));
 
-    expect(res.statusCode).toBe(401);
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ code: 'google_challenge_expired' });
     expect(await countUsers('new.user@example.com')).toBe(0);
   });
 

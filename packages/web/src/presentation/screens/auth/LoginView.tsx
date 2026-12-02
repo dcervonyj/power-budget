@@ -13,7 +13,12 @@ import {
 } from './AuthParts.js';
 
 export type LoginError =
-  'invalidCredentials' | 'invalidTotp' | 'tooManyAttempts' | 'googleLinkUnverified' | 'serverError';
+  | 'invalidCredentials'
+  | 'invalidTotp'
+  | 'tooManyAttempts'
+  | 'googleLinkUnverified'
+  | 'googleChallengeExpired'
+  | 'serverError';
 
 export interface LoginViewProps {
   readonly email: string;
@@ -30,6 +35,8 @@ export interface LoginViewProps {
   readonly onTotpChange: (value: string) => void;
   readonly onSubmit: (event: React.FormEvent) => void;
   /** Receives the Google ID token. Omit to leave Google sign-in out (gallery, tests). */
+  /** Bumped when the API refused a Google token as expired: the button renews its challenge. */
+  readonly googleRefreshKey?: number;
   readonly onGoogleCredential?: (idToken: string) => Promise<void>;
 }
 
@@ -92,7 +99,10 @@ export function LoginView(props: LoginViewProps): React.JSX.Element {
         </Button>
       </form>
       {props.onGoogleCredential !== undefined && (
-        <GoogleSignInButton onCredential={props.onGoogleCredential} />
+        <GoogleSignInButton
+          onCredential={props.onGoogleCredential}
+          refreshKey={props.googleRefreshKey ?? 0}
+        />
       )}
       <AuthLinks>
         <AuthLink to="/auth/magic-link">
@@ -134,6 +144,13 @@ function LoginErrorText({ error }: { readonly error: LoginError }): React.JSX.El
         <FormattedMessage
           id="screen.login.error.googleLinkUnverified"
           defaultMessage="An account with this email already exists. Log in with your password."
+        />
+      );
+    case 'googleChallengeExpired':
+      return (
+        <FormattedMessage
+          id="screen.login.error.googleChallengeExpired"
+          defaultMessage="The Google sign-in timed out. Please tap Google again."
         />
       );
     case 'serverError':

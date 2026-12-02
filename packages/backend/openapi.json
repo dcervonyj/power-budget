@@ -232,6 +232,9 @@
               }
             }
           },
+          "400": {
+            "description": "The nonce expired or was spent (code google_challenge_expired): renew and retry"
+          },
           "401": {
             "description": "Invalid Google token, nonce or TOTP code"
           },
