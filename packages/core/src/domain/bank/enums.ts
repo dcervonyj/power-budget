@@ -2,7 +2,8 @@
  * `enable_banking` is the bank-feed provider from plan-banking.md §1.10. `gocardless` and
  * `wise_personal` stay until BNK-008 and WISE-005 retire them.
  */
-export type BankProvider = 'enable_banking' | 'gocardless' | 'wise_personal';
+export const BANK_PROVIDERS = ['enable_banking', 'gocardless', 'wise_personal'] as const;
+export type BankProvider = (typeof BANK_PROVIDERS)[number];
 
 export type ConsentLifecycle = 'pending' | 'active' | 'expiring' | 'expired' | 'disconnected';
 

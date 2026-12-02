@@ -1,3 +1,4 @@
+import { bankDisplayName } from '../../../application/bank/bankDisplayName.js';
 import React, { useState } from 'react';
 import { FormattedMessage } from 'react-intl';
 import type { BankActionError } from '../../../application/bank/BankConnectionStore.js';
@@ -70,7 +71,7 @@ export function BankConnectionsView(props: BankConnectionsViewProps): React.JSX.
       {actionError !== null && <ErrorBanner message={<ActionErrorText action={actionError} />} />}
       {failed !== undefined && !failureDismissed && (
         <BankSyncFailureBannerView
-          name={failed.bankId}
+          name={bankDisplayName(failed.bankId)}
           onReconnect={() => {
             onReconnect(failed.id);
           }}
@@ -81,7 +82,7 @@ export function BankConnectionsView(props: BankConnectionsViewProps): React.JSX.
       )}
       {renew !== undefined && !renewDismissed && (
         <ReconnectBannerView
-          name={renew.bankId}
+          name={bankDisplayName(renew.bankId)}
           state={consentStateOf(renew, now)}
           onReconnect={() => {
             onReconnect(renew.id);

@@ -220,8 +220,6 @@
   "addBank.step.history.title": "How much history?",
   "addBank.step.connect.title": "Connect",
   "addBank.step.review.title": "Connection successful",
-  "addBank.provider.gocardless.name": "GoCardless (PSD2 banks)",
-  "addBank.provider.gocardless.description": "Connect EU banks via Open Banking (PSD2)",
   "addBank.provider.wise.name": "Wise",
   "addBank.provider.wise.description": "Connect your Wise account directly",
   "addBank.bankSearch.placeholder": "Search banks…",

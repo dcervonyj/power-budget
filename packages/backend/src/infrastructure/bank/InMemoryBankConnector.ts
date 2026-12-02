@@ -48,11 +48,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * and drive time with the clock: each fetch returns the latest snapshot at `clock.now()`.
  */
 export class InMemoryBankConnector implements BankConnector {
-  private readonly catalog: BankCatalogEntry[] = [
-    { bankId: 'PKO_PLPKOPPLPW', name: 'PKO BP', countryCode: 'PL', logoUrl: null },
-    { bankId: 'MBANK_BREXPLPW', name: 'mBank', countryCode: 'PL', logoUrl: null },
-  ];
-
   private readonly scripts = new Map<string, InMemoryBankAccountScript>();
   private consentStatus: BankConsentStatusReport = { status: 'active', validUntil: null };
   /** Keeps consent refs unique when two consents start in the same millisecond. */
@@ -73,7 +68,24 @@ export class InMemoryBankConnector implements BankConnector {
   }
 
   async listSupportedBanks(country: CountryCode): Promise<BankCatalogEntry[]> {
-    return this.catalog.filter((e) => e.countryCode === country);
+    const catalog: BankCatalogEntry[] = [
+      {
+        bankId: 'PKO_PLPKOPPLPW',
+        name: 'PKO BP',
+        countryCode: 'PL',
+        logoUrl: null,
+        provider: this.provider,
+      },
+      {
+        bankId: 'MBANK_BREXPLPW',
+        name: 'mBank',
+        countryCode: 'PL',
+        logoUrl: null,
+        provider: this.provider,
+      },
+    ];
+
+    return catalog.filter((e) => e.countryCode === country);
   }
 
   async initiateConsent(input: {

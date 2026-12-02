@@ -1,3 +1,4 @@
+import { bankDisplayName } from '../../../application/bank/bankDisplayName.js';
 import { bankConnectionStore } from '../../../composition.js';
 import React, { useState } from 'react';
 import { FormattedMessage } from 'react-intl';
@@ -46,7 +47,7 @@ export const BankSyncFailureBanner = observer(
 
     return (
       <BankSyncFailureBannerView
-        name={failed.bankId}
+        name={bankDisplayName(failed.bankId)}
         onReconnect={() => {
           void navigate(ROUTE_PATHS.bankConnections);
         }}

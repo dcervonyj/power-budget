@@ -34,7 +34,7 @@ export const StepBankConnect = observer(function StepBankConnect({
       <p style={STEP_TEXT_STYLE}>
         <FormattedMessage
           id="onboarding.step.bankConnect.description"
-          defaultMessage="Link your bank accounts to automatically import transactions. We support GoCardless (PSD2) and Wise."
+          defaultMessage="Link your bank accounts to automatically import transactions. We support Open Banking (PSD2) banks and Wise."
         />
       </p>
       <div style={STACK_STYLE}>

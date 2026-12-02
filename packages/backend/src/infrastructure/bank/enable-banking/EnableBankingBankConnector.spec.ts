@@ -121,7 +121,7 @@ describe('EnableBankingBankConnector', () => {
   });
 
   describe('D1 catalogue', () => {
-    it('lists only the PKO BP + Wise allow-list of the country', async () => {
+    it('lists only PKO BP of the country (Wise is wise_personal, never Enable Banking)', async () => {
       const { connector, calls } = setup({ 'GET /aspsps': ASPSPS });
 
       const banks = await connector.listSupportedBanks('PL');
@@ -132,12 +132,7 @@ describe('EnableBankingBankConnector', () => {
           name: 'PKO Bank Polski',
           countryCode: 'PL',
           logoUrl: 'https://example.test/x.png',
-        },
-        {
-          bankId: 'PL:Wise',
-          name: 'Wise',
-          countryCode: 'PL',
-          logoUrl: 'https://example.test/x.png',
+          provider: 'enable_banking',
         },
       ]);
       expect(calls.map((c) => c.query.get('country'))).toEqual(['PL']);
@@ -217,7 +212,7 @@ describe('EnableBankingBankConnector', () => {
       });
     });
 
-    it.each(['PL:Example Bank Headers', 'BE:Wise', 'PL:Unknown', 'Wise', ''])(
+    it.each(['PL:Example Bank Headers', 'PL:Wise', 'BE:Wise', 'PL:Unknown', 'Wise', ''])(
       'refuses the bank %j that is not on the allow-list',
       async (bankId) => {
         const { connector, calls } = setup(routes);

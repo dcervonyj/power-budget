@@ -64,8 +64,6 @@
   "addBank.step.history.title": "Jak długa historia?",
   "addBank.step.connect.title": "Połącz",
   "addBank.step.review.title": "Połączono pomyślnie",
-  "addBank.provider.gocardless.name": "GoCardless (banki PSD2)",
-  "addBank.provider.gocardless.description": "Połącz banki z UE przez Open Banking (PSD2)",
   "addBank.provider.wise.name": "Wise",
   "addBank.provider.wise.description": "Połącz bezpośrednio swoje konto Wise",
   "addBank.bankSearch.placeholder": "Szukaj banków…",

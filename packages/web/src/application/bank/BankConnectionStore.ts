@@ -1,6 +1,7 @@
 import { makeAutoObservable, runInAction } from 'mobx';
 import type { HttpClient } from '@power-budget/shared-app';
 import type {
+  BankCatalogEntryDto,
   BankConnectionDto,
   BankConsentLinkDto,
   BankProviderDto,
@@ -24,6 +25,10 @@ export class BankConnectionStore {
   actionError: BankActionError | null = null;
   /** Connections with a refresh in flight (the card shows its chip as updating). */
   refreshingIds: string[] = [];
+  /** The banks a user can connect, from the catalogue; each says which provider serves it. */
+  catalogue: BankCatalogEntryDto[] = [];
+  catalogueLoading = false;
+  catalogueFailed = false;
 
   /** Bumped when the session ends, so a late answer for the previous user is dropped. */
   private session = 0;
@@ -45,6 +50,18 @@ export class BankConnectionStore {
       this.applyConnections(session, res.data);
     } catch {
       this.applyFetchFailed(session);
+    }
+  }
+
+  async fetchCatalogue(): Promise<void> {
+    const session = this.session;
+    this.catalogueLoading = true;
+    this.catalogueFailed = false;
+    try {
+      const res = await this.http.get<BankCatalogEntryDto[]>('/bank-connections/catalogue');
+      this.applyCatalogue(session, res.data);
+    } catch {
+      this.applyCatalogueFailed(session);
     }
   }
 
@@ -107,6 +124,9 @@ export class BankConnectionStore {
     this.error = null;
     this.actionError = null;
     this.refreshingIds = [];
+    this.catalogue = [];
+    this.catalogueLoading = false;
+    this.catalogueFailed = false;
   }
 
   private setActionError(action: BankActionError): void {
@@ -127,6 +147,22 @@ export class BankConnectionStore {
     }
     this.connections = connections.map(BankConnectionMapper.toBankConnection);
     this.loading = false;
+  }
+
+  private applyCatalogue(session: number, entries: BankCatalogEntryDto[]): void {
+    if (session !== this.session) {
+      return;
+    }
+    this.catalogue = entries;
+    this.catalogueLoading = false;
+  }
+
+  private applyCatalogueFailed(session: number): void {
+    if (session !== this.session) {
+      return;
+    }
+    this.catalogueFailed = true;
+    this.catalogueLoading = false;
   }
 
   private applyFetchFailed(session: number): void {

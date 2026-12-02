@@ -30,11 +30,6 @@
   "bank.add.progress": "Крок {current} з {total}",
   "bank.add.back": "Назад",
   "bank.add.next": "Далі",
-  "bank.add.provider.title": "Оберіть провайдера",
-  "bank.add.provider.gocardless.name": "GoCardless (банки PSD2)",
-  "bank.add.provider.gocardless.description": "Підключайте банки ЄС через Open Banking (PSD2)",
-  "bank.add.provider.wise.name": "Wise",
-  "bank.add.provider.wise.description": "Підключіть рахунок Wise напряму",
   "bank.add.bank.title": "Оберіть банк",
   "bank.add.bank.search": "Пошук банків",
   "bank.add.bank.searchPlaceholder": "Пошук банків…",
@@ -46,5 +41,8 @@
   "bank.add.connect.title": "Підключення",
   "bank.add.connect.bank": "Банк",
   "bank.add.connect.redirect": "Ви перейдете до банку, щоб підтвердити доступ, і повернетеся сюди.",
-  "bank.add.connect.action": "Перейти до банку"
+  "bank.add.connect.action": "Перейти до банку",
+  "bank.provider.enable_banking": "Open Banking (PSD2)",
+  "bank.add.bank.loading": "Завантаження банків…",
+  "bank.add.bank.loadFailed": "Не вдалося завантажити банки. Спробуйте ще раз."
 }

@@ -22,10 +22,7 @@ const CALL = /\.(get|post|patch|put|delete)\s*(?:<[^()]*?>)?\(\s*(['"`])(\/[^'"`
  * product bug to fix in the web app or the API; the last test fails once a gap
  * closes, so the entry gets removed instead of rotting.
  */
-const KNOWN_GAPS: readonly string[] = [
-  // Bank consent callback: the API has GET /bank-connections/{id}/complete instead.
-  'POST /bank-connections/consent-callback',
-];
+const KNOWN_GAPS: readonly string[] = [];
 
 interface Operation {
   readonly method: string;

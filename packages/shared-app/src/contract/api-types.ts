@@ -1335,10 +1335,15 @@ export interface components {
       /** @example PL */
       countryCode: string;
       logoUrl: string | null;
+      /**
+       * @description Provider that serves this bank; send it back as `provider` when connecting
+       * @enum {string}
+       */
+      provider: 'enable_banking' | 'gocardless' | 'wise_personal';
     };
     InitiateBankConnectionDto: {
       /** @enum {string} */
-      provider: 'gocardless' | 'wise_personal';
+      provider: 'enable_banking' | 'gocardless' | 'wise_personal';
       /**
        * @description Provider-specific institution/bank ID
        * @example PKO_BPKOPLPW
@@ -1363,7 +1368,7 @@ export interface components {
       householdId: string;
       userId: string;
       /** @enum {string} */
-      provider: 'gocardless' | 'wise_personal';
+      provider: 'enable_banking' | 'gocardless' | 'wise_personal';
       /** @example PKO_BPKOPLPW */
       bankId: string;
       /** @enum {string} */

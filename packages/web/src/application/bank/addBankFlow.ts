@@ -1,7 +1,7 @@
-import type { BankProviderDto } from '@power-budget/shared-app/contract';
+import type { BankCatalogEntryDto, BankProviderDto } from '@power-budget/shared-app/contract';
 
 export type Provider = BankProviderDto;
-export type Step = 'provider' | 'bank' | 'scope' | 'connect';
+export type Step = 'bank' | 'scope' | 'connect';
 
 export interface Bank {
   readonly id: string;
@@ -9,27 +9,15 @@ export interface Bank {
   readonly provider: Provider;
 }
 
-/**
- * The bank picker's list. The catalogue endpoint (GET /bank-connections/catalogue) has no
- * provider per entry yet, so the screen keeps this short list until it does.
- */
-export const BANKS: readonly Bank[] = [
-  { id: 'PKO_BPKOPLPW', name: 'PKO BP', provider: 'gocardless' },
-  { id: 'MBANK_BREXPLPW', name: 'mBank', provider: 'gocardless' },
-  { id: 'ING_INGBPLPW', name: 'ING Bank', provider: 'gocardless' },
-  { id: 'SANTANDER_WBKPPLPP', name: 'Santander', provider: 'gocardless' },
-  { id: 'MILLENNIUM_BIGBPLPW', name: 'Bank Millennium', provider: 'gocardless' },
-  { id: 'ALIOR_ALBPPLPW', name: 'Alior Bank', provider: 'gocardless' },
-  { id: 'wise', name: 'Wise', provider: 'wise_personal' },
-];
+/** A bank of `GET /bank-connections/catalogue`; the entry names the provider that serves it. */
+export function bankOf(entry: BankCatalogEntryDto): Bank {
+  return { id: entry.bankId, name: entry.name, provider: entry.provider };
+}
 
-export function banksFor(provider: Provider | null, search: string): Bank[] {
+export function matchingBanks(banks: readonly Bank[], search: string): Bank[] {
   const query = search.trim().toLowerCase();
 
-  return BANKS.filter(
-    (bank) =>
-      (provider === null || bank.provider === provider) && bank.name.toLowerCase().includes(query),
-  );
+  return banks.filter((bank) => bank.name.toLowerCase().includes(query));
 }
 
 export function previousStep(step: Step): Step {
@@ -37,9 +25,7 @@ export function previousStep(step: Step): Step {
     case 'connect':
       return 'scope';
     case 'scope':
-      return 'bank';
     case 'bank':
-    case 'provider':
-      return 'provider';
+      return 'bank';
   }
 }

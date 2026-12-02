@@ -103,12 +103,14 @@ describe('GoCardlessBankConnector', () => {
         name: 'PKO BP',
         countryCode: 'PL',
         logoUrl: 'https://logo.png',
+        provider: 'gocardless',
       });
       expect(result[1]).toEqual({
         bankId: 'MBANK_BREXPLPW',
         name: 'mBank',
         countryCode: 'PL',
         logoUrl: null,
+        provider: 'gocardless',
       });
     });
   });

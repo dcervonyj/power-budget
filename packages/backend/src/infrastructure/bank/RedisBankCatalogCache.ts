@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Redis } from 'ioredis';
+import { BANK_PROVIDERS, type BankProvider } from '@power-budget/core';
 import type { BankCatalogEntry, CountryCode } from '../../domain/bank/entities.js';
 import type { BankCatalogCache } from '../../domain/bank/ports.js';
 import { REDIS_CLIENT } from '../auth/RedisRefreshTokenStore.js';
@@ -66,6 +67,7 @@ export class RedisBankCatalogCache implements BankCatalogCache {
     const name: unknown = Reflect.get(item, 'name');
     const countryCode: unknown = Reflect.get(item, 'countryCode');
     const logoUrl: unknown = Reflect.get(item, 'logoUrl');
+    const provider: unknown = Reflect.get(item, 'provider');
     if (typeof bankId !== 'string' || typeof name !== 'string') {
       return null;
     }
@@ -76,6 +78,15 @@ export class RedisBankCatalogCache implements BankCatalogCache {
       return null;
     }
 
-    return { bankId, name, countryCode, logoUrl };
+    // An entry cached before the provider field existed reads as a miss and is refetched.
+    if (!isBankProvider(provider)) {
+      return null;
+    }
+
+    return { bankId, name, countryCode, logoUrl, provider };
   }
+}
+
+function isBankProvider(value: unknown): value is BankProvider {
+  return BANK_PROVIDERS.some((provider) => provider === value);
 }

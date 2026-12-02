@@ -45,6 +45,33 @@ describe('BankConnectionStore', () => {
     expect(store.loading).toBe(false);
   });
 
+  it('reads the bank catalogue with the provider of each bank', async () => {
+    const entry = {
+      bankId: 'PL:PKO Bank Polski',
+      name: 'PKO Bank Polski',
+      countryCode: 'PL',
+      logoUrl: null,
+      provider: 'enable_banking' as const,
+    };
+    mockGet.mockResolvedValueOnce({ status: 200, data: [entry], headers: {} });
+
+    await store.fetchCatalogue();
+
+    expect(mockGet).toHaveBeenCalledWith('/bank-connections/catalogue');
+    expect(store.catalogue).toEqual([entry]);
+    expect(store.catalogueLoading).toBe(false);
+    expect(store.catalogueFailed).toBe(false);
+  });
+
+  it('flags a catalogue that cannot be read', async () => {
+    mockGet.mockRejectedValueOnce(new Error('429'));
+
+    await store.fetchCatalogue();
+
+    expect(store.catalogueFailed).toBe(true);
+    expect(store.catalogue).toEqual([]);
+  });
+
   it('forgets the connections when the session ends', async () => {
     mockGet.mockResolvedValueOnce(ok([CONNECTION]));
     await store.fetchConnections();

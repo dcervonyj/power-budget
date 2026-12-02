@@ -44,11 +44,66 @@ function card(bankId: string): HTMLElement {
   return item;
 }
 
+describe('BankConnectionsView bank names', () => {
+  it('shows the name of a GoCardless bank, not its raw id', () => {
+    renderWithProviders(
+      <BankConnectionsView
+        {...props({ connections: [connection({ id: 'gc', bankId: 'MBANK_BREXPLPW' })] })}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'mBank' })).toBeInTheDocument();
+    expect(screen.queryByText('MBANK_BREXPLPW')).not.toBeInTheDocument();
+  });
+
+  it('names the bank in the failed-sync and renewal banners, not its raw id', () => {
+    renderWithProviders(
+      <BankConnectionsView
+        {...props({
+          connections: [
+            connection({
+              id: 'f',
+              bankId: 'PL:PKO Bank Polski',
+              provider: 'enable_banking',
+              status: 'reconnect_required',
+            }),
+            connection({
+              id: 'r',
+              bankId: 'MBANK_BREXPLPW',
+              expiresAt: new Date('2026-10-30T00:00:00.000Z'),
+            }),
+          ],
+        })}
+      />,
+    );
+
+    const alerts = screen.getAllByRole('alert').map((a) => a.textContent);
+    expect(alerts.join(' ')).toContain('Bank sync failed for PKO Bank Polski');
+    expect(alerts.join(' ')).not.toContain('PL:PKO');
+    expect(alerts.join(' ')).not.toContain('MBANK_BREXPLPW');
+  });
+
+  it('shows the name of an Enable Banking bank, not its raw id', () => {
+    renderWithProviders(
+      <BankConnectionsView
+        {...props({
+          connections: [
+            connection({ id: 'eb', bankId: 'PL:PKO Bank Polski', provider: 'enable_banking' }),
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'PKO Bank Polski' })).toBeInTheDocument();
+    expect(screen.queryByText('PL:PKO Bank Polski')).not.toBeInTheDocument();
+  });
+});
+
 describe('BankConnectionsView', () => {
   it('shows a connected card with its expiry date and no renewal action', () => {
     renderWithProviders(<BankConnectionsView {...props()} />);
 
-    const pko = within(card('PKO_BPKOPLPW'));
+    const pko = within(card('PKO Bank Polski'));
     expect(pko.getByText('Connected')).toBeInTheDocument();
     expect(pko.getByText(/Access valid until/)).toBeInTheDocument();
     expect(pko.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
@@ -106,7 +161,7 @@ describe('BankConnectionsView', () => {
   it('shows the updating chip while a refresh is in flight', () => {
     renderWithProviders(<BankConnectionsView {...props({ refreshingIds: ['conn-pko'] })} />);
 
-    expect(within(card('PKO_BPKOPLPW')).getByText('Updating…')).toBeInTheDocument();
+    expect(within(card('PKO Bank Polski')).getByText('Updating…')).toBeInTheDocument();
   });
 
   it('warns about a failed sync and offers the reconnect of that bank', () => {
@@ -167,6 +222,6 @@ describe('BankConnectionsView', () => {
 
     renderWithProviders(<BankConnectionsView {...props({ actionError: 'reconnect' })} />);
     expect(screen.getByRole('alert')).toHaveTextContent('Could not start the reconnect');
-    expect(screen.getByRole('heading', { name: 'PKO_BPKOPLPW' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'PKO Bank Polski' })).toBeInTheDocument();
   });
 });

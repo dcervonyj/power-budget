@@ -134,6 +134,7 @@ export class GoCardlessBankConnector implements BankConnector {
       name: inst.name,
       countryCode: inst.countries[0] ?? country,
       logoUrl: inst.logo ?? null,
+      provider: 'gocardless',
     }));
   }
 

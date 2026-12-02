@@ -87,6 +87,7 @@ export function mapAspsp(aspsp: EbAspsp): BankCatalogEntry {
     name: aspsp.name,
     countryCode: aspsp.country,
     logoUrl: aspsp.logo ?? null,
+    provider: 'enable_banking',
   };
 }
 

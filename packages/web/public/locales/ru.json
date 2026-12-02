@@ -64,8 +64,6 @@
   "addBank.step.history.title": "Какой период истории?",
   "addBank.step.connect.title": "Подключение",
   "addBank.step.review.title": "Подключено успешно",
-  "addBank.provider.gocardless.name": "GoCardless (банки PSD2)",
-  "addBank.provider.gocardless.description": "Подключайте банки ЕС через Open Banking (PSD2)",
   "addBank.provider.wise.name": "Wise",
   "addBank.provider.wise.description": "Подключите свой счёт Wise напрямую",
   "addBank.bankSearch.placeholder": "Поиск банков…",
