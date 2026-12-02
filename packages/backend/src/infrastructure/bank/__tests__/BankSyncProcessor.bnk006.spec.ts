@@ -353,7 +353,7 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
       expect(ledger.entries.map((e) => e.attended)).toEqual([true, true]);
     });
 
-    it('F2/F9: a first-seen account has no balance request and is reserved before its transactions', async () => {
+    it('F2/F9: a first-seen account has no balance request; its listing is charged and its page reserved before the fetch', async () => {
       let reservedAtFetch = -1;
       provider.onRequest = () => {
         reservedAtFetch = ledger.entries.length;
@@ -365,7 +365,8 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
       );
 
       expect(provider.balanceCalls).toBe(0);
-      expect(reservedAtFetch).toBe(1);
+      // the listing request is charged to the new account, then its page is reserved
+      expect(reservedAtFetch).toBe(2);
     });
 
     it('F2: a new account without quota is not fetched', async () => {

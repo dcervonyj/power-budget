@@ -211,6 +211,13 @@
       "when": 1796235918849,
       "tag": "0029_req-003b_over_budget_evaluation_pending",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796237375476,
+      "tag": "0028_bnk-006_unknown_balance_fetch_cursor",
+      "breakpoints": true
     }
   ]
 }

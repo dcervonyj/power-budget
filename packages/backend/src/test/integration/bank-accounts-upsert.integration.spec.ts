@@ -84,7 +84,7 @@ interface BankAccountRow {
   connection_id: string;
   owner_user_id: string;
   identification_hash: string | null;
-  balance: string;
+  balance: string | null;
 }
 
 async function rows(householdId: HouseholdId) {
@@ -281,5 +281,37 @@ describe('Integration: bank account upsert by identification_hash (BNK-004 D7)',
 
     const after = await rows(A.householdId);
     expect(after.map((r) => r.balance).sort()).toEqual(['700', '800']);
+  });
+
+  it('F14: a first-seen account without a fetched balance is stored and listed as unknown, not 0', async () => {
+    await upsert(A, A.owner, [
+      account({ balanceMinor: null }),
+      account({ externalId: 'legacy-1', identificationHash: undefined, balanceMinor: null }),
+    ]);
+
+    expect((await rows(A.householdId)).map((r) => r.balance)).toEqual([null, null]);
+    const listed = await runInDbScope(
+      { kind: 'household', householdId: A.householdId, userId: A.owner.userId },
+      () => repo.listByConnection(A.owner.connectionId, { householdId: A.householdId }),
+    );
+    expect(listed.map((a) => a.balanceMinor)).toEqual([null, null]);
+  });
+
+  it('F12: stores, returns and clears the fetch cursor of an account', async () => {
+    await upsert(A, A.owner, [account()]);
+    const scope = { householdId: A.householdId };
+    const [row] = await rows(A.householdId);
+    const id = BankAccountId.of(row?.id ?? '');
+    const inScope = <T>(fn: () => Promise<T>): Promise<T> =>
+      runInDbScope({ kind: 'household', householdId: A.householdId, userId: A.owner.userId }, fn);
+
+    expect(await inScope(() => repo.fetchCursor(id, scope))).toBeNull();
+    await inScope(() => repo.saveFetchCursor(id, { key: 'k4', dateFrom: '2026-11-01' }, scope));
+    expect(await inScope(() => repo.fetchCursor(id, scope))).toEqual({
+      key: 'k4',
+      dateFrom: '2026-11-01',
+    });
+    await inScope(() => repo.saveFetchCursor(id, null, scope));
+    expect(await inScope(() => repo.fetchCursor(id, scope))).toBeNull();
   });
 });

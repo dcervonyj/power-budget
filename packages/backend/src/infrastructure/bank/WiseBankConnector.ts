@@ -5,7 +5,10 @@ import type {
   BankConnector,
   FetchBalancesInput,
   FetchTransactionsInput,
+  RequestGate,
 } from '../../domain/bank/ports.js';
+import { CONNECTION_WIDE_REQUEST } from '../../domain/bank/ports.js';
+import type { PsuContext } from '../../domain/bank/entities.js';
 import type {
   BankProvider,
   BankCatalogEntry,
@@ -91,8 +94,14 @@ export class WiseBankConnector implements BankConnector {
   async listAccounts(
     _connectionId: BankConnectionId,
     consent: EncryptedString,
+    _psu?: PsuContext | null,
+    gate?: RequestGate,
   ): Promise<RawBankAccount[]> {
     const apiToken = await this.encryption.decrypt(consent);
+    // Both listing requests are about the whole connection: reserved before each is sent.
+    if (gate !== undefined && !(await gate(CONNECTION_WIDE_REQUEST))) {
+      return [];
+    }
     const profiles = await this.apiRequest<WiseProfile[]>(apiToken, '/v1/profiles');
     const personal = profiles.find((p) => p.type === 'personal');
 
@@ -100,6 +109,9 @@ export class WiseBankConnector implements BankConnector {
       return [];
     }
 
+    if (gate !== undefined && !(await gate(CONNECTION_WIDE_REQUEST))) {
+      return [];
+    }
     const accounts = await this.apiRequest<WiseBorderlessAccount[]>(
       apiToken,
       `/v2/borderless-accounts?profileId=${personal.id}`,

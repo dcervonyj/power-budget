@@ -55,6 +55,13 @@ interface RequestSpec {
  * Typed Enable Banking REST client. Failures surface as the domain errors of
  * plan-banking.md §1.9; neither the JWT, the key nor the response body is logged.
  */
+export interface TransactionPaging {
+  readonly beforePage?: () => Promise<boolean>;
+  readonly resumeKey?: string;
+  /** Key to resume at when `beforePage` stopped the fetch, null when all pages were read. */
+  readonly onResumeKey?: (key: string | null) => void;
+}
+
 export class EnableBankingClient {
   private readonly signer: EnableBankingJwtSigner;
   private readonly baseUrl: string;
@@ -145,19 +152,24 @@ export class EnableBankingClient {
     accountUid: string,
     query: EbTransactionsQuery,
     psu?: EnableBankingPsu,
-    beforePage?: () => Promise<boolean>,
+    paging: TransactionPaging = {},
   ): Promise<readonly EbTransaction[]> {
     const rows: EbTransaction[] = [];
     const seenKeys = new Set<string>();
-    let key: string | undefined;
+    let key: string | undefined = paging.resumeKey;
     for (let page = 0; page < MAX_TRANSACTION_PAGES; page += 1) {
-      if (beforePage !== undefined && !(await beforePage())) {
+      if (paging.beforePage !== undefined && !(await paging.beforePage())) {
+        // Out of budget before this page: tell where to continue (nothing if it is page one).
+        paging.onResumeKey?.(key ?? null);
+
         return rows;
       }
       const response = await this.getTransactionsPage(accountUid, query, key, psu);
       rows.push(...response.transactions);
       const next = response.continuation_key ?? undefined;
       if (next === undefined || next === '') {
+        paging.onResumeKey?.(null);
+
         return rows;
       }
       if (seenKeys.has(next)) {

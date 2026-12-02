@@ -1,0 +1,89 @@
+import { BankAccountId } from '@power-budget/core';
+import type { BankConnectionId, UserId } from '@power-budget/core';
+import type { BankAccount, RawBankAccount } from '../../domain/bank/entities.js';
+import type {
+  BankAccountRepository,
+  FetchCursor,
+  HouseholdScope,
+  RejectedProviderRow,
+} from '../../domain/bank/ports.js';
+import { testUuid } from './testUuid.js';
+
+/** The bank account store of one household, for processor tests that need real state. */
+export class InMemoryBankAccountRepository implements BankAccountRepository {
+  accounts: BankAccount[] = [];
+  readonly cursors = new Map<string, FetchCursor>();
+  readonly ignored = new Map<string, number>();
+  newIgnoredTotal = 0;
+
+  async upsertAll(
+    raws: RawBankAccount[],
+    connectionId: BankConnectionId,
+    _ownerUserId: UserId,
+    scope: HouseholdScope,
+  ): Promise<void> {
+    for (const raw of raws) {
+      const existing = this.accounts.find((a) => a.externalId === raw.externalId);
+      if (existing !== undefined) {
+        // A balance the listing did not fetch (null) never overwrites a known one.
+        this.accounts = this.accounts.map((a) =>
+          a === existing ? { ...a, balanceMinor: raw.balanceMinor ?? a.balanceMinor } : a,
+        );
+        continue;
+      }
+      this.accounts.push({
+        id: BankAccountId.of(testUuid(`acc-${raw.externalId}`)),
+        householdId: scope.householdId,
+        connectionId,
+        externalId: raw.externalId,
+        name: raw.name,
+        iban: raw.iban,
+        currency: raw.currency,
+        balanceMinor: raw.balanceMinor,
+        lastSyncedAt: null,
+        createdAt: new Date('2026-10-05T10:00:00.000Z'),
+      });
+    }
+  }
+
+  async listByConnection(): Promise<BankAccount[]> {
+    return [...this.accounts];
+  }
+
+  async fetchCursor(accountId: BankAccountId): Promise<FetchCursor | null> {
+    return this.cursors.get(accountId) ?? null;
+  }
+
+  async saveFetchCursor(accountId: BankAccountId, cursor: FetchCursor | null): Promise<void> {
+    if (cursor === null) {
+      this.cursors.delete(accountId);
+    } else {
+      this.cursors.set(accountId, cursor);
+    }
+  }
+
+  async ignoredFingerprints(accountId: BankAccountId): Promise<ReadonlySet<string>> {
+    return new Set(
+      [...this.ignored.keys()]
+        .filter((k) => k.startsWith(`${accountId}:`))
+        .map((k) => k.slice(accountId.length + 1)),
+    );
+  }
+
+  async recordIgnoredRows(
+    accountId: BankAccountId,
+    rows: readonly RejectedProviderRow[],
+  ): Promise<number> {
+    let added = 0;
+    for (const row of rows) {
+      const key = `${accountId}:${row.fingerprint}`;
+      if (!this.ignored.has(key)) {
+        added += 1;
+      }
+      this.ignored.set(key, (this.ignored.get(key) ?? 0) + 1);
+    }
+    this.newIgnoredTotal += added;
+
+    return added;
+  }
+}

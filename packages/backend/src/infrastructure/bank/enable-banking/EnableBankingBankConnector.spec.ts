@@ -1,6 +1,7 @@
 import { BankConnectionId, EncryptedString, UserId } from '@power-budget/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { Encryption } from '../../../domain/auth/ports.js';
+import { CONNECTION_WIDE_REQUEST } from '../../../domain/bank/ports.js';
 import {
   BankConsentEndedError,
   BankConsentFlowError,
@@ -473,13 +474,27 @@ describe('EnableBankingBankConnector', () => {
         async (externalId) => {
           asked.push(externalId);
 
-          return false;
+          return externalId === CONNECTION_WIDE_REQUEST;
         },
       );
 
-      expect(asked).toEqual([PKO_UID]);
+      expect(asked).toEqual([CONNECTION_WIDE_REQUEST, PKO_UID]);
       expect(accounts.map((a) => a.balanceMinor)).toEqual([null]);
       expect(calls.some((c) => c.path.endsWith('/balances'))).toBe(false);
+    });
+
+    it('F13: makes no request at all when the gate refuses the session lookup', async () => {
+      const { connector, calls } = setup({});
+
+      const accounts = await connector.listAccounts(
+        CONNECTION,
+        await consentFor(PKO_SESSION),
+        null,
+        async () => false,
+      );
+
+      expect(accounts).toEqual([]);
+      expect(calls).toHaveLength(0);
     });
 
     it('F8: asks the gate before every transactions page and stops when it says no', async () => {

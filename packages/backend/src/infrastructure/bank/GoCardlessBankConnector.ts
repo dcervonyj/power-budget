@@ -4,7 +4,9 @@ import type {
   BankConnector,
   FetchBalancesInput,
   FetchTransactionsInput,
+  RequestGate,
 } from '../../domain/bank/ports.js';
+import type { PsuContext } from '../../domain/bank/entities.js';
 import type {
   BankProvider,
   BankCatalogEntry,
@@ -180,11 +182,20 @@ export class GoCardlessBankConnector implements BankConnector {
   async listAccounts(
     _connectionId: BankConnectionId,
     consent: EncryptedString,
+    _psu?: PsuContext | null,
+    gate?: RequestGate,
   ): Promise<RawBankAccount[]> {
     const payload = await this.decodeConsent(consent);
 
+    // Each account detail is one provider request: reserved before it is sent.
+    const allowed: string[] = [];
+    for (const accountId of payload.accounts) {
+      if (gate === undefined || (await gate(accountId, 'listing'))) {
+        allowed.push(accountId);
+      }
+    }
     const accounts = await Promise.all(
-      payload.accounts.map(async (accountId) => {
+      allowed.map(async (accountId) => {
         const details = await this.request<GcAccountDetails>(
           'GET',
           `/accounts/${accountId}/details/`,
@@ -200,7 +211,8 @@ export class GoCardlessBankConnector implements BankConnector {
           name: details.account.name ?? accountId,
           iban: details.account.iban ?? null,
           currency,
-          balanceMinor: 0n,
+          // The balance is not fetched by the listing: unknown, never 0.
+          balanceMinor: null,
         } satisfies RawBankAccount;
       }),
     );

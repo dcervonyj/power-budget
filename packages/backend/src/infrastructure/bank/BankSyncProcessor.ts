@@ -11,7 +11,9 @@ import type {
   BankConnector,
   RejectedProviderRow,
   RequestGate,
+  RequestKind,
 } from '../../domain/bank/ports.js';
+import { CONNECTION_WIDE_REQUEST } from '../../domain/bank/ports.js';
 import type {
   BankAccount,
   BankConnection,
@@ -32,6 +34,18 @@ import {
 import { validPsu } from '../../domain/bank/psu.js';
 import { QUEUE_BANK_SYNC, WORKER_DRAIN_DELAY_SECONDS } from '../queue/queue.constants.js';
 import { bullmqBackoffStrategy } from '../queue/retry-config.js';
+
+type RawAccountLike = Pick<RawBankAccount, 'externalId'>;
+
+/** The listing requests of one run: who was known before it, and how many requests it made. */
+class ListingRequests {
+  wide = 0;
+  readonly perAccount = new Map<string, number>();
+  readonly calls: string[] = [];
+  listed: ReadonlySet<string> | null = null;
+
+  constructor(readonly known: readonly BankAccount[]) {}
+}
 
 export interface BankSyncJobPayload {
   readonly connectionId: BankConnectionId;
@@ -110,26 +124,32 @@ export class BankSyncProcessor extends WorkerHost {
     let skipped = 0;
 
     try {
-      // Every provider request is reserved on its own, just before it is made (F8/F9). An
-      // unattended sync fetches no balance: its quota is for the transactions (4 per day).
-      const balanceCalls: string[] = [];
-      const accounts = await this.listAccounts(connector, connection, psu ?? null, {
-        gate: (externalId) =>
-          this.balanceGate(externalId, knownAccounts, connection, runOptions, balanceCalls),
-        calls: balanceCalls,
-      });
-
-      await this.bankAccountRepo.upsertAll(accounts, connectionId, connection.userId, scope);
+      // Every provider request is reserved on its own, just before it is made (F2/F8/F9/F13). An
+      // unattended sync of known accounts asks the provider for no listing and no balance: its
+      // quota is for the transactions. Accounts are discovered by an attended sync, or by the
+      // first sync of a connection that has none (nothing to reserve against yet: charged below).
+      const discovery = knownAccounts.length === 0;
+      const listed = runOptions.attended || discovery;
+      const listing = new ListingRequests(knownAccounts);
+      if (listed) {
+        const accounts = await this.listAccounts(connector, connection, psu ?? null, {
+          gate: (externalId, kind = 'listing') =>
+            this.listingGate(externalId, kind, listing, connection, runOptions),
+          calls: listing.calls,
+        });
+        await this.bankAccountRepo.upsertAll(accounts, connectionId, connection.userId, scope);
+        await this.chargeDiscovered(accounts, listing, connection, runOptions, scope);
+        listing.listed = new Set(accounts.map((a) => a.externalId));
+      }
 
       const dbAccounts = await this.bankAccountRepo.listByConnection(connectionId, scope);
-      for (const rawAccount of accounts) {
-        const dbAccount = dbAccounts.find((a) => a.externalId === rawAccount.externalId);
-        if (dbAccount === undefined) {
+      for (const dbAccount of dbAccounts) {
+        if (listing.listed !== null && !listing.listed.has(dbAccount.externalId)) {
           continue;
         }
 
         const fetched = await this.syncAccount(connector, connection, dbAccount, {
-          externalId: rawAccount.externalId,
+          externalId: dbAccount.externalId,
           dateFrom: sinceDt,
           psu: psu ?? null,
           options: runOptions,
@@ -215,25 +235,89 @@ export class BankSyncProcessor extends WorkerHost {
     }
   }
 
-  /** Reserves the balance request of one account: attended runs only, known accounts only. */
-  private async balanceGate(
+  /**
+   * Reserves a listing request. Connection-wide (a session or profile lookup): an attended run
+   * records it against every known account, discovery allows it; per account (a balance, an
+   * account detail): an attended run records it against that account. An unattended run never
+   * lists known accounts (the listing is skipped), so nothing else is allowed.
+   */
+  private async listingGate(
     externalId: string,
-    known: readonly BankAccount[],
+    kind: RequestKind,
+    listing: ListingRequests,
     connection: BankConnection,
     options: SyncRunStartOptions,
-    calls: string[],
   ): Promise<boolean> {
-    const account = known.find((a) => a.externalId === externalId);
-    if (account === undefined || !options.attended) {
+    if (externalId === CONNECTION_WIDE_REQUEST) {
+      listing.wide += 1;
+      for (const account of listing.known) {
+        if (options.attended) {
+          listing.calls.push(await this.recordAttended(account.id, connection));
+        }
+      }
+
+      return options.attended || listing.known.length === 0;
+    }
+    const account = listing.known.find((a) => a.externalId === externalId);
+    if (account === undefined) {
+      // A first-seen account: its detail request is charged once it exists (chargeDiscovered); its
+      // balance is never requested (unknown until a later attended sync).
+      if (kind !== 'listing' || !(listing.known.length === 0 || options.attended)) {
+        return false;
+      }
+      listing.perAccount.set(externalId, (listing.perAccount.get(externalId) ?? 0) + 1);
+
+      return true;
+    }
+    if (!options.attended) {
       return false;
     }
-    const call = await this.reserve(account.id, connection, options);
-    if (call === null) {
-      return false;
-    }
-    calls.push(call);
+    listing.calls.push(await this.recordAttended(account.id, connection));
 
     return true;
+  }
+
+  /** The listing counted against every account it returned that did not exist before it. */
+  private async chargeDiscovered(
+    accounts: readonly RawAccountLike[],
+    listing: ListingRequests,
+    connection: BankConnection,
+    options: SyncRunStartOptions,
+    scope: { householdId: HouseholdId },
+  ): Promise<void> {
+    const dbAccounts = await this.bankAccountRepo.listByConnection(connection.id, scope);
+    for (const raw of accounts) {
+      const isNew = listing.known.every((a) => a.externalId !== raw.externalId);
+      const db = dbAccounts.find((a) => a.externalId === raw.externalId);
+      if (!isNew || db === undefined) {
+        continue;
+      }
+      const requests = listing.wide + (listing.perAccount.get(raw.externalId) ?? 0);
+      for (let i = 0; i < requests; i += 1) {
+        await this.fetchLedger.record(this.entryOf(db.id, connection, options.attended));
+      }
+    }
+  }
+
+  private async recordAttended(
+    accountId: BankAccountId,
+    connection: BankConnection,
+  ): Promise<string> {
+    return this.fetchLedger.record(this.entryOf(accountId, connection, true));
+  }
+
+  private entryOf(accountId: BankAccountId, connection: BankConnection, attended: boolean) {
+    return {
+      householdId: connection.householdId,
+      accountId,
+      connectionId: connection.id,
+      at: this.now(),
+      callKind: 'transactions' as const,
+      attended,
+      httpStatus: null,
+      errorCode: null,
+      syncRunId: null,
+    };
   }
 
   private async syncAccount(
@@ -255,13 +339,21 @@ export class BankSyncProcessor extends WorkerHost {
     const denial = { denied: false };
     const rejected: RejectedProviderRow[] = [];
     const quarantined = await this.bankAccountRepo.ignoredFingerprints(dbAccount.id, request.scope);
+    // A previous run that ran out of budget mid-pagination continues at the page it stopped before.
+    const cursor = await this.bankAccountRepo.fetchCursor(dbAccount.id, request.scope);
+    const dateFrom = cursor === null ? request.dateFrom : new Date(cursor.dateFrom);
+    const resume: { key: string | null | undefined } = { key: undefined };
     let rows: RawTransaction[];
     try {
       rows = await connector.fetchTransactions({
         account: { externalId: request.externalId },
         consent: connection.encryptedConsent,
-        dateFrom: request.dateFrom,
+        dateFrom,
         strategy: 'default',
+        resumeKey: cursor?.key,
+        onResumeKey: (key) => {
+          resume.key = key;
+        },
         psu: request.psu,
         onRejectedRow: (rejection) => rejected.push(rejection),
         quarantined,
@@ -282,6 +374,15 @@ export class BankSyncProcessor extends WorkerHost {
       householdId: connection.householdId,
       ownerUserId: connection.userId,
     });
+    if (resume.key !== undefined) {
+      await this.bankAccountRepo.saveFetchCursor(
+        dbAccount.id,
+        resume.key === null
+          ? null
+          : { key: resume.key, dateFrom: dateFrom.toISOString().slice(0, 10) },
+        request.scope,
+      );
+    }
 
     return { rows: rows.length, newRejected, incomplete: denial.denied };
   }
@@ -332,17 +433,7 @@ export class BankSyncProcessor extends WorkerHost {
     connection: BankConnection,
     options: SyncRunStartOptions,
   ): Promise<string | null> {
-    const entry = {
-      householdId: connection.householdId,
-      accountId,
-      connectionId: connection.id,
-      at: this.now(),
-      callKind: 'transactions' as const,
-      attended: options.attended,
-      httpStatus: null,
-      errorCode: null,
-      syncRunId: null,
-    };
+    const entry = this.entryOf(accountId, connection, options.attended);
     if (options.attended) {
       return this.fetchLedger.record(entry);
     }

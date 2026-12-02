@@ -64,7 +64,16 @@ export interface BankConnector {
  * Asked before every provider request that touches one account (a balance call, each page of
  * transactions). False: the request must not be made (no quota); the connector skips it.
  */
-export type RequestGate = (accountExternalId: string) => Promise<boolean>;
+/**
+ * The gate argument for a request that is about the whole connection (a listing), not one
+ * account: allowed for an attended run, or while the connection has no account yet (discovery).
+ */
+export const CONNECTION_WIDE_REQUEST = '*';
+
+/** What a gated request is for: a balance is never fetched for an account that does not exist yet. */
+export type RequestKind = 'listing' | 'balance' | 'transactions';
+
+export type RequestGate = (accountExternalId: string, kind?: RequestKind) => Promise<boolean>;
 
 export interface FetchTransactionsInput {
   readonly account: BankAccountRef;
@@ -78,11 +87,24 @@ export interface FetchTransactionsInput {
    */
   readonly onRejectedRow?: (rejection: RejectedProviderRow) => void;
   readonly gate?: RequestGate;
+  /** Continuation key of the page a previous, budget-limited fetch stopped before. */
+  readonly resumeKey?: string;
+  /**
+   * Called when the fetch ends: the key to resume at when the gate stopped it before a page,
+   * null when every page was fetched (nothing to resume).
+   */
+  readonly onResumeKey?: (key: string | null) => void;
   /** Fingerprints of rows already quarantined for this account: skipped before mapping. */
   readonly quarantined?: ReadonlySet<string>;
 }
 
 /** A provider row that failed mapping. No row content: `reason` is a fixed, PII-free message. */
+/** Resume point of a transactions fetch: the page key, bound to the date window it was made for. */
+export interface FetchCursor {
+  readonly key: string;
+  readonly dateFrom: string;
+}
+
 export interface RejectedProviderRow {
   readonly index: number;
   readonly reason: string;
@@ -151,6 +173,13 @@ export interface BankAccountRepository {
     scope: HouseholdScope,
   ): Promise<void>;
   listByConnection(connectionId: BankConnectionId, scope: HouseholdScope): Promise<BankAccount[]>;
+  /** Where the account's last budget-limited fetch stopped, null when none is pending. */
+  fetchCursor(accountId: BankAccountId, scope: HouseholdScope): Promise<FetchCursor | null>;
+  saveFetchCursor(
+    accountId: BankAccountId,
+    cursor: FetchCursor | null,
+    scope: HouseholdScope,
+  ): Promise<void>;
   /** The fingerprints quarantined for the account (see `recordIgnoredRows`). */
   ignoredFingerprints(
     accountId: BankAccountId,

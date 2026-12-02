@@ -294,9 +294,10 @@ export const bankAccounts = pgTable(
     name: varchar('name', { length: 255 }).notNull(),
     iban: varchar('iban', { length: 34 }),
     currency: char('currency', { length: 3 }).notNull(),
-    balanceMinor: bigint('balance_minor', { mode: 'bigint' })
-      .notNull()
-      .default(sql`0`),
+    // BNK-006: null = the balance was never fetched (unknown, never shown as 0).
+    balanceMinor: bigint('balance_minor', { mode: 'bigint' }).default(sql`0`),
+    // BNK-006: where a transactions fetch that ran out of PSD2 budget resumes (same date window).
+    fetchCursor: jsonb('fetch_cursor').$type<{ key: string; dateFrom: string } | null>(),
     lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
     // BNK-003 (bank v2). identificationHash is the stable per-household key (NULL for rows that
     // predate it and for manual accounts); providerAccountUid changes with every session.

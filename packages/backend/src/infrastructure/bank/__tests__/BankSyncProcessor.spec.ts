@@ -77,6 +77,8 @@ describe('BankSyncProcessor', () => {
     connector.listAccounts.mockResolvedValue([]);
     bankAccountRepo.upsertAll.mockResolvedValue(undefined);
     bankAccountRepo.ignoredFingerprints.mockResolvedValue(new Set());
+    bankAccountRepo.fetchCursor.mockResolvedValue(null);
+    bankAccountRepo.saveFetchCursor.mockResolvedValue(undefined);
     bankAccountRepo.listByConnection.mockResolvedValue([]);
     ingestUseCase.execute.mockResolvedValue(undefined);
 
@@ -320,6 +322,7 @@ describe('BankSyncProcessor', () => {
       strategy: 'default',
       psu: null,
       onRejectedRow: expect.any(Function),
+      onResumeKey: expect.any(Function),
       quarantined: new Set(),
       gate: expect.any(Function),
     });

@@ -76,7 +76,8 @@ export interface BankAccount {
   readonly name: string;
   readonly iban: string | null;
   readonly currency: string;
-  readonly balanceMinor: bigint;
+  /** Null: the balance was never fetched, so it is unknown (never shown as 0). */
+  readonly balanceMinor: bigint | null;
   readonly lastSyncedAt: Date | null;
   readonly createdAt: Date;
 }
@@ -97,7 +98,8 @@ interface AccountBase {
 export interface ConnectedAccount extends AccountBase {
   readonly kind: 'bank';
   readonly connectionId: BankConnectionId;
-  readonly balance: Money;
+  /** Null for a bank account whose balance was never fetched. */
+  readonly balance: Money | null;
   readonly lastSyncedAt: Date | null;
 }
 

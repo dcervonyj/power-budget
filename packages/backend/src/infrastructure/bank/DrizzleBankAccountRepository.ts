@@ -7,6 +7,7 @@ import type { BankConnectionId, UserId } from '@power-budget/core';
 import type { BankAccount, RawBankAccount } from '../../domain/bank/entities.js';
 import type {
   BankAccountRepository,
+  FetchCursor,
   HouseholdScope,
   RejectedProviderRow,
 } from '../../domain/bank/ports.js';
@@ -38,6 +39,36 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
     for (const account of legacy) {
       await this.upsertLegacy(account, connectionId, ownerUserId, scope);
     }
+  }
+
+  async fetchCursor(accountId: BankAccountId, scope: HouseholdScope): Promise<FetchCursor | null> {
+    const [account] = await this.db
+      .select({ cursor: schema.bankAccounts.fetchCursor })
+      .from(schema.bankAccounts)
+      .where(
+        and(
+          eq(schema.bankAccounts.id, accountId),
+          eq(schema.bankAccounts.householdId, scope.householdId),
+        ),
+      );
+
+    return account?.cursor ?? null;
+  }
+
+  async saveFetchCursor(
+    accountId: BankAccountId,
+    cursor: FetchCursor | null,
+    scope: HouseholdScope,
+  ): Promise<void> {
+    await this.db
+      .update(schema.bankAccounts)
+      .set({ fetchCursor: cursor })
+      .where(
+        and(
+          eq(schema.bankAccounts.id, accountId),
+          eq(schema.bankAccounts.householdId, scope.householdId),
+        ),
+      );
   }
 
   async ignoredFingerprints(
@@ -202,7 +233,7 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
       name: a.name,
       iban: a.iban,
       currency: a.currency,
-      balanceMinor: a.balanceMinor ?? 0n,
+      balanceMinor: a.balanceMinor,
       identificationHash: hash,
       providerAccountUid: hash === null ? null : a.externalId,
     };

@@ -23,6 +23,7 @@ import type {
   FetchTransactionsInput,
   RequestGate,
 } from '../../../domain/bank/ports.js';
+import { CONNECTION_WIDE_REQUEST } from '../../../domain/bank/ports.js';
 import type { EbAspsp, EbSession } from './EnableBankingDtos.js';
 import type { EnableBankingClient, EnableBankingPsu } from './EnableBankingClient.js';
 import { EnableBankingConsentState } from './EnableBankingConsentState.js';
@@ -127,12 +128,16 @@ export class EnableBankingBankConnector implements BankConnector {
   ): Promise<RawBankAccount[]> {
     const payload = await this.decodeConsent(consent);
     const exponents = await this.exponentSource.load();
+    // The session lookup is a provider request about the connection: reserved like any other.
+    if (gate !== undefined && !(await gate(CONNECTION_WIDE_REQUEST))) {
+      return [];
+    }
     const session = await this.client.getSession(payload.sessionId);
     // A session can answer 200 with an ended status: the consent is over, not the sync broken.
     this.assertConsentLive(session);
     const accounts: RawBankAccount[] = [];
     for (const account of session.accounts) {
-      if (gate !== undefined && !(await gate(account.uid))) {
+      if (gate !== undefined && !(await gate(account.uid, 'balance'))) {
         accounts.push(mapAccount(account, null));
         continue;
       }
@@ -151,7 +156,11 @@ export class EnableBankingBankConnector implements BankConnector {
       input.account.externalId,
       { dateFrom: input.dateFrom.toISOString().slice(0, 10), strategy: input.strategy },
       await this.psuOf(payload, input.psu),
-      input.gate === undefined ? undefined : () => this.gateOf(input),
+      {
+        beforePage: input.gate === undefined ? undefined : () => this.gateOf(input),
+        resumeKey: input.resumeKey,
+        onResumeKey: input.onResumeKey,
+      },
     );
 
     // Scheduled rows are not transactions yet: drop them on the wire status, before mapping.
