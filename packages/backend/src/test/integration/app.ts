@@ -12,17 +12,17 @@ export const TEST_JWT_SECRET = 'integration-test-jwt-secret';
  * Tests talk to it with `app.inject(...)`; no port is opened.
  */
 export async function createTestApp(
-  env: Readonly<Record<string, string>> = {},
+  env: Readonly<Record<string, string | undefined>> = {},
 ): Promise<NestFastifyApplication> {
   process.env['JWT_SECRET'] = TEST_JWT_SECRET;
   process.env['KEK_BASE64'] ??= Buffer.alloc(32).toString('base64');
   process.env['RESEND_API_KEY'] ??= 're_test_placeholder';
   process.env['APP_BASE_URL'] ??= 'http://localhost:3000';
 
-  // `env` overrides (a production-mode boot, say) only apply while the app boots: AppConfig
+  // `env` overrides (a production-mode boot, say; `undefined` unsets a variable) only apply while the app boots: AppConfig
   // is read during init, so the process env is restored right after.
   const previous = Object.fromEntries(Object.keys(env).map(keyAndValue));
-  Object.assign(process.env, env);
+  restoreEnv(env);
   try {
     const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter(), {
       logger: ['error', 'warn'],

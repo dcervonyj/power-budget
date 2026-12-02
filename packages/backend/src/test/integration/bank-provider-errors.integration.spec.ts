@@ -45,7 +45,7 @@ describe('bank provider errors and the mock switch (CLN-092, real app)', () => {
     app = await createTestApp();
     prodApp = await createTestApp({
       NODE_ENV: 'production',
-      BANK_MOCK_ENABLED: '',
+      BANK_MOCK_ENABLED: undefined,
       JWT_SECRET: `${TEST_JWT_SECRET}-padded-to-pass-the-production-length-rule`,
     });
   });
