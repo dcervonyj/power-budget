@@ -15,6 +15,8 @@ interface Challenge {
 }
 
 const BUTTON_WIDTH = 320;
+/** The API nonce lives 10 minutes; fetch a new one well before that, even on a throttled tab. */
+export const CHALLENGE_REFRESH_MS = 8 * 60 * 1000;
 
 const SECTION_STYLE: React.CSSProperties = {
   display: 'flex',
@@ -54,9 +56,14 @@ export function GoogleSignInButton({
         setChallenge(next);
       }
     });
+    // A page left open must not offer an expired nonce: renew it before the API drops it.
+    const timer = window.setTimeout(() => {
+      setRound((current) => current + 1);
+    }, CHALLENGE_REFRESH_MS);
 
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, [round]);
 

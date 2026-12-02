@@ -42,6 +42,7 @@ function identity(overrides: Partial<GoogleIdentity> = {}): GoogleIdentity {
     subject: 'google-sub-1',
     email: 'alice@example.com',
     emailVerified: true,
+    hostedDomain: 'example.com',
     nonce: 'nonce-1',
     ...overrides,
   };
@@ -67,7 +68,16 @@ describe('LoginWithGoogleUseCase', () => {
     nonceStore.exists.mockResolvedValue(true);
     nonceStore.consume.mockResolvedValue(true);
     authMethodRepo.findUserIdByGoogleSubject.mockResolvedValue(null);
-    authMethodRepo.findGoogleSubjectOfUser.mockResolvedValue(null);
+    // Stateful like the table: a link is visible to the next read.
+    const linked: { subject: string | null } = { subject: null };
+    authMethodRepo.findGoogleSubjectOfUser.mockImplementation(() =>
+      Promise.resolve(linked.subject),
+    );
+    authMethodRepo.linkGoogle.mockImplementation((_userId, subject) => {
+      linked.subject = subject;
+
+      return Promise.resolve();
+    });
     userRepo.findByEmail.mockResolvedValue(null);
     loginPolicy.assertSecondFactor.mockResolvedValue(undefined);
     loginPolicy.issueSession.mockResolvedValue({
@@ -143,6 +153,44 @@ describe('LoginWithGoogleUseCase', () => {
 
     await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(InvalidCredentialsError);
     expect(authMethodRepo.linkGoogle).not.toHaveBeenCalled();
+  });
+
+  it('refuses to link by an email Google is not authoritative for (no gmail.com, no hd)', async () => {
+    verifier.verify.mockResolvedValue(identity({ hostedDomain: null }));
+    userRepo.findByEmail.mockResolvedValue(makeUser());
+
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(
+      GoogleAccountLinkUnverifiedError,
+    );
+    expect(authMethodRepo.linkGoogle).not.toHaveBeenCalled();
+  });
+
+  it('refuses to link when the hd claim is another domain than the email', async () => {
+    verifier.verify.mockResolvedValue(identity({ hostedDomain: 'other.org' }));
+    userRepo.findByEmail.mockResolvedValue(makeUser());
+
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(
+      GoogleAccountLinkUnverifiedError,
+    );
+  });
+
+  it('links a gmail.com address without an hd claim', async () => {
+    verifier.verify.mockResolvedValue(identity({ email: 'alice@gmail.com', hostedDomain: null }));
+    userRepo.findByEmail.mockResolvedValue(makeUser({ email: 'alice@gmail.com' }));
+
+    await useCase.execute({ idToken: 't' });
+
+    expect(authMethodRepo.linkGoogle).toHaveBeenCalledWith(USER_ID, 'google-sub-1');
+  });
+
+  it('fails when a concurrent link left another Google subject on the user', async () => {
+    userRepo.findByEmail.mockResolvedValue(makeUser());
+    authMethodRepo.findGoogleSubjectOfUser
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue('winner-sub');
+
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(InvalidCredentialsError);
+    expect(loginPolicy.issueSession).not.toHaveBeenCalled();
   });
 
   it('creates a verified user, household and Google link for a new email', async () => {

@@ -45,6 +45,7 @@ export class JoseGoogleIdentityVerifier implements GoogleIdentityVerifier {
         email: typeof payload['email'] === 'string' ? payload['email'].trim().toLowerCase() : '',
         // Strictly the boolean true: a string or a missing claim is not a verified email.
         emailVerified: payload['email_verified'] === true,
+        hostedDomain: typeof payload['hd'] === 'string' ? payload['hd'].toLowerCase() : null,
         nonce: typeof payload['nonce'] === 'string' ? payload['nonce'] : null,
       };
     } catch {

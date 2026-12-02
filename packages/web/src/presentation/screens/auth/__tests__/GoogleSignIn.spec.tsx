@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { darkTheme } from '@power-budget/design-tokens';
 import { ThemeProvider } from '../../../components/ThemeContext.js';
 import { LoginScreen } from '../LoginScreen.js';
+import { CHALLENGE_REFRESH_MS } from '../GoogleSignInButton.js';
 import { tokenStore } from '../../../../composition.js';
 import { spyOnApiClient } from '../../../../test/apiClientSpies.js';
 import type {
@@ -176,5 +177,65 @@ describe('Login: Continue with Google', () => {
         'An account with this email already exists. Log in with your password.',
       ),
     ).toBeTruthy();
+  });
+
+  it('keeps the Google token after a wrong authenticator code so the corrected code retries it', async () => {
+    const google = installFakeGoogle();
+    mockGoogleConfig(true);
+    renderLogin();
+    await waitFor(() => {
+      expect(google.initialize).toHaveBeenCalled();
+    });
+    api.post.mockRejectedValueOnce(apiError(403, 'requires_totp'));
+    google.initialize.mock.calls[0]?.[0].callback({ credential: 'google-id-token' });
+    const totp = await screen.findByLabelText('Authenticator code');
+    api.post.mockRejectedValueOnce(apiError(401, 'totp_invalid'));
+    fireEvent.change(totp, { target: { value: '000000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/auth/google', {
+        idToken: 'google-id-token',
+        totp: '000000',
+      });
+    });
+    api.post.mockResolvedValueOnce({
+      status: 201,
+      data: { accessToken: 'a', refreshToken: 'r' },
+      headers: {},
+    });
+
+    fireEvent.change(await screen.findByLabelText('Authenticator code'), {
+      target: { value: '123456' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/auth/google', {
+        idToken: 'google-id-token',
+        totp: '123456',
+      });
+    });
+    expect(api.post).not.toHaveBeenCalledWith('/auth/login', expect.anything());
+  });
+
+  it('fetches a fresh nonce before the old one expires', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const google = installFakeGoogle();
+      mockGoogleConfig(true);
+      renderLogin();
+      await waitFor(() => {
+        expect(google.initialize).toHaveBeenCalledTimes(1);
+      });
+      api.post.mockResolvedValue({ status: 200, data: { nonce: 'second-nonce' }, headers: {} });
+
+      await vi.advanceTimersByTimeAsync(CHALLENGE_REFRESH_MS + 1000);
+
+      await waitFor(() => {
+        expect(google.initialize.mock.calls.at(-1)?.[0]).toMatchObject({ nonce: 'second-nonce' });
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

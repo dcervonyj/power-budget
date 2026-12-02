@@ -26,13 +26,25 @@ export interface LoginWithGoogleInput {
 
 export type LoginWithGoogleOutput = SessionTokens;
 
+const GOOGLE_CONSUMER_DOMAIN = '@gmail.com';
+
+/** Google is the authority on a gmail.com address or on a Workspace domain it reports as `hd`. */
+function isGoogleAuthoritative(identity: GoogleIdentity): boolean {
+  if (identity.email.endsWith(GOOGLE_CONSUMER_DOMAIN)) {
+    return true;
+  }
+
+  return identity.hostedDomain !== null && identity.email.endsWith(`@${identity.hostedDomain}`);
+}
+
 /**
  * Google sign-in / sign-up from a Google ID token (CLN-001 / audit C2: the first version
  * trusted a stub provider). The token must be genuine (signature, iss, aud, exp: see
  * GoogleIdentityVerifier), carry a nonce this API issued (one use, replay protection), and
  * `email_verified`. Then, in order:
  *  1. a user already linked to this Google `sub` signs in;
- *  2. else a user with this verified email is linked to the `sub`, unless that account has a
+ *  2. else a user with this verified email is linked to the `sub` if Google is authoritative for
+ *     that address (gmail.com or the `hd` Workspace domain), unless that account has a
  *     password and an email nobody verified (someone could have registered another person's
  *     address): then 409 and the user signs in with the password;
  *  3. else a new user and household are created, email marked verified.
@@ -90,18 +102,28 @@ export class LoginWithGoogleUseCase {
       return this.createUserWithHousehold(identity);
     }
 
-    return this.linkExistingUser(existing, identity.subject);
+    return this.linkExistingUser(existing, identity);
   }
 
-  private async linkExistingUser(user: User, subject: string): Promise<User> {
+  private async linkExistingUser(user: User, identity: GoogleIdentity): Promise<User> {
     const otherSubject = await this.authMethodRepo.findGoogleSubjectOfUser(user.id);
-    if (otherSubject !== null && otherSubject !== subject) {
+    if (otherSubject !== null && otherSubject !== identity.subject) {
       throw new InvalidCredentialsError();
+    }
+    // Only an email Google itself vouches for may claim an existing account. Any other
+    // address can change owner after Google verified it (domain resale), so the user must
+    // prove the account with the password first.
+    if (!isGoogleAuthoritative(identity)) {
+      throw new GoogleAccountLinkUnverifiedError();
     }
     if (user.emailVerifiedAt === null && user.passwordHash !== null) {
       throw new GoogleAccountLinkUnverifiedError();
     }
-    await this.authMethodRepo.linkGoogle(user.id, subject);
+    await this.authMethodRepo.linkGoogle(user.id, identity.subject);
+    // The DB allows one Google subject per user; of two concurrent links only one row wins.
+    if ((await this.authMethodRepo.findGoogleSubjectOfUser(user.id)) !== identity.subject) {
+      throw new InvalidCredentialsError();
+    }
 
     return user;
   }

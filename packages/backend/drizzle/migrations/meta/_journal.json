@@ -176,6 +176,13 @@
       "when": 1793237787488,
       "tag": "0024_cln-073_interesting_currencies",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796218758088,
+      "tag": "0025_req-001_google_one_per_user",
+      "breakpoints": true
     }
   ]
 }

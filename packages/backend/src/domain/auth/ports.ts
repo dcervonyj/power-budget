@@ -102,6 +102,8 @@ export interface GoogleIdentity {
   readonly subject: string;
   readonly email: string;
   readonly emailVerified: boolean;
+  /** The `hd` claim (Google Workspace domain); null for a consumer account. */
+  readonly hostedDomain: string | null;
   /** The `nonce` claim; null when the token carries none. */
   readonly nonce: string | null;
 }

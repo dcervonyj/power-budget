@@ -66,6 +66,7 @@ describe('JoseGoogleIdentityVerifier', () => {
       subject: 'sub-1',
       email: 'alice@example.com',
       emailVerified: true,
+      hostedDomain: null,
       nonce: 'n-1',
     });
   });
@@ -141,6 +142,12 @@ describe('JoseGoogleIdentityVerifier', () => {
 
     expect(asString.emailVerified).toBe(false);
     expect(missing.emailVerified).toBe(false);
+  });
+
+  it('reports the Workspace domain from the hd claim, lower-cased', async () => {
+    const result = await verifier.verify(await token({ claims: { hd: 'Example.com' } }));
+
+    expect(result.hostedDomain).toBe('example.com');
   });
 
   it('returns a null nonce when the token has none', async () => {

@@ -32,6 +32,7 @@ interface TokenOptions {
   readonly sub?: string;
   readonly nonce?: string | null;
   readonly emailVerified?: boolean;
+  readonly hd?: string;
   readonly aud?: string;
   readonly exp?: string | number;
   readonly key?: CryptoKey;
@@ -96,6 +97,9 @@ describe('Google sign-in (real app, local JWKS)', () => {
       email: options.email ?? 'new.user@example.com',
       email_verified: options.emailVerified ?? true,
     };
+    if (options.hd !== undefined) {
+      claims['hd'] = options.hd;
+    }
     if (options.nonce !== null) {
       claims['nonce'] = options.nonce;
     }
@@ -190,11 +194,51 @@ describe('Google sign-in (real app, local JWKS)', () => {
       registered.userId,
     ]);
 
-    const res = await googleLogin(await googleToken({ email: 'linked@example.com', sub: 'sub-l' }));
+    const res = await googleLogin(
+      await googleToken({ email: 'linked@example.com', sub: 'sub-l', hd: 'example.com' }),
+    );
 
     expect(res.statusCode).toBe(201);
     expect(res.json<AuthResponse>().userId).toBe(registered.userId);
     expect(await countUsers('linked@example.com')).toBe(1);
+  });
+
+  it('does not link a verified account by an email Google is not authoritative for', async () => {
+    const registered = await register('resold@example.com');
+    await getPool().query('UPDATE users SET email_verified_at = now() WHERE id = $1', [
+      registered.userId,
+    ]);
+
+    const res = await googleLogin(await googleToken({ email: 'resold@example.com', sub: 'sub-r' }));
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ code: 'google_account_link_unverified' });
+    const links = await getPool().query('SELECT 1 FROM auth_methods WHERE user_id = $1', [
+      registered.userId,
+    ]);
+    expect(links.rowCount).toBe(0);
+  });
+
+  it('keeps one Google subject per user when two sign-ins race', async () => {
+    const registered = await register('race@example.com');
+    await getPool().query('UPDATE users SET email_verified_at = now() WHERE id = $1', [
+      registered.userId,
+    ]);
+    const first = await googleToken({ email: 'race@example.com', sub: 'sub-a', hd: 'example.com' });
+    const second = await googleToken({
+      email: 'race@example.com',
+      sub: 'sub-b',
+      hd: 'example.com',
+    });
+
+    const results = await Promise.all([googleLogin(first), googleLogin(second)]);
+
+    expect(results.filter((res) => res.statusCode === 201)).toHaveLength(1);
+    const links = await getPool().query(
+      "SELECT provider_subject FROM auth_methods WHERE user_id = $1 AND kind = 'google'",
+      [registered.userId],
+    );
+    expect(links.rowCount).toBe(1);
   });
 
   it('does not take over a password account whose email was never verified (409)', async () => {
@@ -225,7 +269,7 @@ describe('Google sign-in (real app, local JWKS)', () => {
       payload: { code: generateSync({ secret }) },
     });
     expect(verify.statusCode).toBe(204);
-    const token = await googleToken({ email: 'totp@example.com', sub: 'sub-t' });
+    const token = await googleToken({ email: 'totp@example.com', sub: 'sub-t', hd: 'example.com' });
 
     const without = await googleLogin(token);
     expect(without.statusCode).toBe(403);

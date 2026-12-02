@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "auth_methods_google_user_unique" ON "auth_methods" USING btree ("user_id") WHERE kind = 'google';

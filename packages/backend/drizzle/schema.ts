@@ -124,6 +124,10 @@ export const authMethods = pgTable(
     uniqueIndex('auth_methods_google_unique')
       .on(t.kind, t.providerSubject)
       .where(sql`kind = 'google'`),
+    // One Google account per user: a concurrent link of a second subject cannot succeed.
+    uniqueIndex('auth_methods_google_user_unique')
+      .on(t.userId)
+      .where(sql`kind = 'google'`),
   ],
 );
 

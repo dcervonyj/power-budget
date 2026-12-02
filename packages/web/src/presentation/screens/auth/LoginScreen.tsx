@@ -58,7 +58,11 @@ export function LoginScreen(): React.JSX.Element {
         setGoogleToken(idToken);
         setShowTotp(true);
       } else {
-        setGoogleToken(null);
+        // A mistyped or throttled code is retryable with the same token (the server spends the
+        // nonce only after the second factor passed); anything else needs a fresh Google token.
+        if (outcome !== 'invalidTotp' && outcome !== 'tooManyAttempts') {
+          setGoogleToken(null);
+        }
         setLoginError(outcome);
       }
     } finally {
