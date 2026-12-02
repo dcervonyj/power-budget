@@ -1,17 +1,28 @@
 import React, { useEffect } from 'react';
 import { observer } from 'mobx-react-lite';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { Bank } from '../../../application/bank/BankConnectionsStore.js';
 import { bankConnectionsStore } from '../../../infrastructure/index.js';
-import type { AppStackParamList } from '../../navigation/types.js';
+import type { AppStackScreenProps } from '../../navigation/types.js';
 import { AddBankView } from './bank/AddBankView.js';
 
-type Props = NativeStackScreenProps<AppStackParamList, 'AddBankConnection'>;
-
 /** Add a bank: the catalogue, then the consent in the system browser; back to the list when done. */
-export const AddBankConnectionScreen = observer(function AddBankConnectionScreen({
+export function AddBankConnectionScreen({
   navigation,
-}: Props): React.JSX.Element {
+}: AppStackScreenProps<'AddBankConnection'>): React.JSX.Element {
+  return (
+    <AddBankContainer
+      onConnected={() => {
+        navigation.navigate('BankConnections');
+      }}
+    />
+  );
+}
+
+const AddBankContainer = observer(function AddBankContainer({
+  onConnected,
+}: {
+  readonly onConnected: () => void;
+}): React.JSX.Element {
   useEffect(() => {
     bankConnectionsStore.dismissOutcome();
     void bankConnectionsStore.loadCatalogue();
@@ -20,7 +31,7 @@ export const AddBankConnectionScreen = observer(function AddBankConnectionScreen
   async function pick(bank: Bank): Promise<void> {
     await bankConnectionsStore.connect(bank);
     if (bankConnectionsStore.outcome === 'ok') {
-      navigation.navigate('BankConnections');
+      onConnected();
     }
   }
 

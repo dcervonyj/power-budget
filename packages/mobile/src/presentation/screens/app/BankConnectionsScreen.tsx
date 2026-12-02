@@ -1,16 +1,27 @@
 import React, { useEffect } from 'react';
 import { observer } from 'mobx-react-lite';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { bankConnectionsStore } from '../../../infrastructure/index.js';
-import type { AppStackParamList } from '../../navigation/types.js';
+import type { AppStackScreenProps } from '../../navigation/types.js';
 import { BankConnectionsView } from './bank/BankConnectionsView.js';
 
-type Props = NativeStackScreenProps<AppStackParamList, 'BankConnections'>;
-
 /** Bank connections: loads the list and sends Add to the catalogue screen. */
-export const BankConnectionsScreen = observer(function BankConnectionsScreen({
+export function BankConnectionsScreen({
   navigation,
-}: Props): React.JSX.Element {
+}: AppStackScreenProps<'BankConnections'>): React.JSX.Element {
+  return (
+    <BankConnectionsContainer
+      onAdd={() => {
+        navigation.navigate('AddBankConnection');
+      }}
+    />
+  );
+}
+
+const BankConnectionsContainer = observer(function BankConnectionsContainer({
+  onAdd,
+}: {
+  readonly onAdd: () => void;
+}): React.JSX.Element {
   useEffect(() => {
     void bankConnectionsStore.loadConnections();
   }, []);
@@ -37,7 +48,7 @@ export const BankConnectionsScreen = observer(function BankConnectionsScreen({
       }}
       onAdd={() => {
         bankConnectionsStore.dismissOutcome();
-        navigation.navigate('AddBankConnection');
+        onAdd();
       }}
       onRetry={() => {
         void bankConnectionsStore.loadConnections();
