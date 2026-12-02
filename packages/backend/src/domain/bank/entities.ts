@@ -121,7 +121,8 @@ export interface RawBankAccount {
   readonly name: string;
   readonly iban: string | null;
   readonly currency: string;
-  readonly balanceMinor: bigint;
+  /** Null when this sync did not fetch the balance: the stored one stays. */
+  readonly balanceMinor: bigint | null;
   /**
    * The bank's stable account key (Enable Banking `identification_hash`): the same account keeps it
    * across consents while `externalId` changes with each session. Absent for the legacy connectors.

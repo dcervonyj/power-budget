@@ -457,6 +457,93 @@ describe('EnableBankingBankConnector', () => {
       ]);
     });
 
+    it('F9: asks the gate before each balance call and skips the balance when it says no', async () => {
+      const { connector, calls } = setup({
+        'GET /sessions/00000000-0000-4000-8000-0000000000b3': jsonResponse(
+          fixture('session-pko.json'),
+        ),
+        [`GET /accounts/${PKO_UID}/balances`]: jsonResponse(fixture('balances.json')),
+      });
+      const asked: string[] = [];
+
+      const accounts = await connector.listAccounts(
+        CONNECTION,
+        await consentFor(PKO_SESSION),
+        null,
+        async (externalId) => {
+          asked.push(externalId);
+
+          return false;
+        },
+      );
+
+      expect(asked).toEqual([PKO_UID]);
+      expect(accounts.map((a) => a.balanceMinor)).toEqual([null]);
+      expect(calls.some((c) => c.path.endsWith('/balances'))).toBe(false);
+    });
+
+    it('F8: asks the gate before every transactions page and stops when it says no', async () => {
+      const [first] = fixtureAs<{ transactions: object[] }>('transactions-pko.json').transactions;
+      let served = 0;
+      const { connector } = setup({
+        [`GET /accounts/${PKO_UID}/transactions`]: () => {
+          served += 1;
+
+          return jsonResponse({
+            transactions: [{ ...first, status: 'BOOK' }],
+            continuation_key: `k${served}`,
+          });
+        },
+      });
+      let granted = 0;
+
+      const rows = await connector.fetchTransactions({
+        account: { externalId: PKO_UID },
+        consent: await consentFor(PKO_SESSION),
+        dateFrom: new Date('2026-01-01T00:00:00Z'),
+        strategy: 'longest',
+        psu: null,
+        gate: async () => {
+          granted += 1;
+
+          return granted <= 2;
+        },
+      });
+
+      expect(served).toBe(2);
+      expect(granted).toBe(3);
+      expect(rows).toHaveLength(2);
+    });
+
+    it('F10: skips a quarantined row before mapping and does not report it again', async () => {
+      const [first] = fixtureAs<{ transactions: object[] }>('transactions-pko.json').transactions;
+      const bad = {
+        ...first,
+        status: 'BOOK',
+        transaction_amount: { currency: 'PLN', amount: '1.234' },
+      };
+      const route = {
+        [`GET /accounts/${PKO_UID}/transactions`]: jsonResponse({ transactions: [bad] }),
+      };
+      const reported: { fingerprint: string }[] = [];
+      const input = async (quarantined?: ReadonlySet<string>) => ({
+        account: { externalId: PKO_UID },
+        consent: await consentFor(PKO_SESSION),
+        dateFrom: new Date('2026-01-01T00:00:00Z'),
+        strategy: 'longest' as const,
+        psu: null,
+        onRejectedRow: (r: { fingerprint: string }) => reported.push(r),
+        ...(quarantined === undefined ? {} : { quarantined }),
+      });
+      await setup(route).connector.fetchTransactions(await input());
+      const [fingerprint] = reported.map((r) => r.fingerprint);
+      reported.length = 0;
+
+      await setup(route).connector.fetchTransactions(await input(new Set([fingerprint ?? ''])));
+
+      expect(reported).toEqual([]);
+    });
+
     it('gives the same bad row the same fingerprint on every fetch (F4)', async () => {
       const [first] = fixtureAs<{ transactions: object[] }>('transactions-pko.json').transactions;
       const bad = {

@@ -213,6 +213,10 @@ export class GoCardlessBankConnector implements BankConnector {
    * is not sent: this integration has no PSU headers.
    */
   async fetchTransactions(input: FetchTransactionsInput): Promise<RawTransaction[]> {
+    // One request of this account: the sync reserves it before it is made.
+    if (input.gate !== undefined && !(await input.gate(input.account.externalId))) {
+      return [];
+    }
     const dateFrom = input.dateFrom.toISOString().slice(0, 10);
     // `longest`: without date_from GoCardless returns all the history the consent allows.
     const query = input.strategy === 'longest' ? '' : `?date_from=${dateFrom}`;

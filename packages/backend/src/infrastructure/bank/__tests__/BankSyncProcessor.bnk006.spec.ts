@@ -63,29 +63,53 @@ function tx(reference: string): RawTransaction {
   };
 }
 
-/** A provider that counts every call and fails or answers as the test scripts it. */
+/** A provider that counts every call, asks the gate like the real one, and fails or answers as scripted. */
 class InstrumentedConnector {
   listCalls = 0;
+  balanceCalls = 0;
   fetchCalls = 0;
   listPsu: (PsuContext | null)[] = [];
   fetchPsu: (PsuContext | null)[] = [];
   failure: Error | null = null;
   rows: RawTransaction[] = [];
   rejectedByProvider = 0;
+  pages = 1;
+  externalIds = ['ext-1'];
+  quarantinedSeen: ReadonlySet<string> | undefined;
+  onRequest: () => void = () => undefined;
 
   asConnector(): BankConnector {
     const connector = createMock<BankConnector>();
-    connector.listAccounts.mockImplementation(async (_id, _consent, psu) => {
+    connector.listAccounts.mockImplementation(async (_id, _consent, psu, gate) => {
       this.listCalls += 1;
       this.listPsu.push(psu ?? null);
+      const accounts = [];
+      for (const externalId of this.externalIds) {
+        const allowed = gate === undefined || (await gate(externalId));
+        this.balanceCalls += allowed ? 1 : 0;
+        accounts.push({
+          externalId,
+          name: 'Main',
+          iban: null,
+          currency: 'PLN',
+          balanceMinor: allowed ? 0n : null,
+        });
+      }
 
-      return [{ externalId: 'ext-1', name: 'Main', iban: null, currency: 'PLN', balanceMinor: 0n }];
+      return accounts;
     });
     connector.fetchTransactions.mockImplementation(async (input: FetchTransactionsInput) => {
-      this.fetchCalls += 1;
       this.fetchPsu.push(input.psu);
-      if (this.failure !== null) {
-        throw this.failure;
+      this.quarantinedSeen = input.quarantined;
+      for (let page = 0; page < this.pages; page += 1) {
+        if (input.gate !== undefined && !(await input.gate(input.account.externalId))) {
+          return this.rows;
+        }
+        this.onRequest();
+        this.fetchCalls += 1;
+        if (this.failure !== null) {
+          throw this.failure;
+        }
       }
       for (let i = 0; i < this.rejectedByProvider; i += 1) {
         input.onRejectedRow?.({ index: i, reason: 'malformed amount', fingerprint: `fp-${i}` });
@@ -164,13 +188,11 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
         await processor.process(job());
       }
       expect(provider.fetchCalls).toBe(4);
-      expect(provider.listCalls).toBe(4);
 
       clock = at(23.5);
       await processor.process(job());
 
       expect(provider.fetchCalls).toBe(4);
-      expect(provider.listCalls).toBe(4);
     });
 
     it('counts a rolling 24 h across midnight, not a calendar day', async () => {
@@ -263,12 +285,12 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
     });
   });
 
-  describe('review round 1', () => {
+  describe('review rounds 1 and 2', () => {
     const ACC_1 = BankAccountId.of(testUuid('acc-1'));
     const ACC_2 = BankAccountId.of(testUuid('acc-2'));
 
-    async function exhaust(accountId: BankAccountId): Promise<void> {
-      for (let i = 0; i < 4; i += 1) {
+    async function exhaust(accountId: BankAccountId, times = 4): Promise<void> {
+      for (let i = 0; i < times; i += 1) {
         await ledger.reserveUnattended({
           householdId: HOUSEHOLD_ID,
           accountId,
@@ -301,28 +323,48 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
       );
     }
 
-    it('F1: one reservation per account per sync covers balance and transactions', async () => {
+    it('F1/F8: an unattended sync reserves exactly one request and fetches no balance', async () => {
       await processor.process(job());
 
       expect(ledger.entries).toHaveLength(1);
-      expect(provider.listCalls).toBe(1);
+      expect(provider.balanceCalls).toBe(0);
       expect(provider.fetchCalls).toBe(1);
     });
 
-    it('F2: an account first seen in the run is reserved before its transactions are fetched', async () => {
-      let reservedAtFetch = -1;
-      const connector = createMock<BankConnector>();
-      connector.listAccounts.mockResolvedValue([
-        { externalId: 'ext-1', name: 'Main', iban: null, currency: 'PLN', balanceMinor: 0n },
-      ]);
-      connector.fetchTransactions.mockImplementation(async () => {
-        reservedAtFetch = ledger.entries.length;
+    it('F1/F8: every page of a paginated fetch is reserved against the same quota', async () => {
+      provider.pages = 3;
+      await exhaust(ACC_1, 2);
 
-        return [];
+      await processor.process(job());
+
+      expect(provider.fetchCalls).toBe(2);
+      expect(ledger.entries.filter((e) => e.accountId === ACC_1)).toHaveLength(4);
+      expect(syncRunRepo.finish).toHaveBeenCalledExactlyOnceWith(SYNC_RUN_ID, {
+        ok: false,
+        fetched: 0,
+        error: 'partial: 1 account(s) incomplete, no PSD2 quota',
       });
+    });
 
-      await newAccountProcessor(connector).process(job());
+    it('F8: an attended sync with PSU reserves its balance request and its page, both attended', async () => {
+      await processor.process(job({ trigger: 'manual', attended: true, psu: PSU }));
 
+      expect(provider.balanceCalls).toBe(1);
+      expect(ledger.entries.map((e) => e.attended)).toEqual([true, true]);
+    });
+
+    it('F2/F9: a first-seen account has no balance request and is reserved before its transactions', async () => {
+      let reservedAtFetch = -1;
+      provider.onRequest = () => {
+        reservedAtFetch = ledger.entries.length;
+      };
+      const connector = provider.asConnector();
+
+      await newAccountProcessor(connector).process(
+        job({ trigger: 'manual', attended: true, psu: PSU }),
+      );
+
+      expect(provider.balanceCalls).toBe(0);
       expect(reservedAtFetch).toBe(1);
     });
 
@@ -342,7 +384,7 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
       expect(syncRunRepo.finish).toHaveBeenCalledExactlyOnceWith(SYNC_RUN_ID, {
         ok: false,
         fetched: 0,
-        error: 'partial: 1 account(s) skipped, no PSD2 quota',
+        error: 'partial: 1 account(s) incomplete, no PSD2 quota',
       });
     });
 
@@ -361,6 +403,14 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
         clock,
         { householdId: HOUSEHOLD_ID },
       );
+    });
+
+    it('F10: the stored fingerprints of the account are handed to the fetch', async () => {
+      accounts.ignoredFingerprints.mockResolvedValue(new Set(['fp-9']));
+
+      await processor.process(job());
+
+      expect(provider.quarantinedSeen).toEqual(new Set(['fp-9']));
     });
 
     it('F5: a connection past its expiresAt goes to reconnect_required without a bank call', async () => {
@@ -392,7 +442,18 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
       expect(ledger.entries.every((e) => !e.attended)).toBe(true);
     });
 
-    it('F7: reservations are released when a later account has no quota', async () => {
+    it('F11: a PSU context with a blank part counts as unattended and is not sent', async () => {
+      const blank = { ...PSU, userAgent: ' ' };
+      for (let i = 0; i < 5; i += 1) {
+        await processor.process(job({ trigger: 'manual', attended: true, psu: blank }));
+      }
+
+      expect(provider.fetchCalls).toBe(4);
+      expect(provider.fetchPsu.every((p) => p === null)).toBe(true);
+    });
+
+    it('F7: an account without quota does not consume the quota of another one', async () => {
+      provider.externalIds = ['ext-1', 'ext-2'];
       accounts.listByConnection.mockResolvedValue([
         makeBankAccount({ id: ACC_1, externalId: 'ext-1' }),
         makeBankAccount({ id: ACC_2, externalId: 'ext-2' }),
@@ -401,8 +462,9 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
 
       await processor.process(job());
 
-      expect(ledger.entries.filter((e) => e.accountId === ACC_1)).toHaveLength(0);
-      expect(provider.listCalls).toBe(0);
+      expect(ledger.entries.filter((e) => e.accountId === ACC_1)).toHaveLength(1);
+      expect(ledger.entries.filter((e) => e.accountId === ACC_2)).toHaveLength(4);
+      expect(provider.fetchCalls).toBe(1);
     });
   });
 });

@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import type { PsuContext } from '../../domain/bank/entities.js';
+import { validPsu } from '../../domain/bank/psu.js';
 import {
   ApiTags,
   ApiOperation,
@@ -368,9 +369,10 @@ export class BankController {
 function psuOf(req: FastifyRequest): { psu?: PsuContext } {
   const userAgent = req.headers['user-agent'];
   const acceptLanguage = req.headers['accept-language'];
-  if (req.ip === '' || typeof userAgent !== 'string' || typeof acceptLanguage !== 'string') {
+  if (typeof userAgent !== 'string' || typeof acceptLanguage !== 'string') {
     return {};
   }
+  const psu = validPsu({ ipAddress: req.ip, userAgent, acceptLanguage });
 
-  return { psu: { ipAddress: req.ip, userAgent, acceptLanguage } };
+  return psu === undefined ? {} : { psu };
 }

@@ -95,7 +95,11 @@ describe('bank sync watermark and retry against real Postgres + Redis (CLN-037)'
     connector.listAccounts.mockResolvedValue([
       { externalId: 'ext-1', name: 'Main', iban: null, currency: 'PLN', balanceMinor: 0n },
     ]);
-    connector.fetchTransactions.mockResolvedValue([]);
+    connector.fetchTransactions.mockImplementation(async (input) => {
+      await input.gate?.(input.account.externalId);
+
+      return [];
+    });
     const registry = createMock<BankConnectorRegistry>();
     registry.resolve.mockReturnValue(connector);
     syncRunRepo = new DrizzleSyncRunRepository(getDb());

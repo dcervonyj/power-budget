@@ -143,4 +143,23 @@ describe('RefreshConnectionUseCase', () => {
       attended: false,
     });
   });
+
+  it('F11: a PSU context with a blank part is queued unattended and without the context', async () => {
+    connectionRepo.findById.mockResolvedValue(makeConnection(USER_ID));
+    syncQueue.enqueue.mockResolvedValue({ jobId: 'job-1' });
+
+    await useCase.execute({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      userId: USER_ID,
+      psu: { ipAddress: '203.0.113.7', userAgent: '', acceptLanguage: 'pl' },
+    });
+
+    expect(syncQueue.enqueue).toHaveBeenCalledExactlyOnceWith({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      trigger: 'manual',
+      attended: false,
+    });
+  });
 });

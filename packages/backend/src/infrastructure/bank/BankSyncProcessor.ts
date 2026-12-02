@@ -10,6 +10,7 @@ import type {
   BankConnectorRegistry,
   BankConnector,
   RejectedProviderRow,
+  RequestGate,
 } from '../../domain/bank/ports.js';
 import type {
   BankAccount,
@@ -28,6 +29,7 @@ import {
   BankRateLimitedError,
   isBankConnectorFailure,
 } from '../../domain/bank/errors.js';
+import { validPsu } from '../../domain/bank/psu.js';
 import { QUEUE_BANK_SYNC, WORKER_DRAIN_DELAY_SECONDS } from '../queue/queue.constants.js';
 import { bullmqBackoffStrategy } from '../queue/retry-config.js';
 
@@ -73,8 +75,9 @@ export class BankSyncProcessor extends WorkerHost {
   }
 
   async process(job: Job<BankSyncJobPayload>): Promise<void> {
-    const { connectionId, householdId, since, psu } = job.data;
-    // Without the PSU headers the bank cannot see a present user, so the call is unattended.
+    const { connectionId, householdId, since } = job.data;
+    // Without complete PSU headers the bank cannot see a present user, so the call is unattended.
+    const psu = validPsu(job.data.psu);
     const requested = this.runOptions(job.data);
     const runOptions = { ...requested, attended: requested.attended && psu !== undefined };
     const scope = { householdId };
@@ -97,12 +100,7 @@ export class BankSyncProcessor extends WorkerHost {
     }
 
     const connector = this.connectorRegistry.resolve(connection.provider);
-    // One reservation per account covers its whole access: balance and transactions of this sync.
     const knownAccounts = await this.bankAccountRepo.listByConnection(connectionId, scope);
-    const reserved = await this.reserveAll(knownAccounts, connection, runOptions);
-    if (reserved === null) {
-      return;
-    }
 
     // Read the watermark before start(): start() inserts this run, which must not shadow it.
     const sinceDt = since ? new Date(since) : await this.getDefaultSince(connectionId);
@@ -112,46 +110,36 @@ export class BankSyncProcessor extends WorkerHost {
     let skipped = 0;
 
     try {
-      const accounts = await this.listAccounts(connector, connection, psu ?? null, [
-        ...reserved.values(),
-      ]);
+      // Every provider request is reserved on its own, just before it is made (F8/F9). An
+      // unattended sync fetches no balance: its quota is for the transactions (4 per day).
+      const balanceCalls: string[] = [];
+      const accounts = await this.listAccounts(connector, connection, psu ?? null, {
+        gate: (externalId) =>
+          this.balanceGate(externalId, knownAccounts, connection, runOptions, balanceCalls),
+        calls: balanceCalls,
+      });
 
       await this.bankAccountRepo.upsertAll(accounts, connectionId, connection.userId, scope);
 
       const dbAccounts = await this.bankAccountRepo.listByConnection(connectionId, scope);
-      await this.releaseUnlisted(reserved, accounts, dbAccounts);
-
       for (const rawAccount of accounts) {
         const dbAccount = dbAccounts.find((a) => a.externalId === rawAccount.externalId);
         if (dbAccount === undefined) {
           continue;
         }
 
-        // An account first seen in this run has no reservation yet: reserve before its request.
-        const call =
-          reserved.get(dbAccount.id) ?? (await this.reserve(dbAccount.id, connection, runOptions));
-        if (call === null) {
-          skipped += 1;
-          continue;
-        }
-        const rejected: RejectedProviderRow[] = [];
-        const rawTxs = await this.fetchAccount(connector, connection, {
-          call,
-          account: rawAccount.externalId,
+        const fetched = await this.syncAccount(connector, connection, dbAccount, {
+          externalId: rawAccount.externalId,
           dateFrom: sinceDt,
           psu: psu ?? null,
-          rejected,
+          options: runOptions,
+          scope,
         });
-        totalRejected += await this.quarantine(dbAccount.id, rejected, scope);
-
-        await this.ingestUseCase.execute({
-          accountId: dbAccount.id,
-          rawTransactions: rawTxs,
-          householdId,
-          ownerUserId: connection.userId,
-        });
-
-        totalFetched += rawTxs.length;
+        totalFetched += fetched.rows;
+        totalRejected += fetched.newRejected;
+        if (fetched.incomplete) {
+          skipped += 1;
+        }
       }
 
       if (skipped > 0) {
@@ -159,7 +147,7 @@ export class BankSyncProcessor extends WorkerHost {
         await this.syncRunRepo.finish(syncRunId, {
           ok: false,
           fetched: totalFetched,
-          error: `partial: ${skipped} account(s) skipped, no PSD2 quota`,
+          error: `partial: ${skipped} account(s) incomplete, no PSD2 quota`,
         });
       } else {
         await this.syncRunRepo.finish(syncRunId, { ok: true, fetched: totalFetched });
@@ -206,7 +194,7 @@ export class BankSyncProcessor extends WorkerHost {
     connector: BankConnector,
     connection: BankConnection,
     psu: PsuContext | null,
-    calls: readonly string[],
+    request: { readonly gate: RequestGate; readonly calls: readonly string[] },
   ): Promise<RawBankAccount[]> {
     if (connection.encryptedConsent === null) {
       return [];
@@ -216,46 +204,105 @@ export class BankSyncProcessor extends WorkerHost {
         connection.id,
         connection.encryptedConsent,
         psu,
+        request.gate,
       );
-      await this.finishCalls(calls, null);
+      await this.finishCalls(request.calls, null);
 
       return accounts;
     } catch (err: unknown) {
-      await this.finishCalls(calls, err);
+      await this.finishCalls(request.calls, err);
       throw err;
     }
   }
 
-  private async fetchAccount(
+  /** Reserves the balance request of one account: attended runs only, known accounts only. */
+  private async balanceGate(
+    externalId: string,
+    known: readonly BankAccount[],
+    connection: BankConnection,
+    options: SyncRunStartOptions,
+    calls: string[],
+  ): Promise<boolean> {
+    const account = known.find((a) => a.externalId === externalId);
+    if (account === undefined || !options.attended) {
+      return false;
+    }
+    const call = await this.reserve(account.id, connection, options);
+    if (call === null) {
+      return false;
+    }
+    calls.push(call);
+
+    return true;
+  }
+
+  private async syncAccount(
     connector: BankConnector,
     connection: BankConnection,
+    dbAccount: BankAccount,
     request: {
-      readonly call: string;
-      readonly account: string;
+      readonly externalId: string;
       readonly dateFrom: Date;
       readonly psu: PsuContext | null;
-      readonly rejected: RejectedProviderRow[];
+      readonly options: SyncRunStartOptions;
+      readonly scope: { householdId: HouseholdId };
     },
-  ): Promise<RawTransaction[]> {
+  ): Promise<{ rows: number; newRejected: number; incomplete: boolean }> {
     if (connection.encryptedConsent === null) {
-      return [];
+      return { rows: 0, newRejected: 0, incomplete: false };
     }
+    const calls: string[] = [];
+    const denial = { denied: false };
+    const rejected: RejectedProviderRow[] = [];
+    const quarantined = await this.bankAccountRepo.ignoredFingerprints(dbAccount.id, request.scope);
+    let rows: RawTransaction[];
     try {
-      const rows = await connector.fetchTransactions({
-        account: { externalId: request.account },
+      rows = await connector.fetchTransactions({
+        account: { externalId: request.externalId },
         consent: connection.encryptedConsent,
         dateFrom: request.dateFrom,
         strategy: 'default',
         psu: request.psu,
-        onRejectedRow: (rejection) => request.rejected.push(rejection),
+        onRejectedRow: (rejection) => rejected.push(rejection),
+        quarantined,
+        gate: () => this.pageGate(dbAccount.id, connection, request.options, calls, denial),
       });
-      await this.finishCalls([request.call], null);
-
-      return rows;
     } catch (err: unknown) {
-      await this.finishCalls([request.call], err);
+      await this.finishCalls(calls, err);
       throw err;
     }
+    await this.finishCalls(calls, null);
+    if (calls.length === 0) {
+      return { rows: 0, newRejected: 0, incomplete: true };
+    }
+    const newRejected = await this.quarantine(dbAccount.id, rejected, request.scope);
+    await this.ingestUseCase.execute({
+      accountId: dbAccount.id,
+      rawTransactions: rows,
+      householdId: connection.householdId,
+      ownerUserId: connection.userId,
+    });
+
+    return { rows: rows.length, newRejected, incomplete: denial.denied };
+  }
+
+  /** Reserves one page request of an account; a refusal is remembered so the run ends partial. */
+  private async pageGate(
+    accountId: BankAccountId,
+    connection: BankConnection,
+    options: SyncRunStartOptions,
+    calls: string[],
+    denial: { denied: boolean },
+  ): Promise<boolean> {
+    const call = await this.reserve(accountId, connection, options);
+    if (call === null) {
+      denial.denied = true;
+
+      return false;
+    }
+    calls.push(call);
+
+    return true;
   }
 
   private async finishCalls(calls: readonly string[], err: unknown): Promise<void> {
@@ -277,46 +324,6 @@ export class BankSyncProcessor extends WorkerHost {
     }
 
     return { httpStatus: null, errorCode: 'error' };
-  }
-
-  /**
-   * One reservation per account, by account id; null when any account has no quota left. Then
-   * the reservations already made are released: no provider call follows, so they must not
-   * count against the quota.
-   */
-  private async reserveAll(
-    accounts: readonly BankAccount[],
-    connection: BankConnection,
-    options: SyncRunStartOptions,
-  ): Promise<Map<BankAccountId, string> | null> {
-    const calls = new Map<BankAccountId, string>();
-    for (const account of accounts) {
-      const call = await this.reserve(account.id, connection, options);
-      if (call === null) {
-        await this.fetchLedger.release([...calls.values()]);
-
-        return null;
-      }
-      calls.set(account.id, call);
-    }
-
-    return calls;
-  }
-
-  /** Reservations of accounts the bank no longer lists were never called: give them back. */
-  private async releaseUnlisted(
-    reserved: Map<BankAccountId, string>,
-    listed: readonly RawBankAccount[],
-    dbAccounts: readonly BankAccount[],
-  ): Promise<void> {
-    const listedIds = new Set(
-      dbAccounts.filter((a) => listed.some((l) => l.externalId === a.externalId)).map((a) => a.id),
-    );
-    const unused = [...reserved].filter(([accountId]) => !listedIds.has(accountId));
-    await this.fetchLedger.release(unused.map(([, call]) => call));
-    for (const [accountId] of unused) {
-      reserved.delete(accountId);
-    }
   }
 
   /** The ledger row id of an allowed access, or null when the PSD2 quota or a rate-limit cooldown forbids it. */

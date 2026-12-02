@@ -46,6 +46,7 @@ export interface BankConnector {
     connectionId: BankConnectionId,
     consent: EncryptedString,
     psu?: PsuContext | null,
+    gate?: RequestGate,
   ): Promise<RawBankAccount[]>;
   /**
    * Booked, pending and cancelled transactions of one account. `psu` is the present user's
@@ -59,6 +60,12 @@ export interface BankConnector {
   disconnect(connectionId: BankConnectionId, consent: EncryptedString): Promise<void>;
 }
 
+/**
+ * Asked before every provider request that touches one account (a balance call, each page of
+ * transactions). False: the request must not be made (no quota); the connector skips it.
+ */
+export type RequestGate = (accountExternalId: string) => Promise<boolean>;
+
 export interface FetchTransactionsInput {
   readonly account: BankAccountRef;
   readonly consent: EncryptedString;
@@ -70,6 +77,9 @@ export interface FetchTransactionsInput {
    * syncs. The connector reports each skipped row here (allow-listed fields only).
    */
   readonly onRejectedRow?: (rejection: RejectedProviderRow) => void;
+  readonly gate?: RequestGate;
+  /** Fingerprints of rows already quarantined for this account: skipped before mapping. */
+  readonly quarantined?: ReadonlySet<string>;
 }
 
 /** A provider row that failed mapping. No row content: `reason` is a fixed, PII-free message. */
@@ -141,6 +151,11 @@ export interface BankAccountRepository {
     scope: HouseholdScope,
   ): Promise<void>;
   listByConnection(connectionId: BankConnectionId, scope: HouseholdScope): Promise<BankAccount[]>;
+  /** The fingerprints quarantined for the account (see `recordIgnoredRows`). */
+  ignoredFingerprints(
+    accountId: BankAccountId,
+    scope: HouseholdScope,
+  ): Promise<ReadonlySet<string>>;
   /**
    * Persists provider rows that failed mapping, by fingerprint (never the row): a repeat only
    * raises its counter. Returns how many fingerprints were new.

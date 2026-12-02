@@ -140,16 +140,20 @@ export class EnableBankingClient {
     });
   }
 
-  /** Every page, following `continuation_key` until it is empty. */
+  /** Every page, following `continuation_key` until it is empty or `beforePage` says stop. */
   async getTransactions(
     accountUid: string,
     query: EbTransactionsQuery,
     psu?: EnableBankingPsu,
+    beforePage?: () => Promise<boolean>,
   ): Promise<readonly EbTransaction[]> {
     const rows: EbTransaction[] = [];
     const seenKeys = new Set<string>();
     let key: string | undefined;
     for (let page = 0; page < MAX_TRANSACTION_PAGES; page += 1) {
+      if (beforePage !== undefined && !(await beforePage())) {
+        return rows;
+      }
       const response = await this.getTransactionsPage(accountUid, query, key, psu);
       rows.push(...response.transactions);
       const next = response.continuation_key ?? undefined;

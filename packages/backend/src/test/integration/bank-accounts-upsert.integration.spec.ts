@@ -252,6 +252,11 @@ describe('Integration: bank account upsert by identification_hash (BNK-004 D7)',
       'SELECT ignored_rows FROM bank_accounts WHERE id = $1',
       [accountId],
     );
+    const fingerprints = await runInDbScope(
+      { kind: 'household', householdId: A.householdId, userId: A.owner.userId },
+      () => repo.ignoredFingerprints(accountId, scope),
+    );
+    expect(fingerprints).toEqual(new Set(['fp-1']));
     expect([first, repeat]).toEqual([1, 0]);
     expect(r.rows[0]?.ignored_rows).toEqual({
       'fp-1': {
@@ -261,5 +266,20 @@ describe('Integration: bank account upsert by identification_hash (BNK-004 D7)',
         count: 2,
       },
     });
+  });
+
+  it('F8: an upsert without a balance keeps the stored one (hashed and legacy accounts)', async () => {
+    await upsert(A, A.owner, [
+      account({ balanceMinor: 700n }),
+      account({ externalId: 'legacy-1', identificationHash: undefined, balanceMinor: 800n }),
+    ]);
+
+    await upsert(A, A.owner, [
+      account({ balanceMinor: null }),
+      account({ externalId: 'legacy-1', identificationHash: undefined, balanceMinor: null }),
+    ]);
+
+    const after = await rows(A.householdId);
+    expect(after.map((r) => r.balance).sort()).toEqual(['700', '800']);
   });
 });

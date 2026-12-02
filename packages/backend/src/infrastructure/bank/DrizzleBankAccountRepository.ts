@@ -40,6 +40,23 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
     }
   }
 
+  async ignoredFingerprints(
+    accountId: BankAccountId,
+    scope: HouseholdScope,
+  ): Promise<ReadonlySet<string>> {
+    const [account] = await this.db
+      .select({ ignoredRows: schema.bankAccounts.ignoredRows })
+      .from(schema.bankAccounts)
+      .where(
+        and(
+          eq(schema.bankAccounts.id, accountId),
+          eq(schema.bankAccounts.householdId, scope.householdId),
+        ),
+      );
+
+    return new Set(Object.keys(account?.ignoredRows ?? {}));
+  }
+
   async recordIgnoredRows(
     accountId: BankAccountId,
     rows: readonly RejectedProviderRow[],
@@ -110,6 +127,23 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
     ownerUserId: UserId,
     scope: HouseholdScope,
   ): Promise<void> {
+    // A row without a balance (not fetched this sync) must not overwrite the stored balance.
+    const withBalance = accounts.filter((a) => a.balanceMinor !== null);
+    const withoutBalance = accounts.filter((a) => a.balanceMinor === null);
+    await this.upsertHashedRows(withBalance, connectionId, ownerUserId, scope, true);
+    await this.upsertHashedRows(withoutBalance, connectionId, ownerUserId, scope, false);
+  }
+
+  private async upsertHashedRows(
+    accounts: RawBankAccount[],
+    connectionId: BankConnectionId,
+    ownerUserId: UserId,
+    scope: HouseholdScope,
+    updateBalance: boolean,
+  ): Promise<void> {
+    if (accounts.length === 0) {
+      return;
+    }
     await this.db
       .insert(schema.bankAccounts)
       .values(accounts.map((a) => this.toRow(a, connectionId, ownerUserId, scope)))
@@ -121,7 +155,7 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
           providerAccountUid: sql`excluded.provider_account_uid`,
           name: sql`excluded.name`,
           iban: sql`excluded.iban`,
-          balanceMinor: sql`excluded.balance_minor`,
+          ...(updateBalance ? { balanceMinor: sql`excluded.balance_minor` } : {}),
           lastSyncedAt: new Date(),
         },
         setWhere: eq(schema.bankAccounts.ownerUserId, ownerUserId),
@@ -144,7 +178,7 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
         set: {
           name: account.name,
           iban: account.iban,
-          balanceMinor: account.balanceMinor,
+          balanceMinor: account.balanceMinor ?? sql`${schema.bankAccounts.balanceMinor}`,
           lastSyncedAt: new Date(),
         },
       });
@@ -168,7 +202,7 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
       name: a.name,
       iban: a.iban,
       currency: a.currency,
-      balanceMinor: a.balanceMinor,
+      balanceMinor: a.balanceMinor ?? 0n,
       identificationHash: hash,
       providerAccountUid: hash === null ? null : a.externalId,
     };

@@ -124,6 +124,10 @@ export class WiseBankConnector implements BankConnector {
 
   /** Statement rows are completed, so all are booked. Wise has no PSU headers. */
   async fetchTransactions(input: FetchTransactionsInput): Promise<RawTransaction[]> {
+    // One request of this account: the sync reserves it before it is made.
+    if (input.gate !== undefined && !(await input.gate(input.account.externalId))) {
+      return [];
+    }
     const apiToken = await this.encryption.decrypt(input.consent);
     const profiles = await this.apiRequest<WiseProfile[]>(apiToken, '/v1/profiles');
     const personal = profiles.find((p) => p.type === 'personal');

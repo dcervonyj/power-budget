@@ -21,6 +21,7 @@ import type {
   BankConnector,
   FetchBalancesInput,
   FetchTransactionsInput,
+  RequestGate,
 } from '../../../domain/bank/ports.js';
 import type { EbAspsp, EbSession } from './EnableBankingDtos.js';
 import type { EnableBankingClient, EnableBankingPsu } from './EnableBankingClient.js';
@@ -122,6 +123,7 @@ export class EnableBankingBankConnector implements BankConnector {
     _connectionId: BankConnectionId,
     consent: EncryptedString,
     psu: PsuContext | null = null,
+    gate?: RequestGate,
   ): Promise<RawBankAccount[]> {
     const payload = await this.decodeConsent(consent);
     const exponents = await this.exponentSource.load();
@@ -130,6 +132,10 @@ export class EnableBankingBankConnector implements BankConnector {
     this.assertConsentLive(session);
     const accounts: RawBankAccount[] = [];
     for (const account of session.accounts) {
+      if (gate !== undefined && !(await gate(account.uid))) {
+        accounts.push(mapAccount(account, null));
+        continue;
+      }
       const balances = await this.client.getBalances(account.uid, await this.psuOf(payload, psu));
       const balanceMinor = pickBalance(balances, account.currency ?? '', exponents);
       accounts.push(mapAccount(account, balanceMinor));
@@ -145,12 +151,17 @@ export class EnableBankingBankConnector implements BankConnector {
       input.account.externalId,
       { dateFrom: input.dateFrom.toISOString().slice(0, 10), strategy: input.strategy },
       await this.psuOf(payload, input.psu),
+      input.gate === undefined ? undefined : () => this.gateOf(input),
     );
 
     // Scheduled rows are not transactions yet: drop them on the wire status, before mapping.
     const mapped: RawTransaction[] = [];
     const candidates = rows.filter((row) => row.status !== 'SCHD');
     for (const [index, row] of candidates.entries()) {
+      const fingerprint = fingerprintOf(row);
+      if (input.quarantined?.has(fingerprint) === true) {
+        continue;
+      }
       try {
         mapped.push(mapTransaction(input.account.externalId, row, exponents));
       } catch (error) {
@@ -158,7 +169,7 @@ export class EnableBankingBankConnector implements BankConnector {
         if (!(error instanceof BankProviderDataError) || input.onRejectedRow === undefined) {
           throw error;
         }
-        input.onRejectedRow({ index, reason: error.detail, fingerprint: fingerprintOf(row) });
+        input.onRejectedRow({ index, reason: error.detail, fingerprint });
       }
     }
 
@@ -200,6 +211,10 @@ export class EnableBankingBankConnector implements BankConnector {
         throw error;
       }
     }
+  }
+
+  private gateOf(input: FetchTransactionsInput): Promise<boolean> {
+    return input.gate === undefined ? Promise.resolve(true) : input.gate(input.account.externalId);
   }
 
   private assertConsentLive(session: EbSession): void {

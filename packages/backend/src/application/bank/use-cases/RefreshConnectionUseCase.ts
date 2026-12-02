@@ -1,4 +1,5 @@
 import type { UserId, HouseholdId, BankConnectionId } from '@power-budget/core';
+import { validPsu } from '../../../domain/bank/psu.js';
 import type { PsuContext } from '../../../domain/bank/entities.js';
 import type { BankConnectionRepository, BankSyncQueuePort } from '../../../domain/bank/ports.js';
 import {
@@ -42,12 +43,14 @@ export class RefreshConnectionUseCase {
       );
     }
 
+    // A blank part of the PSU context is no context: the bank sees no present user.
+    const psu = validPsu(input.psu);
     const { jobId } = await this.syncQueue.enqueue({
       connectionId: input.connectionId,
       householdId: input.householdId,
       trigger: 'manual',
-      attended: input.psu !== undefined,
-      ...(input.psu === undefined ? {} : { psu: input.psu }),
+      attended: psu !== undefined,
+      ...(psu === undefined ? {} : { psu }),
     });
 
     return { jobId };
