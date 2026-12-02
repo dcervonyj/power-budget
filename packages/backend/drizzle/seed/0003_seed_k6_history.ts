@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import { uuidv7 } from 'uuidv7';
 
@@ -49,43 +50,57 @@ async function expectJson<T>(res: Response, ok: number, what: string): Promise<T
   return (await res.json()) as T;
 }
 
-// AUTH-002: register issues no session; the account stays locked until the emailed link is
-// opened. The e2e stack has no mailbox here, so the link is read from the outbox row the
-// registration queued (owner connection, like the rest of this script), then spent through the
-// public verify endpoint with the password, exactly like the web screen does.
-async function verifyFromOutbox(): Promise<void> {
+// AUTH-002: register issues no session; the account stays locked until a verification link is
+// spent. The seed does not read the mail the registration queued: the embedded dispatcher
+// deletes the outbox row on delivery or failure, so the row can vanish before the seed looks
+// (CI flake). Instead it plants its own single-use token for the user (owner connection, same
+// table, same sha256 hash and lock order as the app's insertVerification) and spends it through
+// the public verify endpoint with the password, exactly like the web screen does. The app's
+// verification rule is untouched, and nothing here depends on the dispatcher.
+async function verifySeedUser(): Promise<void> {
+  const token = randomBytes(32).toString('hex');
+  const tokenHash = createHash('sha256').update(token).digest('hex');
   const pool = new Pool({ connectionString: process.env['DATABASE_URL'] });
+  const client = await pool.connect();
   try {
-    const mail = await pool.query<{ link: string }>(
-      `SELECT o.payload->>'link' AS link FROM notifications_outbox o
-         JOIN users u ON u.id = o.recipient_user_id
-        WHERE u.email = $1 AND o.kind = 'email_verification'
-        ORDER BY o.created_at DESC LIMIT 1`,
+    await client.query('BEGIN');
+    const user = await client.query<{ id: string }>(
+      'SELECT id FROM users WHERE email = $1 FOR UPDATE',
       [EMAIL],
     );
-    const link = mail.rows[0]?.link;
-    const token = link === undefined ? null : new URL(link).searchParams.get('token');
-    if (token === null) {
-      throw new Error('verify: no verification mail queued for the seed user');
+    const userId = user.rows[0]?.id;
+    if (userId === undefined) {
+      throw new Error('verify: the seed user does not exist');
     }
-    const res = await call('/auth/verify-email', 'POST', { token, password: PASSWORD });
-    if (res.status !== 204) {
-      throw new Error(`verify: ${res.status} ${await res.text()}`);
-    }
+    await client.query('DELETE FROM email_verification_tokens WHERE user_id = $1', [userId]);
+    await client.query(
+      `INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, created_at)
+       VALUES ($1, $2, now() + interval '1 hour', now())`,
+      [tokenHash, userId],
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
+    client.release();
     await pool.end();
+  }
+  const res = await call('/auth/verify-email', 'POST', { token, password: PASSWORD });
+  if (res.status !== 204) {
+    throw new Error(`verify: ${res.status} ${await res.text()}`);
   }
 }
 
 async function registerOrLogin(): Promise<string> {
   const registered = await call('/auth/register', 'POST', { email: EMAIL, password: PASSWORD });
   if (registered.status === 201) {
-    await verifyFromOutbox();
+    await verifySeedUser();
   }
   let login = await call('/auth/login', 'POST', { email: EMAIL, password: PASSWORD });
   if (login.status === 403) {
     // Registered by an earlier, interrupted run and never verified.
-    await verifyFromOutbox();
+    await verifySeedUser();
     login = await call('/auth/login', 'POST', { email: EMAIL, password: PASSWORD });
   }
 
