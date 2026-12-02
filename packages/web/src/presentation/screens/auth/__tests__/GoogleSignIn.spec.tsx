@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IntlProvider } from 'react-intl';
 import { MemoryRouter } from 'react-router-dom';
 import { darkTheme } from '@power-budget/design-tokens';
@@ -234,6 +234,54 @@ describe('Login: Continue with Google', () => {
       await waitFor(() => {
         expect(google.initialize.mock.calls.at(-1)?.[0]).toMatchObject({ nonce: 'second-nonce' });
       });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('disables the button and renews the nonce when a suspended tab wakes past expiry', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const google = installFakeGoogle();
+      mockGoogleConfig(true);
+      renderLogin();
+      await waitFor(() => {
+        expect(google.initialize).toHaveBeenCalledTimes(1);
+      });
+      const gate = { release: (): void => undefined };
+      api.post.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            gate.release = (): void => {
+              resolve({ status: 200, data: { nonce: 'woke-nonce' }, headers: {} });
+            };
+          }),
+      );
+
+      // The clock jumps past the expiry without the refresh timer ever firing.
+      vi.setSystemTime(Date.now() + CHALLENGE_REFRESH_MS + 60_000);
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('google-signin').querySelector('[aria-disabled]')).toHaveProperty(
+          'ariaDisabled',
+          'true',
+        );
+      });
+      act(() => {
+        gate.release();
+      });
+      await waitFor(() => {
+        expect(google.initialize.mock.calls.at(-1)?.[0]).toMatchObject({ nonce: 'woke-nonce' });
+      });
+      expect(
+        screen
+          .getByTestId('google-signin')
+          .querySelector('[aria-disabled]')
+          ?.getAttribute('aria-disabled'),
+      ).toBe('false');
     } finally {
       vi.useRealTimers();
     }

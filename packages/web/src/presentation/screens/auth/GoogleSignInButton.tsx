@@ -15,7 +15,7 @@ interface Challenge {
 }
 
 const BUTTON_WIDTH = 320;
-/** The API nonce lives 10 minutes; fetch a new one well before that, even on a throttled tab. */
+/** The API nonce lives 10 minutes; a challenge older than this is renewed before use. */
 export const CHALLENGE_REFRESH_MS = 8 * 60 * 1000;
 
 const SECTION_STYLE: React.CSSProperties = {
@@ -25,6 +25,8 @@ const SECTION_STYLE: React.CSSProperties = {
   gap: 'var(--pb-glass-space-sm)',
   marginTop: 'var(--pb-glass-space-md)',
 };
+
+const DISABLED_SLOT_STYLE: React.CSSProperties = { pointerEvents: 'none', opacity: 0.5 };
 
 const DIVIDER_STYLE: React.CSSProperties = {
   fontSize: 'var(--pb-glass-type-body-web)',
@@ -43,6 +45,10 @@ export function GoogleSignInButton({
   const slot = useRef<HTMLDivElement>(null);
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [round, setRound] = useState(0);
+  // True from the moment a renewal starts until the fresh nonce is in place: the button is
+  // disabled so a click can never sign with an expired nonce.
+  const [renewing, setRenewing] = useState(false);
+  const issuedAt = useRef(Date.now());
   const latest = useRef(onCredential);
 
   useEffect(() => {
@@ -51,9 +57,12 @@ export function GoogleSignInButton({
 
   useEffect(() => {
     let active = true;
+    setRenewing(true);
     void fetchChallenge().then((next) => {
       if (active) {
+        issuedAt.current = Date.now();
         setChallenge(next);
+        setRenewing(false);
       }
     });
     // A page left open must not offer an expired nonce: renew it before the API drops it.
@@ -66,6 +75,31 @@ export function GoogleSignInButton({
       window.clearTimeout(timer);
     };
   }, [round]);
+
+  // Timers do not run while a tab is suspended: compare the clock whenever the user comes
+  // back or points at the button, and renew at once when the nonce is too old.
+  useEffect(() => {
+    const renewIfStale = (): void => {
+      if (Date.now() - issuedAt.current >= CHALLENGE_REFRESH_MS) {
+        setRenewing(true);
+        setRound((current) => current + 1);
+      }
+    };
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') {
+        renewIfStale();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', renewIfStale);
+    window.addEventListener('pageshow', renewIfStale);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', renewIfStale);
+      window.removeEventListener('pageshow', renewIfStale);
+    };
+  }, []);
 
   useEffect(() => {
     const parent = slot.current;
@@ -117,7 +151,12 @@ export function GoogleSignInButton({
       <span style={DIVIDER_STYLE}>
         <FormattedMessage id="screen.login.google.divider" defaultMessage="or" />
       </span>
-      <div ref={slot} />
+      <div
+        ref={slot}
+        aria-disabled={renewing}
+        style={renewing ? DISABLED_SLOT_STYLE : undefined}
+        data-renewing={renewing}
+      />
     </div>
   );
 }
