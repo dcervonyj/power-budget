@@ -20,6 +20,11 @@ export interface BankConnectionsViewProps {
   readonly status: LoadStatus;
   readonly connections: readonly BankConnectionRow[];
   readonly outcome: ConsentOutcome | null;
+  readonly refreshingIds: readonly string[];
+  readonly refreshFailed: boolean;
+  readonly connecting: boolean;
+  readonly onReconnect: (row: BankConnectionRow) => void;
+  readonly onRefresh: (id: string) => void;
   readonly onAdd: () => void;
   readonly onRetry: () => void;
   readonly onDismissOutcome: () => void;
@@ -42,6 +47,9 @@ export function BankConnectionsView(props: BankConnectionsViewProps): React.JSX.
       {props.outcome === null ? null : (
         <OutcomeNotice outcome={props.outcome} labels={labels} onDismiss={props.onDismissOutcome} />
       )}
+      {props.refreshFailed ? (
+        <ErrorBanner message={labels.refreshError()} onRetry={props.onDismissOutcome} />
+      ) : null}
       {props.status === 'error' ? (
         <ErrorBanner message={labels.loadError()} onRetry={props.onRetry} />
       ) : null}
@@ -56,7 +64,14 @@ export function BankConnectionsView(props: BankConnectionsViewProps): React.JSX.
       {props.status === 'ready' && props.connections.length > 0 ? (
         <>
           {props.connections.map((row) => (
-            <ConnectionCard key={row.id} row={row} />
+            <ConnectionCard
+              key={row.id}
+              row={row}
+              refreshing={props.refreshingIds.includes(row.id)}
+              busy={props.connecting}
+              onReconnect={props.onReconnect}
+              onRefresh={props.onRefresh}
+            />
           ))}
           <Button variant="primary" onPress={props.onAdd}>
             {labels.add()}
@@ -67,7 +82,16 @@ export function BankConnectionsView(props: BankConnectionsViewProps): React.JSX.
   );
 }
 
-function ConnectionCard({ row }: { readonly row: BankConnectionRow }): React.JSX.Element {
+interface ConnectionCardProps {
+  readonly row: BankConnectionRow;
+  readonly refreshing: boolean;
+  readonly busy: boolean;
+  readonly onReconnect: (row: BankConnectionRow) => void;
+  readonly onRefresh: (id: string) => void;
+}
+
+function ConnectionCard(props: ConnectionCardProps): React.JSX.Element {
+  const { row } = props;
   const styles = useStyles();
   const labels = useBankLabels();
 
@@ -81,6 +105,27 @@ function ConnectionCard({ row }: { readonly row: BankConnectionRow }): React.JSX
         />
         {row.expiresAt === null ? null : (
           <Text style={styles.note}>{labels.expires(row.expiresAt)}</Text>
+        )}
+        {row.status === 'active' ? (
+          <Button
+            variant="secondary"
+            disabled={props.refreshing}
+            onPress={() => {
+              props.onRefresh(row.id);
+            }}
+          >
+            {props.refreshing ? labels.refreshing() : labels.refresh()}
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            disabled={props.busy}
+            onPress={() => {
+              props.onReconnect(row);
+            }}
+          >
+            {labels.reconnect()}
+          </Button>
         )}
       </View>
     </GlassPanel>

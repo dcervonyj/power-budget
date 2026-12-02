@@ -38,6 +38,11 @@ export class CompleteBankConsentUseCase {
     ) {
       throw new BankConsentNotFoundError();
     }
+    // An Enable Banking consent state is single-use: renewing a consent starts a new connection, so
+    // a connection that is no longer pending never takes another callback (replay of its state).
+    if (connection.provider === 'enable_banking' && connection.status !== 'pending') {
+      throw new BankConsentNotFoundError();
+    }
     // Several attempts may be pending (an abandoned one never blocks a retry); once one of them
     // is active, a late callback of another must not open a second connection to the bank.
     const active = await this.connectionRepo.findActiveByUserAndBank(

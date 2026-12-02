@@ -149,6 +149,31 @@ describe('CompleteBankConsentUseCase', () => {
     });
   });
 
+  it('refuses to replay the state of an Enable Banking connection that is already active', async () => {
+    connections = [
+      makeConnection({
+        id: MALLORY_CONN,
+        householdId: MALLORY_HOUSEHOLD,
+        userId: MALLORY,
+        provider: 'enable_banking',
+        externalConsentRef: 'eb-state',
+        encryptedConsent: MALLORY_TOKEN,
+        status: 'active',
+      }),
+    ];
+
+    await expect(
+      useCase.execute({
+        connectionId: MALLORY_CONN,
+        userId: MALLORY,
+        householdId: MALLORY_HOUSEHOLD,
+        callbackPayload: { code: 'another-code', state: 'eb-state' },
+      }),
+    ).rejects.toBeInstanceOf(BankConsentNotFoundError);
+    expect(connector.completeConsent).not.toHaveBeenCalled();
+    expect(connectionRepo.updateConsent).not.toHaveBeenCalled();
+  });
+
   it("refuses to complete another household's connection", async () => {
     await expect(
       useCase.execute({

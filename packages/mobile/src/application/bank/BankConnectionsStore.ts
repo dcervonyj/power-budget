@@ -34,6 +34,8 @@ export interface BankConnectionRow {
   readonly id: string;
   /** The bank's name for people; never the raw id. */
   readonly name: string;
+  readonly bankId: string;
+  readonly provider: BankProviderDto;
   readonly status: BankConnectionStatusDto;
   readonly expiresAt: Date | null;
 }
@@ -46,34 +48,75 @@ export class BankConnectionsStore {
   /** A consent is open in the browser or being completed. */
   connecting = false;
   outcome: ConsentOutcome | null = null;
+  /** Connections whose refresh is in flight (the card shows it as updating). */
+  refreshingIds: string[] = [];
+  /** The last manual refresh failed; the list stays on screen. */
+  refreshFailed = false;
+  /** Bumped on every session change; a response from an older session is dropped. */
+  private session = 0;
 
   constructor(
     private readonly http: BankHttp,
     private readonly browser: ConsentBrowser,
   ) {
-    makeAutoObservable<BankConnectionsStore, 'http' | 'browser'>(this, {
+    makeAutoObservable<BankConnectionsStore, 'http' | 'browser' | 'session'>(this, {
       http: false,
       browser: false,
+      session: false,
     });
   }
 
   async loadConnections(): Promise<void> {
+    const session = this.session;
     this.connectionsStatus = 'loading';
     try {
       const res = await this.http.get<BankConnectionDto[]>('/bank-connections');
-      this.applyConnections(res.data);
+      this.applyConnections(session, res.data);
     } catch {
-      this.setConnectionsStatus('error');
+      this.failConnections(session);
     }
   }
 
   async loadCatalogue(): Promise<void> {
+    const session = this.session;
     this.catalogueStatus = 'loading';
     try {
       const res = await this.http.get<BankCatalogEntryDto[]>('/bank-connections/catalogue');
-      this.applyCatalogue(res.data);
+      this.applyCatalogue(session, res.data);
     } catch {
-      this.setCatalogueStatus('error');
+      this.failCatalogue(session);
+    }
+  }
+
+  /** Sign-out or session end: the previous user's data goes and their pending requests are dropped. */
+  resetSession(): void {
+    this.session += 1;
+    this.connections = [];
+    this.connectionsStatus = 'idle';
+    this.catalogue = [];
+    this.catalogueStatus = 'idle';
+    this.connecting = false;
+    this.outcome = null;
+    this.refreshingIds = [];
+    this.refreshFailed = false;
+  }
+
+  /** Asks the bank for a new consent for a connection that ended; the same flow as a new bank. */
+  async reconnect(row: BankConnectionRow): Promise<void> {
+    await this.connect({ id: row.bankId, name: row.name, provider: row.provider });
+  }
+
+  async refresh(id: string): Promise<void> {
+    const session = this.session;
+    this.refreshFailed = false;
+    this.refreshingIds = [...this.refreshingIds, id];
+    try {
+      await this.http.post(`/bank-connections/${id}/refresh`, {});
+      await this.loadConnections();
+    } catch {
+      this.setRefreshFailed(session);
+    } finally {
+      this.stopRefreshing(session, id);
     }
   }
 
@@ -83,9 +126,13 @@ export class BankConnectionsStore {
    * result lands in `outcome`; on success the connection list is reloaded.
    */
   async connect(bank: Bank): Promise<void> {
+    const session = this.session;
     this.connecting = true;
     this.outcome = null;
     const outcome = await this.runConsent(bank);
+    if (session !== this.session) {
+      return;
+    }
     runInAction(() => {
       this.outcome = outcome;
       this.connecting = false;
@@ -97,6 +144,7 @@ export class BankConnectionsStore {
 
   dismissOutcome(): void {
     this.outcome = null;
+    this.refreshFailed = false;
   }
 
   private async runConsent(bank: Bank): Promise<ConsentOutcome> {
@@ -107,24 +155,40 @@ export class BankConnectionsStore {
         redirectUri: CONSENT_REDIRECT_URI,
         client: 'mobile',
       });
+      const expected = {
+        connectionId: link.data.connectionId,
+        state: stateOfUrl(link.data.consentUrl),
+      };
       const result = await this.browser.open(link.data.consentUrl);
       if (result.kind === 'closed') {
         return 'cancelled';
       }
 
-      return await this.completeConsent(result.url);
+      return await this.completeConsent(result.url, expected);
     } catch {
       return 'error';
     }
   }
 
-  private async completeConsent(returnUrl: string): Promise<ConsentOutcome> {
+  /**
+   * The state that comes back must be the one of the consent this app started: the connection id
+   * of the link and the state in its consent URL. Another state (or another connection) is never
+   * completed with this user's session.
+   */
+  private async completeConsent(
+    returnUrl: string,
+    expected: ExpectedConsent,
+  ): Promise<ConsentOutcome> {
     const returned = parseConsentReturn(returnUrl);
     if (returned.kind === 'failed') {
       return 'error';
     }
     const connectionId = connectionIdOfState(returned.state);
-    if (connectionId === null) {
+    if (
+      connectionId === null ||
+      connectionId !== expected.connectionId ||
+      returned.state !== expected.state
+    ) {
       return 'error';
     }
     const query = new URLSearchParams({ code: returned.code, state: returned.state });
@@ -133,30 +197,70 @@ export class BankConnectionsStore {
     return 'ok';
   }
 
-  private applyConnections(dtos: BankConnectionDto[]): void {
+  private applyConnections(session: number, dtos: BankConnectionDto[]): void {
     runInAction(() => {
+      if (session !== this.session) {
+        return;
+      }
       this.connections = dtos.map(toRow);
       this.connectionsStatus = 'ready';
     });
   }
 
-  private applyCatalogue(entries: BankCatalogEntryDto[]): void {
+  private applyCatalogue(session: number, entries: BankCatalogEntryDto[]): void {
     runInAction(() => {
+      if (session !== this.session) {
+        return;
+      }
       this.catalogue = entries.map(toBank);
       this.catalogueStatus = 'ready';
     });
   }
 
-  private setConnectionsStatus(status: LoadStatus): void {
+  private failConnections(session: number): void {
     runInAction(() => {
-      this.connectionsStatus = status;
+      if (session === this.session) {
+        this.connectionsStatus = 'error';
+      }
     });
   }
 
-  private setCatalogueStatus(status: LoadStatus): void {
+  private failCatalogue(session: number): void {
     runInAction(() => {
-      this.catalogueStatus = status;
+      if (session === this.session) {
+        this.catalogue = [];
+        this.catalogueStatus = 'error';
+      }
     });
+  }
+
+  private setRefreshFailed(session: number): void {
+    runInAction(() => {
+      if (session === this.session) {
+        this.refreshFailed = true;
+      }
+    });
+  }
+
+  private stopRefreshing(session: number, id: string): void {
+    runInAction(() => {
+      if (session === this.session) {
+        this.refreshingIds = this.refreshingIds.filter((refreshingId) => refreshingId !== id);
+      }
+    });
+  }
+}
+
+interface ExpectedConsent {
+  readonly connectionId: string;
+  readonly state: string | null;
+}
+
+function stateOfUrl(consentUrl: string): string | null {
+  try {
+    return new URL(consentUrl).searchParams.get('state');
+  } catch {
+    return null;
   }
 }
 
@@ -164,6 +268,8 @@ function toRow(dto: BankConnectionDto): BankConnectionRow {
   return {
     id: dto.id,
     name: bankDisplayName(dto.bankId),
+    bankId: dto.bankId,
+    provider: dto.provider,
     status: dto.status,
     expiresAt: dto.expiresAt === null ? null : new Date(dto.expiresAt),
   };

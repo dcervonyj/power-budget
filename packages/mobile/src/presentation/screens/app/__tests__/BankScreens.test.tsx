@@ -26,6 +26,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 
 const PKO_ID = '01900000-0000-7000-8000-000000000001';
 const STATE = `${PKO_ID}.m~nonce.mac`;
+const CONSENT_URL = `https://bank.test/consent?state=${encodeURIComponent(STATE)}`;
 const RETURN = 'powerbudget://bank/consent/callback';
 const CATALOGUE: BankCatalogEntryDto[] = [
   {
@@ -95,7 +96,7 @@ beforeEach(() => {
   http.get.mockReset();
   http.post.mockReset();
   browser.open.mockReset();
-  bankConnectionsStore.dismissOutcome();
+  bankConnectionsStore.resetSession();
 });
 
 describe('BankConnectionsScreen', () => {
@@ -144,14 +145,69 @@ describe('BankConnectionsScreen', () => {
   });
 });
 
+describe('BankConnectionsScreen actions', () => {
+  const ENDED = connection({
+    id: 'b',
+    bankId: 'PL:mBank',
+    status: 'reconnect_required',
+    expiresAt: null,
+  });
+
+  it('reconnects a connection that needs it through the consent in the system browser', async () => {
+    http.get.mockReturnValue(ok([ENDED]));
+    http.post.mockReturnValue(ok({ consentUrl: CONSENT_URL, connectionId: PKO_ID }));
+    browser.open.mockResolvedValue({ kind: 'closed' });
+    await listScreen();
+
+    await fireEvent.press(await screen.findByText('Reconnect'));
+
+    expect(
+      await screen.findByText('You closed the bank page before finishing. Nothing was connected.'),
+    ).toBeTruthy();
+    expect(http.post).toHaveBeenCalledWith('/bank-connections', {
+      provider: 'enable_banking',
+      bankId: 'PL:mBank',
+      redirectUri: 'https://app.power-budget.com/bank/consent/callback',
+      client: 'mobile',
+    });
+  });
+
+  it('refreshes an active connection and reloads the list', async () => {
+    http.get.mockReturnValue(ok([connection({})]));
+    http.post.mockReturnValue(ok({ jobId: null }));
+    await listScreen();
+
+    await fireEvent.press(await screen.findByText('Refresh'));
+
+    await waitFor(() => {
+      expect(http.post).toHaveBeenCalledWith(`/bank-connections/${PKO_ID}/refresh`, {});
+    });
+    await waitFor(() => {
+      expect(http.get).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByText('Could not refresh this connection. Please try again.')).toBeNull();
+  });
+
+  it('says so when a refresh fails and keeps the list', async () => {
+    http.get.mockReturnValue(ok([connection({})]));
+    http.post.mockRejectedValue(new Error('HTTP 500'));
+    await listScreen();
+
+    await fireEvent.press(await screen.findByText('Refresh'));
+
+    expect(
+      await screen.findByText('Could not refresh this connection. Please try again.'),
+    ).toBeTruthy();
+    expect(screen.getByText('PKO Bank Polski')).toBeTruthy();
+  });
+});
+
 describe('AddBankConnectionScreen', () => {
   function answerCatalogue(): void {
     http.get.mockImplementation((url: string) =>
       url === '/bank-connections/catalogue' ? ok(CATALOGUE) : ok([connection({})]),
     );
-    http.post.mockReturnValue(
-      ok({ consentUrl: 'https://bank.test/consent', connectionId: PKO_ID }),
-    );
+    http.post.mockReturnValue(ok({ consentUrl: CONSENT_URL, connectionId: PKO_ID }));
   }
 
   it('shows an error with a retry when the catalogue cannot be loaded', async () => {
@@ -162,6 +218,18 @@ describe('AddBankConnectionScreen', () => {
     await fireEvent.press(screen.getByText('Retry'));
 
     expect(await screen.findByText('mBank')).toBeTruthy();
+  });
+
+  it('offers no stale banks beneath the error when a reload fails', async () => {
+    http.get.mockReturnValueOnce(ok(CATALOGUE)).mockRejectedValueOnce(new Error('HTTP 500'));
+    await addScreen();
+    await screen.findByText('mBank');
+
+    await bankConnectionsStore.loadCatalogue();
+
+    expect(await screen.findByText('Could not load the list of banks.')).toBeTruthy();
+    expect(screen.queryByText('mBank')).toBeNull();
+    expect(screen.queryByLabelText('Connect mBank')).toBeNull();
   });
 
   it('connects a bank: consent in the system browser, completed from the deep link, back to the list', async () => {
@@ -184,7 +252,7 @@ describe('AddBankConnectionScreen', () => {
       redirectUri: 'https://app.power-budget.com/bank/consent/callback',
       client: 'mobile',
     });
-    expect(browser.open).toHaveBeenCalledWith('https://bank.test/consent');
+    expect(browser.open).toHaveBeenCalledWith(CONSENT_URL);
     expect(http.get).toHaveBeenCalledWith(
       `/bank-connections/${PKO_ID}/complete?code=abc&state=${PKO_ID}.m%7Enonce.mac`,
     );

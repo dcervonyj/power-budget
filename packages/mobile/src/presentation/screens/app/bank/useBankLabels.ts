@@ -19,6 +19,10 @@ export interface BankLabels {
   addConnecting(): string;
   pick(name: string): string;
   dismiss(): string;
+  reconnect(): string;
+  refresh(): string;
+  refreshing(): string;
+  refreshError(): string;
 }
 
 /** i18n strings of the bank connection screens (banks.* messages). */
@@ -77,6 +81,21 @@ export function useBankLabels(): BankLabels {
     },
     pick(name) {
       return text('banks.add.pick', 'Connect {name}', { name });
+    },
+    reconnect() {
+      return text('banks.list.reconnect', 'Reconnect');
+    },
+    refresh() {
+      return text('banks.list.refresh', 'Refresh');
+    },
+    refreshing() {
+      return text('banks.list.refreshing', 'Updating…');
+    },
+    refreshError() {
+      return text(
+        'banks.list.refreshError',
+        'Could not refresh this connection. Please try again.',
+      );
     },
     dismiss() {
       return text('banks.outcome.dismiss', 'Dismiss');

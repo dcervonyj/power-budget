@@ -34,7 +34,8 @@ export function AddBankView(props: AddBankViewProps): React.JSX.Element {
   const styles = useStyles();
   const labels = useBankLabels();
   const [search, setSearch] = useState('');
-  const banks = matchingBanks(props.banks, search);
+  // Choices belong to a successful current load: after a failed reload nothing stale is offered.
+  const banks = props.status === 'ready' ? matchingBanks(props.banks, search) : [];
 
   return (
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">

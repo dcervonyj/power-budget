@@ -20,6 +20,15 @@ export const BankConnectionsScreen = observer(function BankConnectionsScreen({
       status={bankConnectionsStore.connectionsStatus}
       connections={bankConnectionsStore.connections}
       outcome={bankConnectionsStore.outcome}
+      refreshingIds={bankConnectionsStore.refreshingIds}
+      refreshFailed={bankConnectionsStore.refreshFailed}
+      connecting={bankConnectionsStore.connecting}
+      onReconnect={(row) => {
+        void bankConnectionsStore.reconnect(row);
+      }}
+      onRefresh={(id) => {
+        void bankConnectionsStore.refresh(id);
+      }}
       onAdd={() => {
         bankConnectionsStore.dismissOutcome();
         navigation.navigate('AddBankConnection');

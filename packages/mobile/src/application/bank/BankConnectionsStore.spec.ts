@@ -4,6 +4,7 @@ import type { Bank, ConsentBrowser } from './BankConnectionsStore.js';
 
 const ID = '01900000-0000-7000-8000-000000000001';
 const RETURN = 'powerbudget://bank/consent/callback';
+const CONSENT_URL = `https://bank.test/c?state=${ID}.m~n.mac`;
 const BANK: Bank = { id: 'PL:mBank', name: 'mBank', provider: 'enable_banking' };
 
 function res<T>(data: T): Promise<{ status: number; data: T; headers: Record<string, string> }> {
@@ -12,7 +13,7 @@ function res<T>(data: T): Promise<{ status: number; data: T; headers: Record<str
 
 function setup(browserResult: Awaited<ReturnType<ConsentBrowser['open']>>) {
   const get = vi.fn().mockImplementation(() => res([]));
-  const post = vi.fn().mockImplementation(() => res({ consentUrl: 'https://bank.test/c' }));
+  const post = vi.fn().mockImplementation(() => res({ consentUrl: CONSENT_URL, connectionId: ID }));
   const open = vi.fn().mockResolvedValue(browserResult);
   const store = new BankConnectionsStore({ get, post }, { open });
 
@@ -50,6 +51,34 @@ describe('BankConnectionsStore.connect', () => {
     ['a state that names no connection', `${RETURN}?status=ok&code=a&state=garbage`],
   ])('reports an error for %s', async (_name, url) => {
     const { store, get } = setup({ kind: 'returned', url });
+
+    await store.connect(BANK);
+
+    expect(store.outcome).toBe('error');
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another connection', `01900000-0000-7000-8000-000000000002.m%7En.mac`],
+    ['another nonce of the same connection', `${ID}.m%7Eother.mac`],
+  ])('never completes a returned state of %s', async (_name, state) => {
+    const { store, get } = setup({
+      kind: 'returned',
+      url: `${RETURN}?status=ok&code=abc&state=${state}`,
+    });
+
+    await store.connect(BANK);
+
+    expect(store.outcome).toBe('error');
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('never completes when the consent URL carries no state to bind to', async () => {
+    const { store, get, post } = setup({
+      kind: 'returned',
+      url: `${RETURN}?status=ok&code=abc&state=${ID}.m%7En.mac`,
+    });
+    post.mockImplementation(() => res({ consentUrl: 'https://bank.test/c', connectionId: ID }));
 
     await store.connect(BANK);
 
@@ -113,5 +142,148 @@ describe('BankConnectionsStore loading', () => {
     await store.loadCatalogue();
 
     expect([store.connectionsStatus, store.catalogueStatus]).toEqual(['error', 'error']);
+  });
+});
+
+describe('BankConnectionsStore session', () => {
+  function deferred<T>() {
+    const slot: { resolve: (value: T) => void } = { resolve: () => undefined };
+    const promise = new Promise<T>((resolve) => {
+      slot.resolve = resolve;
+    });
+
+    return { promise, resolve: (value: T) => slot.resolve(value) };
+  }
+
+  it('drops a list response that arrives after the session changed', async () => {
+    const { store, get } = setup({ kind: 'closed' });
+    const late = deferred<Awaited<ReturnType<typeof res>>>();
+    get.mockReturnValueOnce(late.promise);
+
+    const loading = store.loadConnections();
+    store.resetSession();
+    late.resolve(
+      await res([
+        {
+          id: 'c1',
+          bankId: 'PL:mBank',
+          status: 'active',
+          expiresAt: null,
+          provider: 'enable_banking',
+        },
+      ]),
+    );
+    await loading;
+
+    expect(store.connections).toEqual([]);
+    expect(store.connectionsStatus).toBe('idle');
+  });
+
+  it('drops a catalogue response that arrives after the session changed', async () => {
+    const { store, get } = setup({ kind: 'closed' });
+    const late = deferred<Awaited<ReturnType<typeof res>>>();
+    get.mockReturnValueOnce(late.promise);
+
+    const loading = store.loadCatalogue();
+    store.resetSession();
+    late.resolve(await res([{ bankId: 'PL:mBank', name: 'mBank', provider: 'enable_banking' }]));
+    await loading;
+
+    expect(store.catalogue).toEqual([]);
+    expect(store.catalogueStatus).toBe('idle');
+  });
+
+  it('clears the previous user data and a pending outcome on reset', async () => {
+    const { store, get } = setup({ kind: 'closed' });
+    get.mockReturnValueOnce(
+      res([
+        {
+          id: 'c1',
+          bankId: 'PL:mBank',
+          status: 'active',
+          expiresAt: null,
+          provider: 'enable_banking',
+        },
+      ]),
+    );
+    await store.loadConnections();
+    await store.connect(BANK);
+
+    store.resetSession();
+
+    expect([store.connections, store.outcome, store.connecting]).toEqual([[], null, false]);
+  });
+
+  it('ignores the outcome of a consent that finishes after the session changed', async () => {
+    const { store, open } = setup({ kind: 'closed' });
+    const late = deferred<{ kind: 'closed' }>();
+    open.mockReturnValueOnce(late.promise);
+
+    const connecting = store.connect(BANK);
+    await Promise.resolve();
+    store.resetSession();
+    late.resolve({ kind: 'closed' });
+    await connecting;
+
+    expect(store.outcome).toBeNull();
+  });
+
+  it('clears the catalogue when a reload fails', async () => {
+    const { store, get } = setup({ kind: 'closed' });
+    get.mockReturnValueOnce(
+      res([{ bankId: 'PL:mBank', name: 'mBank', provider: 'enable_banking' }]),
+    );
+    await store.loadCatalogue();
+    get.mockRejectedValueOnce(new Error('HTTP 500'));
+
+    await store.loadCatalogue();
+
+    expect(store.catalogue).toEqual([]);
+    expect(store.catalogueStatus).toBe('error');
+  });
+});
+
+describe('BankConnectionsStore.refresh', () => {
+  it('posts the refresh, reloads and stops the spinner', async () => {
+    const { store, post, get } = setup({ kind: 'closed' });
+    post.mockImplementationOnce(() => res({ jobId: null }));
+
+    await store.refresh('c1');
+
+    expect(post).toHaveBeenCalledWith('/bank-connections/c1/refresh', {});
+    expect(get).toHaveBeenCalledWith('/bank-connections');
+    expect([store.refreshingIds, store.refreshFailed]).toEqual([[], false]);
+  });
+
+  it('flags a failed refresh and stops the spinner', async () => {
+    const { store, post } = setup({ kind: 'closed' });
+    post.mockRejectedValueOnce(new Error('HTTP 500'));
+
+    await store.refresh('c1');
+
+    expect([store.refreshingIds, store.refreshFailed]).toEqual([[], true]);
+  });
+});
+
+describe('BankConnectionsStore.reconnect', () => {
+  it('starts a consent for the bank of the connection', async () => {
+    const { store, post } = setup({ kind: 'closed' });
+
+    await store.reconnect({
+      id: 'c1',
+      name: 'mBank',
+      bankId: 'PL:mBank',
+      provider: 'enable_banking',
+      status: 'expired',
+      expiresAt: null,
+    });
+
+    expect(post).toHaveBeenCalledWith('/bank-connections', {
+      provider: 'enable_banking',
+      bankId: 'PL:mBank',
+      redirectUri: 'https://app.power-budget.com/bank/consent/callback',
+      client: 'mobile',
+    });
+    expect(store.outcome).toBe('cancelled');
   });
 });

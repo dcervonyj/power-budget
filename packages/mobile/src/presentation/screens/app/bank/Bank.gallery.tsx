@@ -14,10 +14,19 @@ const ROWS: BankConnectionRow[] = [
   {
     id: 'a',
     name: 'PKO Bank Polski',
+    bankId: 'PL:PKO Bank Polski',
+    provider: 'enable_banking',
     status: 'active',
     expiresAt: new Date('2027-03-01T10:00:00Z'),
   },
-  { id: 'b', name: 'mBank', status: 'reconnect_required', expiresAt: null },
+  {
+    id: 'b',
+    name: 'mBank',
+    bankId: 'PL:mBank',
+    provider: 'enable_banking',
+    status: 'reconnect_required',
+    expiresAt: null,
+  },
 ];
 
 const BANKS: Bank[] = [
@@ -30,6 +39,11 @@ const LIST: BankConnectionsViewProps = {
   status: 'ready',
   connections: ROWS,
   outcome: null,
+  refreshingIds: [],
+  refreshFailed: false,
+  connecting: false,
+  onReconnect: noop,
+  onRefresh: noop,
   onAdd: noop,
   onRetry: noop,
   onDismissOutcome: noop,
