@@ -4,6 +4,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
 import { startContainers, stopContainers, resetState, getPool } from './setup.js';
 import { createTestApp } from './app.js';
+import { registerVerified } from './test-helpers.js';
 import { InMemoryBankConnector } from '../../infrastructure/bank/InMemoryBankConnector.js';
 
 const PASSWORD = 'Str0ngPass!';
@@ -174,7 +175,10 @@ describe('Registration and bank catalogue hardening (real app)', () => {
 
     it('serves the second call from the cache (the provider is called once)', async () => {
       const providerCall = vi.spyOn(InMemoryBankConnector.prototype, 'listSupportedBanks');
-      const registered = await register('catalogue@example.com');
+      const registered = await registerVerified(app, {
+        email: 'catalogue@example.com',
+        password: PASSWORD,
+      });
       const accessToken = String(registered.json<{ accessToken: string }>().accessToken);
       const headers = { authorization: `Bearer ${accessToken}` };
 

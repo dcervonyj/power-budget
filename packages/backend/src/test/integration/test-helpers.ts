@@ -137,6 +137,14 @@ export async function registerVerified(
   await getPool().query('UPDATE users SET email_verified_at = now() WHERE lower(email) = $1', [
     payload.email.toLowerCase(),
   ]);
+  // The registration queued a verification mail; this helper stands in for the user following
+  // it, so drop it and keep specs that count captured mail (invites, ...) about their own mail.
+  await getPool().query(
+    `DELETE FROM notifications_outbox
+     WHERE kind = 'email_verification'
+       AND recipient_user_id IN (SELECT id FROM users WHERE lower(email) = $1)`,
+    [payload.email.toLowerCase()],
+  );
   const login = await app.inject({
     method: 'POST',
     url: '/auth/login',
