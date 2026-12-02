@@ -3,6 +3,7 @@ import { boundedEnqueue } from '../queue/bounded-enqueue.js';
 import { InjectQueue } from '@nestjs/bullmq';
 import type { JobsOptions, Queue } from 'bullmq';
 import type { BankConnectionId, HouseholdId } from '@power-budget/core';
+import type { PsuContext } from '../../domain/bank/entities.js';
 import type { BankSyncQueuePort, SyncRunStartOptions } from '../../domain/bank/ports.js';
 import { QUEUE_BANK_SYNC } from '../queue/queue.constants.js';
 import { DEFAULT_JOB_OPTIONS } from '../queue/retry-config.js';
@@ -16,6 +17,7 @@ export class BullMQBankSyncQueue implements BankSyncQueuePort {
     householdId: HouseholdId;
     trigger: SyncRunStartOptions['trigger'];
     attended: boolean;
+    psu?: PsuContext;
     since?: Date;
     scheduledAt?: Date;
   }): Promise<{ jobId: string }> {

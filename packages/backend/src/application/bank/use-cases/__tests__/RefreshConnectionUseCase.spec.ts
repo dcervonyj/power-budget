@@ -104,4 +104,25 @@ describe('RefreshConnectionUseCase', () => {
     ).rejects.toThrow(BankConnectionInvalidStateError);
     expect(syncQueue.enqueue).not.toHaveBeenCalled();
   });
+
+  it('forwards the caller PSU context so the bank counts the fetch as attended (BNK-006)', async () => {
+    connectionRepo.findById.mockResolvedValue(makeConnection(USER_ID));
+    syncQueue.enqueue.mockResolvedValue({ jobId: 'job-1' });
+    const psu = { ipAddress: '203.0.113.7', userAgent: 'agent', acceptLanguage: 'pl' };
+
+    await useCase.execute({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      userId: USER_ID,
+      psu,
+    });
+
+    expect(syncQueue.enqueue).toHaveBeenCalledExactlyOnceWith({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      trigger: 'manual',
+      attended: true,
+      psu,
+    });
+  });
 });

@@ -1,0 +1,263 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { createMock } from '@golevelup/ts-vitest';
+import { UnrecoverableError } from 'bullmq';
+import {
+  BankAccountId,
+  BankConnectionId,
+  EncryptedString,
+  HouseholdId,
+  IsoDate,
+  SyncRunId,
+  UserId,
+} from '@power-budget/core';
+import type {
+  BankAccountRepository,
+  BankConnectionRepository,
+  BankConnector,
+  BankConnectorRegistry,
+  FetchTransactionsInput,
+  SyncRunRepository,
+} from '../../../domain/bank/ports.js';
+import type { PsuContext, RawTransaction } from '../../../domain/bank/entities.js';
+import type { IngestBankTransactionsUseCase } from '../../../application/transactions/use-cases/IngestBankTransactionsUseCase.js';
+import {
+  BankConsentEndedError,
+  BankRateLimitedError,
+  BankTransientError,
+} from '../../../domain/bank/errors.js';
+import { BankSyncProcessor, type BankSyncJobPayload } from '../BankSyncProcessor.js';
+import { InMemoryFetchLedger } from '../../../test/doubles/InMemoryFetchLedger.js';
+import { makeBankSyncJob } from '../../../test/doubles/bankSyncJob.js';
+import { testUuid } from '../../../test/doubles/testUuid.js';
+import { makeBankAccount, makeBankConnection } from '../../../test/doubles/transactions.js';
+
+const CONNECTION_ID = BankConnectionId.of('01900000-78db-7ecf-8203-561e43789f28');
+const HOUSEHOLD_ID = HouseholdId.of('01900000-b56d-7643-8d0f-31b1680a84b6');
+const SYNC_RUN_ID = SyncRunId.of('01900000-bc3f-7172-888b-8556e34db1e3');
+const HOUR_MS = 3600 * 1000;
+const DAY0 = Date.parse('2026-11-10T00:00:00Z');
+const PSU: PsuContext = { ipAddress: '203.0.113.7', userAgent: 'agent', acceptLanguage: 'pl' };
+
+function at(hours: number): Date {
+  return new Date(DAY0 + hours * HOUR_MS);
+}
+
+function tx(reference: string): RawTransaction {
+  return {
+    accountExternalId: 'ext-1',
+    status: 'booked',
+    entryReference: reference,
+    bookingDate: IsoDate.of('2026-11-09'),
+    valueDate: null,
+    transactionDate: null,
+    amountMinor: -500n,
+    currency: 'PLN',
+    direction: 'debit',
+    originalAmount: null,
+    counterpartyName: null,
+    counterpartyIban: null,
+    remittance: '',
+    mcc: null,
+    bankTxCode: null,
+    balanceAfter: null,
+  };
+}
+
+/** A provider that counts every call and fails or answers as the test scripts it. */
+class InstrumentedConnector {
+  listCalls = 0;
+  fetchCalls = 0;
+  listPsu: (PsuContext | null)[] = [];
+  fetchPsu: (PsuContext | null)[] = [];
+  failure: Error | null = null;
+  rows: RawTransaction[] = [];
+  rejectedByProvider = 0;
+
+  asConnector(): BankConnector {
+    const connector = createMock<BankConnector>();
+    connector.listAccounts.mockImplementation(async (_id, _consent, psu) => {
+      this.listCalls += 1;
+      this.listPsu.push(psu ?? null);
+
+      return [{ externalId: 'ext-1', name: 'Main', iban: null, currency: 'PLN', balanceMinor: 0n }];
+    });
+    connector.fetchTransactions.mockImplementation(async (input: FetchTransactionsInput) => {
+      this.fetchCalls += 1;
+      this.fetchPsu.push(input.psu);
+      if (this.failure !== null) {
+        throw this.failure;
+      }
+      for (let i = 0; i < this.rejectedByProvider; i += 1) {
+        input.onRejectedRow?.({ index: i, reason: 'malformed amount' });
+      }
+
+      return this.rows;
+    });
+
+    return connector;
+  }
+}
+
+describe('BankSyncProcessor hardening (BNK-006)', () => {
+  let clock: Date;
+  let ledger: InMemoryFetchLedger;
+  let provider: InstrumentedConnector;
+  let connectionRepo: ReturnType<typeof createMock<BankConnectionRepository>>;
+  let syncRunRepo: ReturnType<typeof createMock<SyncRunRepository>>;
+  let ingest: ReturnType<typeof createMock<IngestBankTransactionsUseCase>>;
+  let processor: BankSyncProcessor;
+
+  function job(overrides: Partial<BankSyncJobPayload> = {}) {
+    return makeBankSyncJob({
+      connectionId: CONNECTION_ID,
+      householdId: HOUSEHOLD_ID,
+      trigger: 'scheduled',
+      attended: false,
+      ...overrides,
+    });
+  }
+
+  beforeEach(() => {
+    clock = at(6);
+    ledger = new InMemoryFetchLedger();
+    provider = new InstrumentedConnector();
+    connectionRepo = createMock<BankConnectionRepository>();
+    connectionRepo.findById.mockResolvedValue(
+      makeBankConnection({
+        id: CONNECTION_ID,
+        householdId: HOUSEHOLD_ID,
+        userId: UserId.of(testUuid('user-1')),
+        encryptedConsent: EncryptedString.of('enc'),
+      }),
+    );
+    connectionRepo.markReconnectRequired.mockResolvedValue(undefined);
+    syncRunRepo = createMock<SyncRunRepository>();
+    syncRunRepo.start.mockResolvedValue(SYNC_RUN_ID);
+    syncRunRepo.lastSuccessfulAt.mockResolvedValue(null);
+    syncRunRepo.finish.mockResolvedValue(undefined);
+    const accounts = createMock<BankAccountRepository>();
+    accounts.upsertAll.mockResolvedValue(undefined);
+    accounts.listByConnection.mockResolvedValue([
+      makeBankAccount({ id: BankAccountId.of(testUuid('acc-1')), externalId: 'ext-1' }),
+    ]);
+    const registry = createMock<BankConnectorRegistry>();
+    registry.resolve.mockReturnValue(provider.asConnector());
+    ingest = createMock<IngestBankTransactionsUseCase>();
+    ingest.execute.mockResolvedValue(undefined);
+    processor = new BankSyncProcessor(
+      connectionRepo,
+      accounts,
+      syncRunRepo,
+      registry,
+      ingest,
+      ledger,
+      () => clock,
+    );
+  });
+
+  describe('PSD2 fetch limit', () => {
+    it('allows the 4th unattended run in 24 h and skips the 5th without calling the bank', async () => {
+      for (const hour of [6, 12, 18, 23]) {
+        clock = at(hour);
+        await processor.process(job());
+      }
+      expect(provider.fetchCalls).toBe(4);
+      expect(provider.listCalls).toBe(4);
+
+      clock = at(23.5);
+      await processor.process(job());
+
+      expect(provider.fetchCalls).toBe(4);
+      expect(provider.listCalls).toBe(4);
+    });
+
+    it('counts a rolling 24 h across midnight, not a calendar day', async () => {
+      for (const hour of [6, 12, 18, 23]) {
+        clock = at(hour);
+        await processor.process(job());
+      }
+
+      clock = at(24.5); // 00:30 next day: still inside 24 h of the 06:00 run
+      await processor.process(job());
+      expect(provider.fetchCalls).toBe(4);
+
+      clock = at(30.1); // the 06:00 run left the window
+      await processor.process(job());
+      expect(provider.fetchCalls).toBe(5);
+    });
+
+    it('counts retries of a failing fetch against the same quota', async () => {
+      provider.failure = new BankTransientError('timeout');
+      for (const minute of [0, 1, 11, 71]) {
+        clock = new Date(at(6).getTime() + minute * 60 * 1000);
+        await expect(processor.process(job())).rejects.toBeInstanceOf(BankTransientError);
+      }
+      clock = at(8);
+      await processor.process(job());
+
+      expect(provider.fetchCalls).toBe(4);
+    });
+
+    it('does not count or limit attended (manual) runs, and sends the PSU context', async () => {
+      for (let i = 0; i < 6; i += 1) {
+        await processor.process(job({ trigger: 'manual', attended: true, psu: PSU }));
+      }
+      expect(provider.fetchCalls).toBe(6);
+      expect(provider.fetchPsu.every((p) => p === PSU)).toBe(true);
+      expect(provider.listPsu.every((p) => p === PSU)).toBe(true);
+
+      await processor.process(job());
+
+      expect(provider.fetchCalls).toBe(7);
+      expect(provider.fetchPsu[6]).toBeNull();
+    });
+
+    it('treats a rate-limit answer as "defer": no BullMQ retry, no calls for 6 h, then again', async () => {
+      provider.failure = new BankRateLimitedError(null);
+      await expect(processor.process(job())).rejects.toBeInstanceOf(UnrecoverableError);
+      expect(provider.fetchCalls).toBe(1);
+
+      provider.failure = null;
+      clock = at(11.5);
+      await processor.process(job());
+      expect(provider.fetchCalls).toBe(1);
+
+      clock = at(12.1);
+      await processor.process(job());
+      expect(provider.fetchCalls).toBe(2);
+    });
+  });
+
+  describe('ended consent', () => {
+    it.each(['expired', 'revoked', 'closed'] as const)(
+      'moves the connection to reconnect_required on a %s consent and stops retries',
+      async (reason) => {
+        provider.failure = new BankConsentEndedError(reason);
+
+        await expect(processor.process(job())).rejects.toBeInstanceOf(UnrecoverableError);
+
+        expect(connectionRepo.markReconnectRequired).toHaveBeenCalledExactlyOnceWith(
+          CONNECTION_ID,
+          { householdId: HOUSEHOLD_ID },
+        );
+      },
+    );
+  });
+
+  describe('malformed provider rows', () => {
+    it('quarantines the bad rows, ingests the rest and finishes the run ok', async () => {
+      provider.rows = [tx('a'), tx('b')];
+      provider.rejectedByProvider = 2;
+
+      await processor.process(job());
+
+      expect(ingest.execute).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ rawTransactions: provider.rows }),
+      );
+      expect(syncRunRepo.finish).toHaveBeenCalledExactlyOnceWith(SYNC_RUN_ID, {
+        ok: true,
+        fetched: 2,
+      });
+    });
+  });
+});

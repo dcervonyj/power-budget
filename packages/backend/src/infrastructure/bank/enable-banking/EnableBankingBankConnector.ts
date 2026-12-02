@@ -145,9 +145,21 @@ export class EnableBankingBankConnector implements BankConnector {
     );
 
     // Scheduled rows are not transactions yet: drop them on the wire status, before mapping.
-    return rows
-      .filter((row) => row.status !== 'SCHD')
-      .map((row) => mapTransaction(input.account.externalId, row, exponents));
+    const mapped: RawTransaction[] = [];
+    const candidates = rows.filter((row) => row.status !== 'SCHD');
+    for (const [index, row] of candidates.entries()) {
+      try {
+        mapped.push(mapTransaction(input.account.externalId, row, exponents));
+      } catch (error) {
+        // One malformed row must not block the account: skip it and say so, the rest syncs.
+        if (!(error instanceof BankProviderDataError) || input.onRejectedRow === undefined) {
+          throw error;
+        }
+        input.onRejectedRow({ index, reason: error.detail });
+      }
+    }
+
+    return mapped;
   }
 
   async fetchBalances(input: FetchBalancesInput): Promise<RawBalance[]> {

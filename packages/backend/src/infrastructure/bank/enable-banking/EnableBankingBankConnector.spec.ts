@@ -423,6 +423,34 @@ describe('EnableBankingBankConnector', () => {
       ).rejects.toBeInstanceOf(BankProviderDataError);
     });
 
+    it('skips a malformed row, reports it without its content and maps the rest (BNK-006)', async () => {
+      const [first] = fixtureAs<{ transactions: object[] }>('transactions-pko.json').transactions;
+      const good = { ...first, status: 'BOOK' };
+      const bad = {
+        ...first,
+        status: 'BOOK',
+        transaction_amount: { currency: 'PLN', amount: '1.234' },
+      };
+      const rejected: { index: number; reason: string }[] = [];
+      const { connector } = setup({
+        [`GET /accounts/${PKO_UID}/transactions`]: jsonResponse({
+          transactions: [good, bad, good],
+        }),
+      });
+
+      const rows = await connector.fetchTransactions({
+        account: { externalId: PKO_UID },
+        consent: await consentFor(PKO_SESSION),
+        dateFrom: new Date('2026-01-01T00:00:00Z'),
+        strategy: 'longest',
+        psu: null,
+        onRejectedRow: (r) => rejected.push(r),
+      });
+
+      expect(rows).toHaveLength(2);
+      expect(rejected).toEqual([{ index: 1, reason: 'amount has more than 2 decimals for PLN' }]);
+    });
+
     it('maps every status, sign and the FX original amount, dropping scheduled rows', async () => {
       const { connector, calls } = setup({
         [`GET /accounts/${PKO_UID}/transactions`]: jsonResponse(fixture('transactions-pko.json')),

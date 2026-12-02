@@ -65,6 +65,17 @@ export interface FetchTransactionsInput {
   readonly dateFrom: Date;
   readonly strategy: BankFetchStrategy;
   readonly psu: PsuContext | null;
+  /**
+   * A row the connector could not map is skipped, not thrown: the rest of the account still
+   * syncs. The connector reports each skipped row here (allow-listed fields only).
+   */
+  readonly onRejectedRow?: (rejection: RejectedProviderRow) => void;
+}
+
+/** A provider row that failed mapping. No row content: `reason` is a fixed, PII-free message. */
+export interface RejectedProviderRow {
+  readonly index: number;
+  readonly reason: string;
 }
 
 export interface FetchBalancesInput {
@@ -109,6 +120,14 @@ export interface BankConnectionRepository {
   markActive(id: BankConnectionId, scope: HouseholdScope): Promise<void>;
   /** Marks the connection `disconnected` and drops the stored consent, so nothing can sync it. */
   markDisconnected(id: BankConnectionId, at: Date, scope: HouseholdScope): Promise<void>;
+  /** The consent ended at the bank (expired, revoked, closed): nothing syncs until the owner consents again. */
+  markReconnectRequired(id: BankConnectionId, scope: HouseholdScope): Promise<void>;
+  /** A new consent attempt for an existing connection: the callback finds it by this reference. */
+  setConsentRef(
+    id: BankConnectionId,
+    externalConsentRef: string,
+    scope: HouseholdScope,
+  ): Promise<void>;
 }
 
 export interface BankAccountRepository {
@@ -157,6 +176,8 @@ export interface BankSyncQueuePort {
     /** Recorded on the sync run; scheduled syncs are unattended, manual ones are user-initiated. */
     trigger: SyncRunStartOptions['trigger'];
     attended: boolean;
+    /** The present user's context of a manual refresh, sent to the bank as PSU headers. */
+    psu?: PsuContext;
     since?: Date;
     scheduledAt?: Date;
   }): Promise<{ jobId: string }>;

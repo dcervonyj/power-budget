@@ -1,3 +1,4 @@
+import { InMemoryFetchLedger } from '../doubles/InMemoryFetchLedger.js';
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { makeBankSyncJob } from '../doubles/bankSyncJob.js';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -308,6 +309,7 @@ describe('bank connection lifecycle (CLN-038, real app)', () => {
         syncRunRepo,
         registry,
         createMock<IngestBankTransactionsUseCase>(),
+        new InMemoryFetchLedger(),
       );
 
       for (const status of ['disconnected', 'pending', 'expired']) {

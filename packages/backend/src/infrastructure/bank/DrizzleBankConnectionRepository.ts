@@ -107,6 +107,24 @@ export class DrizzleBankConnectionRepository implements BankConnectionRepository
       .where(this.inScope(id, scope));
   }
 
+  async markReconnectRequired(id: BankConnectionId, scope: HouseholdScope): Promise<void> {
+    await this.db
+      .update(schema.bankConnections)
+      .set({ status: 'reconnect_required' })
+      .where(this.inScope(id, scope));
+  }
+
+  async setConsentRef(
+    id: BankConnectionId,
+    externalConsentRef: string,
+    scope: HouseholdScope,
+  ): Promise<void> {
+    await this.db
+      .update(schema.bankConnections)
+      .set({ externalConsentRef })
+      .where(this.inScope(id, scope));
+  }
+
   async findActiveConnections(): Promise<BankConnection[]> {
     const rows = await this.db.select().from(schema.bankConnections).where(this.syncable());
 

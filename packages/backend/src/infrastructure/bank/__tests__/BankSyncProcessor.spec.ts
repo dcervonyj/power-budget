@@ -22,6 +22,7 @@ import {
   UserId,
 } from '@power-budget/core';
 import { testUuid } from '../../../test/doubles/testUuid.js';
+import { InMemoryFetchLedger } from '../../../test/doubles/InMemoryFetchLedger.js';
 import { makeBankAccount, makeBankConnection } from '../../../test/doubles/transactions.js';
 import { IsoDate } from '@power-budget/core';
 
@@ -84,6 +85,7 @@ describe('BankSyncProcessor', () => {
       syncRunRepo,
       connectorRegistry,
       ingestUseCase,
+      new InMemoryFetchLedger(),
     );
   });
 
@@ -306,6 +308,7 @@ describe('BankSyncProcessor', () => {
       dateFrom: new Date('2024-06-01T00:00:00Z'),
       strategy: 'default',
       psu: null,
+      onRejectedRow: expect.any(Function),
     });
   });
 });

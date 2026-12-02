@@ -1,4 +1,5 @@
 import type { UserId, HouseholdId, BankConnectionId } from '@power-budget/core';
+import type { PsuContext } from '../../../domain/bank/entities.js';
 import type { BankConnectionRepository, BankSyncQueuePort } from '../../../domain/bank/ports.js';
 import {
   BankConnectionNotFoundError,
@@ -10,6 +11,8 @@ export interface RefreshConnectionInput {
   readonly connectionId: BankConnectionId;
   readonly householdId: HouseholdId;
   readonly userId: UserId;
+  /** The caller's request context: forwarded to the bank so the attended fetch is not unattended. */
+  readonly psu?: PsuContext;
 }
 
 export interface RefreshConnectionOutput {
@@ -44,6 +47,7 @@ export class RefreshConnectionUseCase {
       householdId: input.householdId,
       trigger: 'manual',
       attended: true,
+      ...(input.psu === undefined ? {} : { psu: input.psu }),
     });
 
     return { jobId };

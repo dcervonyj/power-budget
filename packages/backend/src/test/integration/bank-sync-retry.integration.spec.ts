@@ -12,6 +12,7 @@ import {
   UserId,
 } from '@power-budget/core';
 import { testUuid } from '../doubles/testUuid.js';
+import { InMemoryFetchLedger } from '../doubles/InMemoryFetchLedger.js';
 import { makeBankAccount, makeBankConnection } from '../doubles/transactions.js';
 import { getDb, resetState, startContainers, stopContainers } from './setup.js';
 import { insertTestHousehold, insertTestUser } from './test-helpers.js';
@@ -104,6 +105,7 @@ describe('bank sync watermark and retry against real Postgres + Redis (CLN-037)'
       syncRunRepo,
       registry,
       createMock<IngestBankTransactionsUseCase>(),
+      new InMemoryFetchLedger(),
     );
   });
 
