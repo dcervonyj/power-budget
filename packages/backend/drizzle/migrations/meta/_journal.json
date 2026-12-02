@@ -213,17 +213,24 @@
       "breakpoints": true
     },
     {
-      "idx": 28,
+      "idx": 30,
       "version": "7",
-      "when": 1796237375476,
-      "tag": "0028_bnk-006_unknown_balance_fetch_cursor",
+      "when": 1796237374476,
+      "tag": "0030_bnk-006_ignored_rows",
       "breakpoints": true
     },
     {
-      "idx": 29,
+      "idx": 31,
+      "version": "7",
+      "when": 1796237375476,
+      "tag": "0031_bnk-006_unknown_balance_fetch_cursor",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
       "version": "7",
       "when": 1796237376476,
-      "tag": "0029_bnk-006_sync_lock_needs_attended",
+      "tag": "0032_bnk-006_sync_lock_needs_attended",
       "breakpoints": true
     }
   ]
