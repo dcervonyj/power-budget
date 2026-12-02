@@ -4,13 +4,14 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import type { BankCatalogEntryDto } from '@power-budget/shared-app/contract';
 import { renderWithProviders } from '../../../../test/renderWithProviders.js';
 import { bankConnectionStore } from '../../../../composition.js';
-import { goToConsent } from '../../../../application/bank/consentRedirect.js';
+import { goToConsent, pendingConsent } from '../../../../application/bank/consentRedirect.js';
 import { AddBankConnectionScreen } from '../AddBankConnectionScreen.js';
 import { spyOnApiClient } from '../../../../test/apiClientSpies.js';
 
 const api = spyOnApiClient();
 
-vi.mock('../../../../application/bank/consentRedirect.js', () => ({
+vi.mock('../../../../application/bank/consentRedirect.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../../application/bank/consentRedirect.js')>()),
   consentRedirectUri: () => 'https://app.test/bank/consent/callback',
   goToConsent: vi.fn(),
 }));
@@ -80,6 +81,7 @@ describe('AddBankConnectionScreen', () => {
       bankId: 'PL:PKO Bank Polski',
       redirectUri: 'https://app.test/bank/consent/callback',
     });
+    expect(pendingConsent()).toBe('c1');
   });
 
   it('connects Wise with its own provider', async () => {

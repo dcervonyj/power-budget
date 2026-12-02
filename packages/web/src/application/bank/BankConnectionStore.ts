@@ -13,6 +13,8 @@ import {
   type BankConnection,
 } from '../../infrastructure/api/BankConnectionMapper.js';
 
+import { rememberPendingConsent } from './consentRedirect.js';
+
 export type BankHttp = Pick<HttpClient, 'get' | 'post'>;
 
 export type BankActionError = 'reconnect' | 'refresh' | 'connect';
@@ -73,6 +75,8 @@ export class BankConnectionStore {
         redirectUri,
       });
 
+      rememberPendingConsent(id);
+
       return res.data.consentUrl;
     } catch {
       this.setActionError('reconnect');
@@ -94,6 +98,8 @@ export class BankConnectionStore {
         bankId,
         redirectUri,
       });
+
+      rememberPendingConsent(res.data.connectionId);
 
       return res.data.consentUrl;
     } catch {

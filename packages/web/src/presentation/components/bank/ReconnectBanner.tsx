@@ -1,3 +1,4 @@
+import { bankDisplayName } from '../../../application/bank/bankDisplayName.js';
 import React, { useState } from 'react';
 import { FormattedMessage } from 'react-intl';
 import { observer } from 'mobx-react-lite';
@@ -57,7 +58,7 @@ export const ReconnectBanner = observer(function ReconnectBanner({
 
   return (
     <ReconnectBannerView
-      name={first.bankId}
+      name={bankDisplayName(first.bankId)}
       state={consentStateOf(first, now)}
       onReconnect={() => {
         void navigate(ROUTE_PATHS.bankConnections);

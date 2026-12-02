@@ -34,10 +34,10 @@ import {
   pickBalance,
 } from './EnableBankingMappers.js';
 
-/** The banks the app offers (BNK-004 D1), by the exact ASPSP name and country SPK-001 recorded. */
+/** The banks the app offers (BNK-004 D1), by the exact ASPSP name and country SPK-001 recorded.
+ * Wise is not here: it is connected through the `wise_personal` provider (BNK-005). */
 const ALLOW_LIST: readonly { readonly name: string; readonly country: string }[] = [
   { name: 'PKO Bank Polski', country: 'PL' },
-  { name: 'Wise', country: 'PL' },
 ];
 
 /** The shortest consent PSD2 allows, used when an ASPSP states no `maximum_consent_validity`. */

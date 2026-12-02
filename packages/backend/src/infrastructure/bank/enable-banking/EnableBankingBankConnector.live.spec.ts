@@ -35,7 +35,7 @@ describe.skipIf(!enabled)('EnableBankingBankConnector live check', () => {
     testExponentSource(),
   );
 
-  it('catalogue holds the PKO BP and Wise allow-list; initiateConsent returns a redirect URL', async () => {
+  it('catalogue holds PKO BP and no Wise; initiateConsent returns a redirect URL', async () => {
     expect(connector).not.toBeNull();
 
     const poland = (await connector?.listSupportedBanks('PL')) ?? [];
@@ -44,7 +44,7 @@ describe.skipIf(!enabled)('EnableBankingBankConnector live check', () => {
     const wise = [...poland, ...belgium].find((bank) => bank.name === 'Wise');
 
     expect(pko).toBeDefined();
-    expect(wise).toBeDefined();
+    expect(wise).toBeUndefined();
 
     const consent = await connector?.initiateConsent({
       connectionId: BankConnectionId.of('00000000-0000-7000-8000-000000000001'),
