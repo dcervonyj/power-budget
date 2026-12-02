@@ -13,16 +13,19 @@ export interface SecurityHeaderOptions {
 
 export type SecurityHeaders = Readonly<Record<string, string>>;
 
+/** Google Identity Services (the "Continue with Google" button): script, iframe, styles, calls. */
+const GOOGLE_GSI = 'https://accounts.google.com/gsi/';
+
 export function originOf(url: string): string {
   return new URL(url).origin;
 }
 
 export function buildContentSecurityPolicy(options: SecurityHeaderOptions): string {
-  const connectSources = ["'self'", originOf(options.apiUrl)];
+  const connectSources = ["'self'", originOf(options.apiUrl), GOOGLE_GSI];
   if (options.sentryDsn) {
     connectSources.push(originOf(options.sentryDsn));
   }
-  const scriptSources = ["'self'"];
+  const scriptSources = ["'self'", GOOGLE_GSI];
   if (options.dev) {
     scriptSources.push("'unsafe-inline'");
     connectSources.push('ws:', 'wss:');
@@ -31,11 +34,11 @@ export function buildContentSecurityPolicy(options: SecurityHeaderOptions): stri
   return [
     "default-src 'self'",
     `script-src ${scriptSources.join(' ')}`,
-    "style-src 'self' 'unsafe-inline'",
+    `style-src 'self' 'unsafe-inline' ${GOOGLE_GSI}`,
     "img-src 'self' data:",
     "font-src 'self'",
     `connect-src ${unique(connectSources).join(' ')}`,
-    "frame-src 'none'",
+    `frame-src ${GOOGLE_GSI}`,
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",

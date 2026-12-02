@@ -36,6 +36,19 @@ import { RegisterUserUseCase } from '../../application/auth/use-cases/RegisterUs
 import { LoginWithPasswordUseCase } from '../../application/auth/use-cases/LoginWithPasswordUseCase.js';
 import { RequestMagicLinkUseCase } from '../../application/auth/use-cases/RequestMagicLinkUseCase.js';
 import { ConsumeMagicLinkUseCase } from '../../application/auth/use-cases/ConsumeMagicLinkUseCase.js';
+import { LoginWithGoogleUseCase } from '../../application/auth/use-cases/LoginWithGoogleUseCase.js';
+import { GoogleSigninChallengeUseCase } from '../../application/auth/use-cases/GoogleSigninChallengeUseCase.js';
+import { DrizzleAuthMethodRepository } from '../../infrastructure/auth/DrizzleAuthMethodRepository.js';
+import { RedisGoogleNonceStore } from '../../infrastructure/auth/RedisGoogleNonceStore.js';
+import type { JWTVerifyGetKey } from 'jose';
+import {
+  GOOGLE_JWKS,
+  JoseGoogleIdentityVerifier,
+  googleRemoteKeys,
+} from '../../infrastructure/auth/JoseGoogleIdentityVerifier.js';
+import { GoogleSigninNotConfiguredError } from '../../domain/auth/errors.js';
+import type { GoogleIdentityVerifier } from '../../domain/auth/ports.js';
+import { APP_CONFIG, type AppConfig } from '../../config/AppConfig.js';
 import { EnableTotpUseCase } from '../../application/auth/use-cases/EnableTotpUseCase.js';
 import { VerifyTotpUseCase } from '../../application/auth/use-cases/VerifyTotpUseCase.js';
 import { RefreshTokenUseCase } from '../../application/auth/use-cases/RefreshTokenUseCase.js';
@@ -106,6 +119,44 @@ import { DrizzleUserProfileRepository } from '../../infrastructure/auth/DrizzleU
       ) => new LoginPolicy(totp, householdRepo, jwtIssuer, refreshTokenStore, attemptCounter),
     },
     AppConfigAdapter,
+    {
+      provide: GoogleSigninChallengeUseCase,
+      inject: [APP_CONFIG, RedisGoogleNonceStore],
+      useFactory: (config: AppConfig, nonceStore: RedisGoogleNonceStore) =>
+        new GoogleSigninChallengeUseCase(config.googleClientId, nonceStore),
+    },
+    // Google's signing keys; integration tests replace it with a local key set.
+    { provide: GOOGLE_JWKS, useFactory: googleRemoteKeys },
+    {
+      provide: LoginWithGoogleUseCase,
+      inject: [
+        APP_CONFIG,
+        GOOGLE_JWKS,
+        RedisGoogleNonceStore,
+        DrizzleUserRepository,
+        DrizzleUserRegistrationRepository,
+        DrizzleAuthMethodRepository,
+        LoginPolicy,
+      ],
+      useFactory: (
+        config: AppConfig,
+        keys: JWTVerifyGetKey,
+        nonceStore: RedisGoogleNonceStore,
+        userRepo: DrizzleUserRepository,
+        registrationRepo: DrizzleUserRegistrationRepository,
+        authMethodRepo: DrizzleAuthMethodRepository,
+        loginPolicy: LoginPolicy,
+      ) =>
+        new LoginWithGoogleUseCase(
+          config.googleClientId,
+          buildGoogleVerifier(config.googleClientId, keys),
+          nonceStore,
+          userRepo,
+          registrationRepo,
+          authMethodRepo,
+          loginPolicy,
+        ),
+    },
     {
       provide: RegisterUserUseCase,
       inject: [
@@ -325,3 +376,17 @@ import { DrizzleUserProfileRepository } from '../../infrastructure/auth/DrizzleU
   ],
 })
 export class AuthPresentationModule {}
+
+/** Google sign-in off: a verifier that is never reached (the use case checks the config first). */
+function buildGoogleVerifier(
+  clientId: string | null,
+  keys: JWTVerifyGetKey,
+): GoogleIdentityVerifier {
+  if (clientId === null) {
+    return {
+      verify: () => Promise.reject(new GoogleSigninNotConfiguredError()),
+    };
+  }
+
+  return new JoseGoogleIdentityVerifier(clientId, keys);
+}

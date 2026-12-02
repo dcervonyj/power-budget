@@ -19,6 +19,8 @@ import { RedisFailedAttemptCounter } from './RedisFailedAttemptCounter.js';
 import { DrizzleMagicLinkTokenRepository } from './DrizzleMagicLinkTokenRepository.js';
 import { DrizzleTotpSecretRepository } from './DrizzleTotpSecretRepository.js';
 import { DrizzleHouseholdInviteRepository } from './DrizzleHouseholdInviteRepository.js';
+import { DrizzleAuthMethodRepository } from './DrizzleAuthMethodRepository.js';
+import { RedisGoogleNonceStore } from './RedisGoogleNonceStore.js';
 import { EnvKekEncryption } from './EnvKekEncryption.js';
 
 @Module({
@@ -33,6 +35,8 @@ import { EnvKekEncryption } from './EnvKekEncryption.js';
     DrizzleTotpSecretRepository,
     DrizzleMagicLinkTokenRepository,
     DrizzleHouseholdInviteRepository,
+    DrizzleAuthMethodRepository,
+    RedisGoogleNonceStore,
     Argon2PasswordHashing,
     OtplibTotpVerifier,
     JwtAccessTokenIssuerAdapter,
@@ -67,6 +71,8 @@ import { EnvKekEncryption } from './EnvKekEncryption.js';
     DrizzleTotpSecretRepository,
     DrizzleMagicLinkTokenRepository,
     DrizzleHouseholdInviteRepository,
+    DrizzleAuthMethodRepository,
+    RedisGoogleNonceStore,
     Argon2PasswordHashing,
     OtplibTotpVerifier,
     JwtAccessTokenIssuerAdapter,

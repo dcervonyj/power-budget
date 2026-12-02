@@ -48,6 +48,8 @@ describe('AuthController — register', () => {
       createMock(),
       createMock(),
       createMock(),
+      createMock(),
+      createMock(),
     );
   });
 
@@ -173,6 +175,8 @@ describe('RefreshTokenUseCase wiring — AuthController', () => {
     refreshUseCase = new RefreshTokenUseCase(householdRepo, jwtIssuer, refreshTokenStore);
 
     controller = new AuthController(
+      createMock(),
+      createMock(),
       createMock(),
       createMock(),
       createMock(),

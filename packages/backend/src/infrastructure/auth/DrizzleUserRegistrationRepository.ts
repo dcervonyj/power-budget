@@ -1,4 +1,6 @@
 import { Inject } from '@nestjs/common';
+import { uuidv7 } from 'uuidv7';
+import { AuthMethodId } from '@power-budget/core';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { NewUserRegistration } from '../../domain/auth/entities.js';
 import type { UserRegistrationRepository } from '../../domain/auth/ports.js';
@@ -38,6 +40,7 @@ export class DrizzleUserRegistrationRepository implements UserRegistrationReposi
       displayName: user.displayName,
       defaultLocale: user.defaultLocale,
       passwordHash: user.passwordHash ?? null,
+      emailVerifiedAt: user.emailVerifiedAt ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -50,6 +53,15 @@ export class DrizzleUserRegistrationRepository implements UserRegistrationReposi
     await tx
       .insert(schema.householdUsers)
       .values({ householdId: household.id, userId: user.id, role: 'owner', joinedAt: now });
+    if (registration.googleSubject !== undefined) {
+      await tx.insert(schema.authMethods).values({
+        id: AuthMethodId.of(uuidv7()),
+        userId: user.id,
+        kind: 'google',
+        providerSubject: registration.googleSubject,
+        createdAt: now,
+      });
+    }
   }
 
   private translate(error: unknown): unknown {

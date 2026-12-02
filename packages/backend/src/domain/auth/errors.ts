@@ -5,6 +5,36 @@ export class InvalidCredentialsError extends Error {
   }
 }
 
+/** GOOGLE_OAUTH_CLIENT_ID is not set: Google sign-in is switched off. */
+export class GoogleSigninNotConfiguredError extends Error {
+  constructor() {
+    super('GOOGLE_SIGNIN_NOT_CONFIGURED');
+    this.name = 'GoogleSigninNotConfiguredError';
+  }
+}
+
+/**
+ * The nonce in a Google ID token is unknown, expired or already spent. The client can recover
+ * by fetching a fresh challenge and asking the user to tap Google again.
+ */
+export class GoogleChallengeExpiredError extends Error {
+  constructor() {
+    super('GOOGLE_CHALLENGE_EXPIRED');
+    this.name = 'GoogleChallengeExpiredError';
+  }
+}
+
+/**
+ * An account with this email exists but its email was never verified and it has a password:
+ * whoever registered it may not own the address, so Google must not take it over.
+ */
+export class GoogleAccountLinkUnverifiedError extends Error {
+  constructor() {
+    super('GOOGLE_ACCOUNT_LINK_UNVERIFIED');
+    this.name = 'GoogleAccountLinkUnverifiedError';
+  }
+}
+
 export class TotpRequiredError extends Error {
   constructor() {
     super('TOTP_REQUIRED');

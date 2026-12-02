@@ -1,22 +1,31 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
-import { UserId, HouseholdId } from '@power-budget/core';
+import { UserId } from '@power-budget/core';
 import type {
+  AuthMethodRepository,
+  GoogleIdentity,
+  GoogleIdentityVerifier,
+  GoogleNonceStore,
+  UserRegistrationRepository,
   UserRepository,
-  HouseholdRepository,
-  OAuthProvider,
 } from '../../../domain/auth/ports.js';
 import type { LoginPolicy } from '../services/LoginPolicy.js';
 import { LoginWithGoogleUseCase } from './LoginWithGoogleUseCase.js';
-import { InvalidCredentialsError, TotpRequiredError } from '../../../domain/auth/errors.js';
-import type { User, Household } from '../../../domain/auth/entities.js';
+import {
+  GoogleAccountLinkUnverifiedError,
+  GoogleChallengeExpiredError,
+  GoogleSigninNotConfiguredError,
+  InvalidCredentialsError,
+  TotpRequiredError,
+} from '../../../domain/auth/errors.js';
+import type { User } from '../../../domain/auth/entities.js';
 
-const TEST_USER_ID = UserId.of('01900000-0000-7000-8000-000000000001');
-const TEST_HOUSEHOLD_ID = HouseholdId.of('01900000-0000-7000-8000-000000000002');
+const USER_ID = UserId.of('01900000-0000-7000-8000-000000000001');
+const CLIENT_ID = '123-abc.apps.googleusercontent.com';
 
-function makeUser(): User {
+function makeUser(overrides: Partial<User> = {}): User {
   return {
-    id: TEST_USER_ID,
+    id: USER_ID,
     email: 'alice@example.com',
     displayName: 'alice',
     localePreference: null,
@@ -25,122 +34,239 @@ function makeUser(): User {
     emailVerifiedAt: new Date(),
     createdAt: new Date(),
     updatedAt: new Date(),
+    ...overrides,
   };
 }
 
-function makeHousehold(): Household {
+function identity(overrides: Partial<GoogleIdentity> = {}): GoogleIdentity {
   return {
-    id: TEST_HOUSEHOLD_ID,
-    name: "alice's household",
-    baseCurrency: 'PLN',
-    createdAt: new Date(),
+    subject: 'google-sub-1',
+    email: 'alice@example.com',
+    emailVerified: true,
+    hostedDomain: 'example.com',
+    nonce: 'nonce-1',
+    ...overrides,
   };
 }
 
 describe('LoginWithGoogleUseCase', () => {
+  let verifier: ReturnType<typeof createMock<GoogleIdentityVerifier>>;
+  let nonceStore: ReturnType<typeof createMock<GoogleNonceStore>>;
   let userRepo: ReturnType<typeof createMock<UserRepository>>;
-  let householdRepo: ReturnType<typeof createMock<HouseholdRepository>>;
-  let oauthProvider: ReturnType<typeof createMock<OAuthProvider>>;
+  let registrationRepo: ReturnType<typeof createMock<UserRegistrationRepository>>;
+  let authMethodRepo: ReturnType<typeof createMock<AuthMethodRepository>>;
   let loginPolicy: ReturnType<typeof createMock<LoginPolicy>>;
   let useCase: LoginWithGoogleUseCase;
 
   beforeEach(() => {
+    verifier = createMock<GoogleIdentityVerifier>();
+    nonceStore = createMock<GoogleNonceStore>();
     userRepo = createMock<UserRepository>();
-    householdRepo = createMock<HouseholdRepository>();
-    oauthProvider = createMock<OAuthProvider>();
+    registrationRepo = createMock<UserRegistrationRepository>();
+    authMethodRepo = createMock<AuthMethodRepository>();
     loginPolicy = createMock<LoginPolicy>();
+    verifier.verify.mockResolvedValue(identity());
+    nonceStore.exists.mockResolvedValue(true);
+    nonceStore.consume.mockResolvedValue(true);
+    authMethodRepo.findUserIdByGoogleSubject.mockResolvedValue(null);
+    // Stateful like the table: a link is visible to the next read.
+    const linked: { subject: string | null } = { subject: null };
+    authMethodRepo.findGoogleSubjectOfUser.mockImplementation(() =>
+      Promise.resolve(linked.subject),
+    );
+    authMethodRepo.linkGoogle.mockImplementation((_userId, subject) => {
+      linked.subject = subject;
+
+      return Promise.resolve();
+    });
+    userRepo.findByEmail.mockResolvedValue(null);
+    loginPolicy.assertSecondFactor.mockResolvedValue(undefined);
     loginPolicy.issueSession.mockResolvedValue({
       accessToken: 'access-token',
       refreshToken: 'refresh-token',
-      userId: TEST_USER_ID,
+      userId: USER_ID,
     });
-    useCase = new LoginWithGoogleUseCase(userRepo, householdRepo, oauthProvider, loginPolicy);
+    useCase = build(CLIENT_ID);
   });
 
-  it('logs in an existing user via Google OAuth', async () => {
-    oauthProvider.exchange.mockResolvedValue({
-      email: 'alice@example.com',
-      subject: 'google-sub-123',
-      emailVerified: true,
-    });
-    userRepo.findByEmail.mockResolvedValue(makeUser());
+  function build(clientId: string | null): LoginWithGoogleUseCase {
+    return new LoginWithGoogleUseCase(
+      clientId,
+      verifier,
+      nonceStore,
+      userRepo,
+      registrationRepo,
+      authMethodRepo,
+      loginPolicy,
+    );
+  }
 
-    const result = await useCase.execute({
-      code: 'auth-code',
-      redirectUri: 'https://app.example.com/callback',
-      state: 'csrf-state',
-    });
+  it('is switched off without a client id and verifies nothing', async () => {
+    await expect(build(null).execute({ idToken: 't' })).rejects.toThrow(
+      GoogleSigninNotConfiguredError,
+    );
+    expect(verifier.verify).not.toHaveBeenCalled();
+  });
+
+  it('signs in a user already linked to the Google subject', async () => {
+    authMethodRepo.findUserIdByGoogleSubject.mockResolvedValue(USER_ID);
+    userRepo.findById.mockResolvedValue(makeUser());
+
+    const result = await useCase.execute({ idToken: 't' });
 
     expect(result.accessToken).toBe('access-token');
-    expect(result.userId).toBe(TEST_USER_ID);
-    expect(userRepo.create).not.toHaveBeenCalled();
-    expect(loginPolicy.assertSecondFactor).toHaveBeenCalledWith(TEST_USER_ID, undefined);
+    expect(userRepo.findByEmail).not.toHaveBeenCalled();
+    expect(nonceStore.consume).toHaveBeenCalledWith('nonce-1');
   });
 
-  it('applies the shared login policy: no session when the TOTP check fails', async () => {
-    oauthProvider.exchange.mockResolvedValue({
-      email: 'alice@example.com',
-      subject: 'google-sub-123',
-      emailVerified: true,
-    });
+  it('links an existing user with a verified email by that email', async () => {
+    userRepo.findByEmail.mockResolvedValue(makeUser());
+
+    await useCase.execute({ idToken: 't' });
+
+    expect(authMethodRepo.linkGoogle).toHaveBeenCalledWith(USER_ID, 'google-sub-1');
+    expect(registrationRepo.register).not.toHaveBeenCalled();
+  });
+
+  it('links a password-less user whose email was never verified', async () => {
+    userRepo.findByEmail.mockResolvedValue(makeUser({ emailVerifiedAt: null }));
+
+    await useCase.execute({ idToken: 't' });
+
+    expect(authMethodRepo.linkGoogle).toHaveBeenCalledWith(USER_ID, 'google-sub-1');
+  });
+
+  it('refuses to take over a password account whose email was never verified', async () => {
+    userRepo.findByEmail.mockResolvedValue(
+      makeUser({ emailVerifiedAt: null, passwordHash: 'argon2-hash' }),
+    );
+
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(
+      GoogleAccountLinkUnverifiedError,
+    );
+    expect(authMethodRepo.linkGoogle).not.toHaveBeenCalled();
+    expect(loginPolicy.issueSession).not.toHaveBeenCalled();
+  });
+
+  it('refuses an account already linked to a different Google subject', async () => {
+    userRepo.findByEmail.mockResolvedValue(makeUser());
+    authMethodRepo.findGoogleSubjectOfUser.mockResolvedValue('another-sub');
+
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(InvalidCredentialsError);
+    expect(authMethodRepo.linkGoogle).not.toHaveBeenCalled();
+  });
+
+  it('refuses to link by an email Google is not authoritative for (no gmail.com, no hd)', async () => {
+    verifier.verify.mockResolvedValue(identity({ hostedDomain: null }));
+    userRepo.findByEmail.mockResolvedValue(makeUser());
+
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(
+      GoogleAccountLinkUnverifiedError,
+    );
+    expect(authMethodRepo.linkGoogle).not.toHaveBeenCalled();
+  });
+
+  it('refuses to link when the hd claim is another domain than the email', async () => {
+    verifier.verify.mockResolvedValue(identity({ hostedDomain: 'other.org' }));
+    userRepo.findByEmail.mockResolvedValue(makeUser());
+
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(
+      GoogleAccountLinkUnverifiedError,
+    );
+  });
+
+  it('links a gmail.com address without an hd claim', async () => {
+    verifier.verify.mockResolvedValue(identity({ email: 'alice@gmail.com', hostedDomain: null }));
+    userRepo.findByEmail.mockResolvedValue(makeUser({ email: 'alice@gmail.com' }));
+
+    await useCase.execute({ idToken: 't' });
+
+    expect(authMethodRepo.linkGoogle).toHaveBeenCalledWith(USER_ID, 'google-sub-1');
+  });
+
+  it('fails when a concurrent link left another Google subject on the user', async () => {
+    userRepo.findByEmail.mockResolvedValue(makeUser());
+    authMethodRepo.findGoogleSubjectOfUser
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue('winner-sub');
+
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(InvalidCredentialsError);
+    expect(loginPolicy.issueSession).not.toHaveBeenCalled();
+  });
+
+  it('creates a verified user, household and Google link for a new email', async () => {
+    userRepo.findById.mockResolvedValue(makeUser());
+
+    await useCase.execute({ idToken: 't' });
+
+    expect(registrationRepo.register).toHaveBeenCalledOnce();
+    const registration = registrationRepo.register.mock.calls[0]?.[0];
+    expect(registration?.googleSubject).toBe('google-sub-1');
+    expect(registration?.user.email).toBe('alice@example.com');
+    expect(registration?.user.passwordHash).toBeNull();
+    expect(registration?.user.emailVerifiedAt).toBeInstanceOf(Date);
+    expect(registration?.household.baseCurrency).toBe('PLN');
+  });
+
+  it('applies the shared login policy: TOTP required means no session and the nonce survives', async () => {
     userRepo.findByEmail.mockResolvedValue(makeUser());
     loginPolicy.assertSecondFactor.mockRejectedValue(new TotpRequiredError());
 
-    await expect(
-      useCase.execute({ code: 'c', redirectUri: 'https://app.example.com/cb', state: 's' }),
-    ).rejects.toThrow(TotpRequiredError);
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(TotpRequiredError);
     expect(loginPolicy.issueSession).not.toHaveBeenCalled();
+    expect(nonceStore.consume).not.toHaveBeenCalled();
   });
 
-  it('creates a new user when Google account is not registered', async () => {
-    oauthProvider.exchange.mockResolvedValue({
-      email: 'new@example.com',
-      subject: 'google-sub-456',
-      emailVerified: true,
-    });
-    userRepo.findByEmail.mockResolvedValue(null);
-    userRepo.create.mockResolvedValue(makeUser());
-    householdRepo.create.mockResolvedValue(makeHousehold());
-    householdRepo.addMember.mockResolvedValue({
-      householdId: TEST_HOUSEHOLD_ID,
-      userId: TEST_USER_ID,
-      role: 'owner',
-      joinedAt: new Date(),
-    });
+  it('passes the TOTP code to the login policy', async () => {
+    userRepo.findByEmail.mockResolvedValue(makeUser());
 
-    const result = await useCase.execute({
-      code: 'auth-code',
-      redirectUri: 'https://app.example.com/callback',
-      state: 'csrf-state',
-    });
+    await useCase.execute({ idToken: 't', totp: '123456' });
 
-    expect(result.accessToken).toBe('access-token');
-    expect(userRepo.create).toHaveBeenCalledOnce();
-    expect(householdRepo.create).toHaveBeenCalledOnce();
+    expect(loginPolicy.assertSecondFactor).toHaveBeenCalledWith(USER_ID, '123456');
   });
 
-  it('rejects the stub identity (empty email) without creating a user', async () => {
-    oauthProvider.exchange.mockResolvedValue({ email: '', subject: '', emailVerified: false });
+  it('rejects an identity whose email Google did not verify, creating nothing', async () => {
+    verifier.verify.mockResolvedValue(identity({ emailVerified: false }));
 
-    await expect(
-      useCase.execute({ code: 'any', redirectUri: 'https://app.example.com/cb', state: 's' }),
-    ).rejects.toThrow(InvalidCredentialsError);
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(InvalidCredentialsError);
     expect(userRepo.findByEmail).not.toHaveBeenCalled();
-    expect(userRepo.create).not.toHaveBeenCalled();
+    expect(registrationRepo.register).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty email or subject', async () => {
+    verifier.verify.mockResolvedValue(identity({ email: '' }));
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(InvalidCredentialsError);
+
+    verifier.verify.mockResolvedValue(identity({ subject: '' }));
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(InvalidCredentialsError);
+  });
+
+  it('rejects a token without a nonce', async () => {
+    verifier.verify.mockResolvedValue(identity({ nonce: null }));
+
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(InvalidCredentialsError);
+    expect(registrationRepo.register).not.toHaveBeenCalled();
+  });
+
+  it('answers a distinct expired-challenge error for a nonce this API never issued or already spent', async () => {
+    nonceStore.exists.mockResolvedValue(false);
+
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(GoogleChallengeExpiredError);
+    expect(registrationRepo.register).not.toHaveBeenCalled();
+  });
+
+  it('rejects when a concurrent request spent the nonce first', async () => {
+    userRepo.findByEmail.mockResolvedValue(makeUser());
+    nonceStore.consume.mockResolvedValue(false);
+
+    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(GoogleChallengeExpiredError);
     expect(loginPolicy.issueSession).not.toHaveBeenCalled();
   });
 
-  it('rejects an identity whose email is not verified by Google', async () => {
-    oauthProvider.exchange.mockResolvedValue({
-      email: 'mallory@example.com',
-      subject: 'google-sub-789',
-      emailVerified: false,
-    });
+  it('passes a verifier failure through without touching users', async () => {
+    verifier.verify.mockRejectedValue(new InvalidCredentialsError());
 
-    await expect(
-      useCase.execute({ code: 'any', redirectUri: 'https://app.example.com/cb', state: 's' }),
-    ).rejects.toThrow(InvalidCredentialsError);
+    await expect(useCase.execute({ idToken: 'bad' })).rejects.toThrow(InvalidCredentialsError);
     expect(userRepo.findByEmail).not.toHaveBeenCalled();
-    expect(loginPolicy.issueSession).not.toHaveBeenCalled();
   });
 });

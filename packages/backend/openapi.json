@@ -161,6 +161,100 @@
         "tags": ["auth"]
       }
     },
+    "/auth/google/config": {
+      "get": {
+        "operationId": "AuthController_googleConfig",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Google sign-in settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleSigninConfigDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Is Google sign-in configured, and its public client id",
+        "tags": ["auth"]
+      }
+    },
+    "/auth/google/nonce": {
+      "post": {
+        "operationId": "AuthController_googleNonce",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Nonce",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleNonceDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Google sign-in is off (code google_signin_not_configured)"
+          },
+          "429": {
+            "description": "Too many attempts"
+          }
+        },
+        "summary": "Get a one-time nonce to start a Google sign-in",
+        "tags": ["auth"]
+      }
+    },
+    "/auth/google": {
+      "post": {
+        "operationId": "AuthController_google",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleLoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Tokens issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthTokensDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The nonce expired or was spent (code google_challenge_expired): renew and retry"
+          },
+          "401": {
+            "description": "Invalid Google token, nonce or TOTP code"
+          },
+          "403": {
+            "description": "TOTP is enabled: resend with `totp` (code requires_totp)"
+          },
+          "404": {
+            "description": "Google sign-in is off (code google_signin_not_configured)"
+          },
+          "409": {
+            "description": "Unverified password account with this email (code google_account_link_unverified)"
+          },
+          "429": {
+            "description": "Too many attempts"
+          }
+        },
+        "summary": "Sign in or sign up with a Google ID token",
+        "tags": ["auth"]
+      }
+    },
     "/auth/totp/enable": {
       "post": {
         "description": "First enrolment needs no step-up. Replacing an enabled TOTP needs a recent POST /auth/totp/verify. TOTP is enabled once the first code is verified. A replacement stays pending, and the current secret stays in force, until its first code is verified.",
@@ -2782,6 +2876,46 @@
           }
         },
         "required": ["token"]
+      },
+      "GoogleSigninConfigDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "False until GOOGLE_OAUTH_CLIENT_ID is set"
+          },
+          "clientId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Public OAuth client id, or null"
+          }
+        },
+        "required": ["enabled", "clientId"]
+      },
+      "GoogleNonceDto": {
+        "type": "object",
+        "properties": {
+          "nonce": {
+            "type": "string",
+            "description": "One-time nonce to pass to Google (valid 10 minutes)"
+          }
+        },
+        "required": ["nonce"]
+      },
+      "GoogleLoginDto": {
+        "type": "object",
+        "properties": {
+          "idToken": {
+            "type": "string",
+            "description": "Google ID token (`credential`) from Google Identity Services"
+          },
+          "totp": {
+            "type": "string",
+            "description": "TOTP code if 2FA is enabled",
+            "example": "123456"
+          }
+        },
+        "required": ["idToken"]
       },
       "TotpEnrollmentDto": {
         "type": "object",

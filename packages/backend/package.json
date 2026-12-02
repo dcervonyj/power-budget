@@ -48,6 +48,7 @@
     "drizzle-orm": "^0.45.4",
     "fastify": "5.12.7",
     "ioredis": "^5.11.1",
+    "jose": "^6.2.19",
     "jsonwebtoken": "^9.0.3",
     "mjml": "^5.4.1",
     "otplib": "^13.5.0",

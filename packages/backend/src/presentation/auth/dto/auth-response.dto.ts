@@ -21,6 +21,19 @@ export class TotpEnrollmentDto {
   secret!: string;
 }
 
+export class GoogleSigninConfigDto {
+  @ApiProperty({ type: Boolean, description: 'False until GOOGLE_OAUTH_CLIENT_ID is set' })
+  enabled!: boolean;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Public OAuth client id, or null' })
+  clientId!: string | null;
+}
+
+export class GoogleNonceDto {
+  @ApiProperty({ type: String, description: 'One-time nonce to pass to Google (valid 10 minutes)' })
+  nonce!: string;
+}
+
 export function toAuthTokensDto(tokens: {
   readonly userId: UserId;
   readonly accessToken: string;

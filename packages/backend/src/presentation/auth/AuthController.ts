@@ -1,4 +1,13 @@
-import { Controller, Post, Body, HttpCode, HttpStatus, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Inject,
+  Post,
+  Body,
+  HttpCode,
+  HttpStatus,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody } from '@nestjs/swagger';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { JwtAuthGuard } from './guards/JwtAuthGuard.js';
@@ -11,9 +20,12 @@ import {
   VerifyTotpDto,
   RefreshTokenDto,
   LogoutDto,
+  GoogleLoginDto,
 } from './dto/auth.dto.js';
 import {
   AuthTokensDto,
+  GoogleNonceDto,
+  GoogleSigninConfigDto,
   TotpEnrollmentDto,
   toAuthTokensDto,
   toTotpEnrollmentDto,
@@ -22,15 +34,16 @@ import { RegisterUserUseCase } from '../../application/auth/use-cases/RegisterUs
 import { LoginWithPasswordUseCase } from '../../application/auth/use-cases/LoginWithPasswordUseCase.js';
 import { RequestMagicLinkUseCase } from '../../application/auth/use-cases/RequestMagicLinkUseCase.js';
 import { ConsumeMagicLinkUseCase } from '../../application/auth/use-cases/ConsumeMagicLinkUseCase.js';
+import { LoginWithGoogleUseCase } from '../../application/auth/use-cases/LoginWithGoogleUseCase.js';
+import { GoogleSigninChallengeUseCase } from '../../application/auth/use-cases/GoogleSigninChallengeUseCase.js';
 import { EnableTotpUseCase } from '../../application/auth/use-cases/EnableTotpUseCase.js';
 import { VerifyTotpUseCase } from '../../application/auth/use-cases/VerifyTotpUseCase.js';
 import { RefreshTokenUseCase } from '../../application/auth/use-cases/RefreshTokenUseCase.js';
 import { LogoutUseCase } from '../../application/auth/use-cases/LogoutUseCase.js';
 
-// Google OAuth routes were removed (CLN-001 / audit C2): no real Google client
-// exists and the stub provider let anyone mint tokens for a shared user.
-// Re-add them only together with a real OAuthProvider, state validation and
-// an emailVerified check.
+// Google sign-in (REQ-001) replaces the routes CLN-001 removed (audit C2). It takes a Google
+// ID token, verifies it against Google's keys and needs a one-time server nonce (see
+// LoginWithGoogleUseCase). Without GOOGLE_OAUTH_CLIENT_ID it answers 404 google_signin_not_configured.
 //
 // ThrottlerGuard (per IP and per account, see throttling.ts) guards every
 // endpoint that checks a credential (CLN-004 / audit H4), and registration (CLN-033).
@@ -38,14 +51,17 @@ import { LogoutUseCase } from '../../application/auth/use-cases/LogoutUseCase.js
 @Controller('auth')
 export class AuthController {
   constructor(
-    private readonly registerUser: RegisterUserUseCase,
-    private readonly loginWithPassword: LoginWithPasswordUseCase,
-    private readonly requestMagicLink: RequestMagicLinkUseCase,
-    private readonly consumeMagicLink: ConsumeMagicLinkUseCase,
-    private readonly enableTotp: EnableTotpUseCase,
-    private readonly verifyTotp: VerifyTotpUseCase,
-    private readonly refreshToken: RefreshTokenUseCase,
-    private readonly logout: LogoutUseCase,
+    @Inject(RegisterUserUseCase) private readonly registerUser: RegisterUserUseCase,
+    @Inject(LoginWithPasswordUseCase) private readonly loginWithPassword: LoginWithPasswordUseCase,
+    @Inject(RequestMagicLinkUseCase) private readonly requestMagicLink: RequestMagicLinkUseCase,
+    @Inject(ConsumeMagicLinkUseCase) private readonly consumeMagicLink: ConsumeMagicLinkUseCase,
+    @Inject(LoginWithGoogleUseCase) private readonly loginWithGoogle: LoginWithGoogleUseCase,
+    @Inject(GoogleSigninChallengeUseCase)
+    private readonly googleChallenge: GoogleSigninChallengeUseCase,
+    @Inject(EnableTotpUseCase) private readonly enableTotp: EnableTotpUseCase,
+    @Inject(VerifyTotpUseCase) private readonly verifyTotp: VerifyTotpUseCase,
+    @Inject(RefreshTokenUseCase) private readonly refreshToken: RefreshTokenUseCase,
+    @Inject(LogoutUseCase) private readonly logout: LogoutUseCase,
   ) {}
 
   @Post('register')
@@ -108,6 +124,57 @@ export class AuthController {
   @ApiResponse({ status: 429, description: 'Too many attempts' })
   async consumeMagicLinkEndpoint(@Body() dto: ConsumeMagicLinkDto): Promise<AuthTokensDto> {
     const result = await this.consumeMagicLink.execute({ token: dto.token, totp: dto.totp });
+
+    return toAuthTokensDto(result);
+  }
+
+  @Get('google/config')
+  @ApiOperation({ summary: 'Is Google sign-in configured, and its public client id' })
+  @ApiResponse({ status: 200, description: 'Google sign-in settings', type: GoogleSigninConfigDto })
+  googleConfig(): GoogleSigninConfigDto {
+    return this.googleChallenge.config();
+  }
+
+  @Post('google/nonce')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get a one-time nonce to start a Google sign-in' })
+  @ApiResponse({ status: 200, description: 'Nonce', type: GoogleNonceDto })
+  @ApiResponse({
+    status: 404,
+    description: 'Google sign-in is off (code google_signin_not_configured)',
+  })
+  @ApiResponse({ status: 429, description: 'Too many attempts' })
+  async googleNonce(): Promise<GoogleNonceDto> {
+    return { nonce: await this.googleChallenge.issueNonce() };
+  }
+
+  @Post('google')
+  @UseGuards(ThrottlerGuard)
+  @ApiOperation({ summary: 'Sign in or sign up with a Google ID token' })
+  @ApiBody({ type: GoogleLoginDto })
+  @ApiResponse({ status: 201, description: 'Tokens issued', type: AuthTokensDto })
+  @ApiResponse({ status: 401, description: 'Invalid Google token, nonce or TOTP code' })
+  @ApiResponse({
+    status: 403,
+    description: 'TOTP is enabled: resend with `totp` (code requires_totp)',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'The nonce expired or was spent (code google_challenge_expired): renew and retry',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Google sign-in is off (code google_signin_not_configured)',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Unverified password account with this email (code google_account_link_unverified)',
+  })
+  @ApiResponse({ status: 429, description: 'Too many attempts' })
+  async google(@Body() dto: GoogleLoginDto): Promise<AuthTokensDto> {
+    const result = await this.loginWithGoogle.execute({ idToken: dto.idToken, totp: dto.totp });
 
     return toAuthTokensDto(result);
   }

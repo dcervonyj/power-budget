@@ -60,6 +60,7 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 | `CORS_ORIGINS`                    | `http://localhost:5173`                                                    | Comma-separated exact origins; `*.domain` allows direct HTTPS subdomains; a bare `*` is rejected at boot; unset means no cross-origin access                                         |
 | `SWAGGER_ENABLED`                 | `true` (local)                                                             | Serves Swagger UI at `/docs` only when `true`; leave unset on deployments                                                                                                            |
 | `RESEND_WEBHOOK_SECRET`           | _(empty)_                                                                  | Resend webhook signing secret (`whsec_...`). Unset means `POST /notifications/bounce` rejects every request                                                                          |
+| `GOOGLE_OAUTH_CLIENT_ID`          | _(empty)_                                                                  | Google OAuth Web client ID (`....apps.googleusercontent.com`). Unset hides "Continue with Google" and `POST /auth/google` returns 404. No client secret needed                       |
 | `TRUST_PROXY`                     | `loopback,linklocal,uniquelocal`                                           | Trusted proxies (Fastify `trustProxy`; hop counts are mapped to this default): picks the client IP for the per-IP auth rate limits. `true` trusts any `X-Forwarded-For`, so avoid it |
 
 ## Troubleshooting

@@ -35,6 +35,7 @@ export class DrizzleUserRepository implements UserRepository {
         displayName: user.displayName,
         defaultLocale: user.defaultLocale,
         passwordHash: user.passwordHash ?? null,
+        emailVerifiedAt: user.emailVerifiedAt ?? null,
         createdAt: new Date(),
         updatedAt: new Date(),
       })

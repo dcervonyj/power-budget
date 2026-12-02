@@ -26,6 +26,21 @@ const BY_MESSAGE_CODE: Readonly<Record<string, HttpErrorMapping>> = {
     'invalid_credentials',
     'Invalid credentials',
   ),
+  GOOGLE_SIGNIN_NOT_CONFIGURED: mapping(
+    HttpStatus.NOT_FOUND,
+    'google_signin_not_configured',
+    'Google sign-in is not configured',
+  ),
+  GOOGLE_CHALLENGE_EXPIRED: mapping(
+    HttpStatus.BAD_REQUEST,
+    'google_challenge_expired',
+    'The Google sign-in challenge expired. Tap Google again',
+  ),
+  GOOGLE_ACCOUNT_LINK_UNVERIFIED: mapping(
+    HttpStatus.CONFLICT,
+    'google_account_link_unverified',
+    'An account with this email already exists. Sign in with your password instead',
+  ),
   TOTP_REQUIRED: mapping(HttpStatus.FORBIDDEN, 'requires_totp', 'TOTP code required'),
   TOTP_INVALID: mapping(HttpStatus.UNAUTHORIZED, 'totp_invalid', 'Invalid TOTP code'),
   MAGIC_LINK_EXPIRED: mapping(
