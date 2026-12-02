@@ -2653,7 +2653,7 @@ First real milestone: Enable Banking, sync, freshness. About 30 days of critical
 - **Area**: Banks
 - **Phase**: M1
 - **Effort**: M (~2d)
-- **Status**: Planned
+- **Status**: Done (#365, 2026-12-02)
 - **Description**: `EnableBankingClient` in `infrastructure/bank/enable-banking/`:
   - an RS256 JWT signer (`node:crypto`; `kid`, `iss`, `aud`, `iat`, `exp` ≤ 1 h, cached);
   - typed DTOs for `/aspsps`, `/auth`, `/sessions`, `/sessions/{id}`, accounts details/balances/transactions;
@@ -2665,7 +2665,7 @@ First real milestone: Enable Banking, sync, freshness. About 30 days of critical
 - **Blocks**: BNK-004
 - **Acceptance criteria**:
   - Unit tests against recorded fixtures (from SPK-001, anonymised) for every endpoint and every error code in §1.9.
-  - The JWT validates against the EB sandbox app 👤 (sandbox credentials).
+  - The JWT validates against the EB production restricted app (opt-in live spec `EnableBankingClient.live.spec.ts`, EB_LIVE_CHECK=1; HTTP 200 on 2 Dec 2026). Changed by the PO (page pb-1202 Q3, 2 Dec 2026): no sandbox app.
   - No secret appears in logs (redaction test).
 - **Source**: plan-banking.md
 
@@ -2674,7 +2674,7 @@ First real milestone: Enable Banking, sync, freshness. About 30 days of critical
 - **Area**: Banks
 - **Phase**: M1
 - **Effort**: L (~4d)
-- **Status**: Planned
+- **Status**: In progress (2026-12-02)
 - **Description**: Implements BankConnector v2:
   - catalogue from `/aspsps` (PKO BP + Wise allow-list);
   - `initiateConsent` → `/auth` with `valid_until = now + maximum_consent_validity` (UTC) and `state` = a signed nonce bound to the connection id;
@@ -2688,7 +2688,7 @@ First real milestone: Enable Banking, sync, freshness. About 30 days of critical
 - **Acceptance criteria**:
   - Contract tests on SPK-001 fixtures for PKO and Wise.
   - Money parsing is property-tested (no float path; a currency exponent from the `currencies` table).
-  - A sandbox (EB mock ASPSP) connect → complete → fetch loop passes in CI with secrets present; it is skipped otherwise.
+  - An opt-in live spec (EB_LIVE_CHECK=1) runs the connector's catalogue fetch and `initiateConsent` against the production restricted app and asserts the PKO BP + Wise allow-list and a returned redirect URL; it is skipped otherwise. The full connect → complete → fetch loop is a manual PO check in BNK-005. Changed by the PO (page pb-1202 Q3, 2 Dec 2026): no sandbox app.
 - **Source**: plan-banking.md
 
 #### BNK-005: Consent redirect flow (web + mobile)
@@ -3426,7 +3426,7 @@ Added after the 2 Dec 2026 audit (`docs/handoff/power-budget-audit-2026-12-02.md
 - **Area**: Hosting
 - **Phase**: M0
 - **Effort**: S (~1d)
-- **Status**: In progress (2026-12-02)
+- **Status**: Done (#364, 2026-12-02)
 - **Description**: Config PR for `power-budget.com`: CORS origins, `APP_BASE_URL`, default sender, mobile API base URL and `eas.json`; declare `EB_APP_ID`, `EB_PRIVATE_KEY_PATH` and `ANTHROPIC_API_KEY` in `AppConfig.ts` and `render.yaml` with boot validation (audit F5, F6, D20).
 - **Blocked by**: none
 - **Blocks**: BNK-001
@@ -3437,7 +3437,7 @@ Added after the 2 Dec 2026 audit (`docs/handoff/power-budget-audit-2026-12-02.md
 - **Area**: Repo and docs
 - **Phase**: P1
 - **Effort**: S (~1d)
-- **Status**: In progress (2026-12-02)
+- **Status**: Done (#363, 2026-12-02)
 - **Description**: Docs only. HOST-002 superseded, HOST-003 rewritten, EB redirect path `/bank/consent/callback`, BNK-001 env names, Wise idempotency note, stale §7 statuses, STATUS.md 2 Dec section, the three agent-instruction files, privacy policy and release checklist name Enable Banking.
 - **Blocked by**: none
 - **Blocks**: none
@@ -3448,7 +3448,7 @@ Added after the 2 Dec 2026 audit (`docs/handoff/power-budget-audit-2026-12-02.md
 - **Area**: Banks
 - **Phase**: M1
 - **Effort**: S (~1d)
-- **Status**: In progress (2026-12-02)
+- **Status**: Done (#366, 2026-12-02)
 - **Description**: Register the in-memory connector only in test and development (F1) and map the six typed bank errors to HTTP statuses with a table-driven test (F2). Production runs with `NODE_ENV=staging` (F20), so the gate must not test for `production`.
 - **Blocked by**: none
 - **Blocks**: BNK-004
@@ -3457,9 +3457,9 @@ Added after the 2 Dec 2026 audit (`docs/handoff/power-budget-audit-2026-12-02.md
 #### REQ-001: Google sign-in
 
 - **Area**: Auth
-- **Phase**: P2
+- **Phase**: MVP
 - **Effort**: M (~2d)
-- **Status**: Needs PO decision (MVP or v1.1)
+- **Status**: MVP — In progress (2026-12-02; PO page pb-1202 Q1a)
 - **Description**: PRODUCT §4.1 and story 1 promise Google sign-up. `LoginWithGoogleUseCase` exists, but the routes were removed in CLN-001 and the mobile Google screen is dead (audit D16, F16). Either restore the routes with a real OAuth client or change PRODUCT.md.
 - **Blocked by**: none
 - **Blocks**: none
@@ -3468,9 +3468,9 @@ Added after the 2 Dec 2026 audit (`docs/handoff/power-budget-audit-2026-12-02.md
 #### REQ-002: Email verification
 
 - **Area**: Auth
-- **Phase**: P2
+- **Phase**: v1.1
 - **Effort**: S (~1d)
-- **Status**: Needs PO decision (MVP or v1.1)
+- **Status**: v1.1 — Planned (PO page pb-1202 Q1b, 2 Dec 2026)
 - **Description**: PRODUCT §4.1 requires email verification. `RegisterUserUseCase` issues tokens at once (audit D17, F8). Password reset is also absent; magic link exists, so that may be deliberate.
 - **Blocked by**: none
 - **Blocks**: none
@@ -3479,9 +3479,9 @@ Added after the 2 Dec 2026 audit (`docs/handoff/power-budget-audit-2026-12-02.md
 #### REQ-003: Over-budget emails at 80% and 100%
 
 - **Area**: Notifications
-- **Phase**: P2
+- **Phase**: MVP
 - **Effort**: S (~1d)
-- **Status**: Needs PO decision (MVP or v1.1)
+- **Status**: MVP — In progress (2026-12-02; PO page pb-1202 Q1c)
 - **Description**: PRODUCT §4.10 and story 12 promise emails at 80% and 100% of a budget. `OverBudgetDetectorUseCase` is never instantiated, so none is sent (audit D18, F7). Wire it, or drop the story.
 - **Blocked by**: none
 - **Blocks**: none
@@ -3490,9 +3490,9 @@ Added after the 2 Dec 2026 audit (`docs/handoff/power-budget-audit-2026-12-02.md
 #### REQ-004: History-depth choice at bank connect
 
 - **Area**: Banks
-- **Phase**: M1
+- **Phase**: v1.1
 - **Effort**: S (~1d)
-- **Status**: Needs PO decision (MVP or v1.1)
+- **Status**: v1.1 — Planned; MVP keeps the fixed 90-day history (PO page pb-1202 Q1d, 2 Dec 2026)
 - **Description**: PRODUCT §4.2 lets the user pick 30, 90 or 365 days of history. The depth is hard-coded to 90 in `InitiateBankConnectionUseCase` and `BankSyncProcessor` (audit D19). Best done with BNK-005 and BNK-006.
 - **Blocked by**: none
 - **Blocks**: none

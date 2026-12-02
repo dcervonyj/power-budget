@@ -44,13 +44,28 @@ Full audit: `docs/handoff/power-budget-audit-2026-12-02.md` (read-only, HEAD `e9
 - LLM categorisation: only the local parts (AI-001, AI-003, AI-004) exist.
 - Health check is liveness only (`packages/backend/src/health/health.service.ts`); no metrics or structured logs (SYNC-009).
 - Wise `entry_reference` is not unique (132 duplicates in 7,784 rows), so the idempotency key in SYNC-002 changed.
-- Four PRODUCT.md requirements had no task: Google sign-in, email verification, over-budget emails (`OverBudgetDetectorUseCase` is never instantiated), history-depth choice (hard-coded 90). They are now REQ-001 to REQ-004 in BACKLOG, status "Needs PO decision".
+- Four PRODUCT.md requirements had no task: Google sign-in, email verification, over-budget emails (`OverBudgetDetectorUseCase` is never instantiated), history-depth choice (hard-coded 90). They are now REQ-001 to REQ-004 in BACKLOG; the PO decided on 2 Dec (below).
 
 **Done by the PO on 2 Dec.** `power-budget.com` bought on Cloudflare Registrar; `app.power-budget.com` to Pages (CNAME, proxied) and `api.power-budget.com` to Render (CNAME, DNS only, verified). Render env set: `EB_APP_ID`, `EB_PRIVATE_KEY_PATH=/etc/secrets/eb-private.pem` (secret file), `ANTHROPIC_API_KEY`. iPKO email transaction notifications are on (SPK-003 samples arriving).
 
 **Hosting.** Render (API, `power-budget-api-eu`, Frankfurt) plus Cloudflare Pages (web). HOST-002 (VPS) is superseded.
 
-**In flight.** CLN-090 (config to the new domain, new env names), CLN-091 (this docs refresh), CLN-092 (mock connector gated, bank errors mapped), BNK-001 (Enable Banking client).
+**Merged on 2 Dec.**
+
+- #363 CLN-091: project docs refreshed after the audit.
+- #364 CLN-090: config moved to the new domain, new env names declared.
+- #365 BNK-001: Enable Banking API client.
+- #366 CLN-092: mock bank connector gated, typed bank errors mapped.
+
+**PO decisions of 2 Dec (page pb-1202).**
+
+- Q1a Google sign-in (REQ-001): MVP.
+- Q1b Email verification (REQ-002): v1.1.
+- Q1c Over-budget emails (REQ-003): MVP.
+- Q1d History depth (REQ-004): v1.1; MVP keeps the fixed 90-day history.
+- Q3 No Enable Banking sandbox app: BNK-001 is checked against the production restricted app by an opt-in live spec (`EB_LIVE_CHECK=1`); BNK-004 gets an opt-in live spec too, and the full connect loop is a manual PO check in BNK-005.
+
+**In progress.** REQ-001, REQ-003, BNK-004.
 
 **PO-blocked now.**
 
@@ -59,7 +74,6 @@ Full audit: `docs/handoff/power-budget-audit-2026-12-02.md` (read-only, HEAD `e9
 - SPK-005 history export and labels (before AI-005).
 - Phone checks (UI-016, DSN-047/048) and Apple developer ids for the store config.
 - Privacy policy sign-off: it now names Enable Banking; Anthropic and the hosting processors (Render, Neon, Cloudflare, Better Stack) must still be added before real bank data or AI calls.
-- Four product decisions, MVP or v1.1: Google sign-in (REQ-001), email verification (REQ-002), over-budget emails (REQ-003), history-depth choice (REQ-004).
 
 **Not verified by the audit.** The 86 findings of the 26 Oct audit (STATUS reports them fixed); whether an EAS build ever ran; `NODE_ENV=staging` on the live service versus code that checks for `production` (F20).
 
@@ -69,21 +83,21 @@ Fixed on master: forgeable JWT secret (API refuses to boot without 32+ bytes), G
 
 ## Where we are
 
-| Series                                                           | State                                                                              |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| CLN-001 to CLN-020 audit fixes, CLN-021 to CLN-077 follow-ups    | Done, except CLN-070 (deferred under D2)                                           |
+| Series                                                           | State                                           |
+| ---------------------------------------------------------------- | ----------------------------------------------- |
+| CLN-001 to CLN-020 audit fixes, CLN-021 to CLN-077 follow-ups    | Done, except CLN-070 (deferred under D2)        |
 | D7 Glass DSN-010 to DSN-050 (web and mobile)                     | Done, except DSN-047 and DSN-048 (phone checks) |
-| CLN-074 a-k style audit (no casts, ratchet lint, nullish review) | Done                                                                               |
-| CLN-077 Dependabot alerts, CLN-028 dependency batch              | Done                                                                               |
-| CLN-079 to CLN-083 (28 Oct)                                      | Done                                                                               |
-| BNK-002, BNK-003, SYNC-001 (bank v2 foundation)                  | Done                                                                               |
-| AI-001, AI-003, AI-004                                           | Done; AI-005+ blocked                                                              |
-| SYNC-005 live sync, SPK-001/002/003, HOST-003 (rest)             | Blocked on PO                                                                      |
-| CLN-090, CLN-091, CLN-092 (2 Dec)                                | In progress                                                                        |
+| CLN-074 a-k style audit (no casts, ratchet lint, nullish review) | Done                                            |
+| CLN-077 Dependabot alerts, CLN-028 dependency batch              | Done                                            |
+| CLN-079 to CLN-083 (28 Oct)                                      | Done                                            |
+| BNK-002, BNK-003, SYNC-001 (bank v2 foundation)                  | Done                                            |
+| AI-001, AI-003, AI-004                                           | Done; AI-005+ blocked                           |
+| SYNC-005 live sync, SPK-001/002/003, HOST-003 (rest)             | Blocked on PO                                   |
+| CLN-090, CLN-091, CLN-092, BNK-001 (2 Dec)                       | Done (#363 to #366)                             |
 
 ## Blocked on PO
 
-Resend domain verification, Email Routing for `in.` and the EB redirect URL (rest of HOST-003, SPK-004); partner linking for SPK-001; Wise token (SPK-002); PKO email samples (SPK-003); SPK-005 export before AI-005 (the key is set); the four product decisions of 2 Dec (below); phone for UI-016 and DSN-047/048 checks; SPK-005 history export and 150 labels; CLN-015 C14; 9 fact questions on the PO guide that only the PO can answer (plan-02 partner and Enable Banking, plan-05 Wise tokens, plan-06 Gmail and phones, plan-07 PKO products for SPK-001/002/003; plan-16 hours a week; voice-01 to voice-04). The other PO guide questions got their recommended defaults on 30 Oct.
+Resend domain verification, Email Routing for `in.` and the EB redirect URL (rest of HOST-003, SPK-004); partner linking for SPK-001; Wise token (SPK-002); PKO email samples (SPK-003); SPK-005 export before AI-005 (the key is set); phone for UI-016 and DSN-047/048 checks; SPK-005 history export and 150 labels; CLN-015 C14; 9 fact questions on the PO guide that only the PO can answer (plan-02 partner and Enable Banking, plan-05 Wise tokens, plan-06 Gmail and phones, plan-07 PKO products for SPK-001/002/003; plan-16 hours a week; voice-01 to voice-04). The other PO guide questions got their recommended defaults on 30 Oct.
 
 ## PO decisions of 29 Oct
 
