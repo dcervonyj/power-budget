@@ -64,9 +64,9 @@
 
 | # | Item | Status | Notes |
 |---|------|--------|-------|
-| BK-01 | GoCardless **production** application credentials (`GOCARDLESS_SECRET_ID`, `GOCARDLESS_SECRET_KEY`) configured and active. | ☐ | |
-| BK-02 | GoCardless PKO BP institution ID confirmed valid in production (`ASPSP_ID`). | ☐ | |
-| BK-03 | GoCardless redirect URI for production environment registered in the GoCardless developer portal. | ☐ | URI: |
+| BK-01 | Enable Banking **production** application credentials (`EB_APP_ID`, `EB_PRIVATE_KEY_PATH`) configured and active. | ☐ | |
+| BK-02 | Enable Banking PKO BP institution (ASPSP) confirmed valid in production. | ☐ | |
+| BK-03 | Enable Banking redirect URL (`https://app.power-budget.com/bank/consent/callback`) registered in the Enable Banking Control Panel. | ☐ | URI: |
 | BK-04 | Wise **production** API key for personal account owner configured (`WISE_API_KEY`). | ☐ | |
 | BK-05 | ECB FX rate fetch job runs successfully; at least one day of rates stored in `fx_rates` table. | ☐ | |
 
@@ -120,7 +120,7 @@ Run on the TestFlight build from MB-01:
 | MS-01 | App launches; no crash on cold start. | ☐ |
 | MS-02 | Registration → email verification → login flow completes end-to-end. | ☐ |
 | MS-03 | TOTP enrollment completes. | ☐ |
-| MS-04 | GoCardless PKO BP bank connection flow completes (production consent). | ☐ |
+| MS-04 | Enable Banking PKO BP bank connection flow completes (production consent). | ☐ |
 | MS-05 | Transactions list loads with imported transactions. | ☐ |
 | MS-06 | Transaction mapping works; dashboard updates. | ☐ |
 | MS-07 | Language switch (en → pl) takes effect immediately. | ☐ |
@@ -144,7 +144,7 @@ A single ❌ blocks release unless explicitly risk-accepted with written justifi
 | GNG-03 | TestFlight build installed and smoke-tested on device (MB-03). | ☐ |
 | GNG-04 | Postgres + Redis + Worker healthy in production (IF-01, IF-02, IF-05). | ☐ |
 | GNG-05 | Production email delivery verified — no spam landing (EM-03). | ☐ |
-| GNG-06 | GoCardless production credentials active and PKO BP connect flow completes end-to-end (BK-01, BK-02). | ☐ |
+| GNG-06 | Enable Banking production credentials active and PKO BP connect flow completes end-to-end (BK-01, BK-02). | ☐ |
 | GNG-07 | HTTPS cert valid ≥30 days + HSTS present (SC-01, SC-02). | ☐ |
 | GNG-08 | Rate limiting active on auth endpoints (SC-05). | ☐ |
 | GNG-09 | All 7 Playwright smoke tests pass (SM-01 – SM-07). | ☐ |

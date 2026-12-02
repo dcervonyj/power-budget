@@ -1,6 +1,6 @@
 # Power Budget — Status
 
-> Updated: 2026-10-30. Baseline: `master` @ `9539cdd`. Repo: [dcervonyj/power-budget](https://github.com/dcervonyj/power-budget).
+> Updated: 2026-12-02. Baseline: `master` @ `e9d31b4` (audit of 2 Dec; no commit since 30 Oct). Repo: [dcervonyj/power-budget](https://github.com/dcervonyj/power-budget).
 > Task list and real per-task status: [`docs/mvp/BACKLOG.md`](docs/mvp/BACKLOG.md) (§0 reality check, §7 v1.1 plan).
 > Interactive plan (Russian): https://claude.ai/artifact/FzFRqju9yeb3b72LANBawa
 > Bank-feed design: [`docs/mvp/plan-banking.md`](docs/mvp/plan-banking.md).
@@ -26,11 +26,42 @@ The product moved from pre-alpha scaffold to a working, deployed, restyled web a
 ## What does not work / gaps
 
 - No live bank feed yet: the Enable Banking spike works with the owner's real PKO and Wise accounts (SPK-001 partly done 30 Oct, [`docs/research/eb-aspsp-facts.md`](docs/research/eb-aspsp-facts.md)), but the connector and live sync (BNK-001, SYNC-005), the Wise webhook (SPK-002) and PKO email parsing (SPK-003) are not done.
-- LLM categorisation (AI-005 onwards) not started: no Claude API key.
-- No custom domain, so no Resend sender domain and no PKO inbound email (HOST-003, SPK-004).
+- LLM categorisation (AI-005 onwards) not started: the Claude API key is on Render since 2 Dec, but AI-005 is still gated by SPK-005 (the PO export).
+- Domain `power-budget.com` is bought (2 Dec); the Resend sender domain and PKO inbound email on `in.` (HOST-003, SPK-004) are still open.
 - Mobile has no device check (UI-016 needs a phone; it now also covers the VoiceOver/TalkBack check of the `Input` error from CLN-080).
 - Unsupported-currency bank rows are stored as `ignored` with a visible count (D7, acceptance criterion of SYNC-006 and BNK-006).
 - Not verified here: end-to-end browser walkthrough of every journey after the restyle. Test counts have changed since the 443 figure; run CI for current numbers.
+
+## 2 Dec 2026: audit and domain
+
+Full audit: `docs/handoff/power-budget-audit-2026-12-02.md` (read-only, HEAD `e9d31b4`).
+
+**Summary.**
+
+- The foundation is solid: backend (59 routes, about 33 integration specs on real Postgres and Redis), web, mobile shells (20 screens) and CI are in place; the October audit fixes landed.
+- The core promise, automatic bank sync, has no real code. There is no Enable Banking client or connector (BNK-001, BNK-004 open). In production the bank registry serves an in-memory mock registered unconditionally (`packages/backend/src/infrastructure/bank/BankModule.ts:39`), and six typed bank errors surface as HTTP 500 (`packages/backend/src/domain/bank/errors.ts:66-120`). CLN-092 fixes both.
+- The web bank list is hard-coded to `gocardless` (`packages/web/src/application/bank/addBankFlow.ts:12-24`), so the web cannot start a real connection yet (BNK-005).
+- LLM categorisation: only the local parts (AI-001, AI-003, AI-004) exist.
+- Health check is liveness only (`packages/backend/src/health/health.service.ts`); no metrics or structured logs (SYNC-009).
+- Wise `entry_reference` is not unique (132 duplicates in 7,784 rows), so the idempotency key in SYNC-002 changed.
+- Four PRODUCT.md requirements had no task: Google sign-in, email verification, over-budget emails (`OverBudgetDetectorUseCase` is never instantiated), history-depth choice (hard-coded 90). They are now REQ-001 to REQ-004 in BACKLOG, status "Needs PO decision".
+
+**Done by the PO on 2 Dec.** `power-budget.com` bought on Cloudflare Registrar; `app.power-budget.com` to Pages (CNAME, proxied) and `api.power-budget.com` to Render (CNAME, DNS only, verified). Render env set: `EB_APP_ID`, `EB_PRIVATE_KEY_PATH=/etc/secrets/eb-private.pem` (secret file), `ANTHROPIC_API_KEY`. iPKO email transaction notifications are on (SPK-003 samples arriving).
+
+**Hosting.** Render (API, `power-budget-api-eu`, Frankfurt) plus Cloudflare Pages (web). HOST-002 (VPS) is superseded.
+
+**In flight.** CLN-090 (config to the new domain, new env names), CLN-091 (this docs refresh), CLN-092 (mock connector gated, bank errors mapped), BNK-001 (Enable Banking client).
+
+**PO-blocked now.**
+
+- Resend domain verification, Email Routing for `in.` (SPK-004 Worker), and the EB redirect URL `https://app.power-budget.com/bank/consent/callback` (rest of HOST-003).
+- Partner linking in Enable Banking (SPK-001) and the Wise token (SPK-002).
+- SPK-005 history export and labels (before AI-005).
+- Phone checks (UI-016, DSN-047/048) and Apple developer ids for the store config.
+- Privacy policy sign-off: it now names Enable Banking; Anthropic and the hosting processors (Render, Neon, Cloudflare, Better Stack) must still be added before real bank data or AI calls.
+- Four product decisions, MVP or v1.1: Google sign-in (REQ-001), email verification (REQ-002), over-budget emails (REQ-003), history-depth choice (REQ-004).
+
+**Not verified by the audit.** The 86 findings of the 26 Oct audit (STATUS reports them fixed); whether an EAS build ever ran; `NODE_ENV=staging` on the live service versus code that checks for `production` (F20).
 
 ## Security
 
@@ -47,11 +78,12 @@ Fixed on master: forgeable JWT secret (API refuses to boot without 32+ bytes), G
 | CLN-079 to CLN-083 (28 Oct)                                      | Done                                                                               |
 | BNK-002, BNK-003, SYNC-001 (bank v2 foundation)                  | Done                                                                               |
 | AI-001, AI-003, AI-004                                           | Done; AI-005+ blocked                                                              |
-| SYNC-005 live sync, SPK-001/002/003, HOST-003                    | Blocked on PO                                                                      |
+| SYNC-005 live sync, SPK-001/002/003, HOST-003 (rest)             | Blocked on PO                                                                      |
+| CLN-090, CLN-091, CLN-092 (2 Dec)                                | In progress                                                                        |
 
 ## Blocked on PO
 
-Domain (HOST-003, Resend domain, SPK-004); partner linking for SPK-001; Wise token (SPK-002); PKO email samples (SPK-003); Claude API key (AI-005+); phone for UI-016 and DSN-047/048 checks; SPK-005 history export and 150 labels; CLN-015 C14; 9 fact questions on the PO guide that only the PO can answer (plan-02 partner and Enable Banking, plan-05 Wise tokens, plan-06 Gmail and phones, plan-07 PKO products for SPK-001/002/003; plan-16 hours a week; voice-01 to voice-04). The other PO guide questions got their recommended defaults on 30 Oct.
+Resend domain verification, Email Routing for `in.` and the EB redirect URL (rest of HOST-003, SPK-004); partner linking for SPK-001; Wise token (SPK-002); PKO email samples (SPK-003); SPK-005 export before AI-005 (the key is set); the four product decisions of 2 Dec (below); phone for UI-016 and DSN-047/048 checks; SPK-005 history export and 150 labels; CLN-015 C14; 9 fact questions on the PO guide that only the PO can answer (plan-02 partner and Enable Banking, plan-05 Wise tokens, plan-06 Gmail and phones, plan-07 PKO products for SPK-001/002/003; plan-16 hours a week; voice-01 to voice-04). The other PO guide questions got their recommended defaults on 30 Oct.
 
 ## PO decisions of 29 Oct
 

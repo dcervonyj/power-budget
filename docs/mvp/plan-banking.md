@@ -34,7 +34,7 @@
 - Keeping the process awake blows the Upstash 500k commands/month quota.
 - IMAP IDLE is impossible on a sleeping process.
 
-Move API + worker + Redis to one always-on EU VPS. Hetzner CX22-class costs **about €4–6/month** ⚠ (check the current price list), plus a domain at about €10/year. Keep Neon Postgres. A €0 alternative (Render free + a Cloudflare Worker edge buffer + cron wake-ups) is described in §2, but it is not recommended.
+(Superseded 2026-12-02: hosting is Render Starter plus Cloudflare Pages, no VPS; see ADR-003 and BACKLOG.md HOST-002/HOST-003.) Move API + worker + Redis to one always-on EU VPS. Hetzner CX22-class costs **about €4–6/month** ⚠ (check the current price list), plus a domain at about €10/year. Keep Neon Postgres. A €0 alternative (Render free + a Cloudflare Worker edge buffer + cron wake-ups) is described in §2, but it is not recommended.
 
 **Backlog.**
 - 44 core tasks, about **82 person-days** in total.
@@ -467,8 +467,8 @@ flowchart TD
 | 750 free instance-hours/month | 24/7 for one service is about 720–744 h: borderline, with no headroom for a second service | ⚠ |
 | Attended refresh on app open | the first open after idle waits 30–60 s before the API even answers | ⚠ poor UX |
 
-**Recommendation (HOST-001, ADR-003): one always-on EU VPS.**
-- **Host:** Hetzner Cloud CX22-class (2 vCPU / 4 GB, Falkenstein or Helsinki). ⚠ Price: about **€4–5/month** including IPv4; check the current list.
+**Recommendation (HOST-001, ADR-003), superseded 2026-12-02: ADR-003 chose Render Starter, not a VPS.**
+(Superseded 2026-12-02: no VPS; Render Starter, see ADR-003.) - **Host:** Hetzner Cloud CX22-class (2 vCPU / 4 GB, Falkenstein or Helsinki). ⚠ Price: about **€4–5/month** including IPv4; check the current list.
 - **Services, via Docker Compose from the existing `packages/backend/Dockerfile`:**
   - `api`, plus `worker` (same image, `worker.main.js`: the standalone topology that ADR-002 calls "the production topology");
   - `redis:7.4-alpine` (Upstash dropped);
@@ -508,8 +508,8 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 
 #### SPK-002: Wise personal token + `balances#update` webhook 👤
 - **Effort**: S (~1d)
-- **Description**: Both partners check `wise.com → Settings → API tokens` on their personal profiles. With a temporary Full token, create a `balances#update` subscription to a test HTTPS endpoint (on the VPS from HOST-002, or a temporary tunnel). Make a card payment and capture the payload. Revoke the Full token and check that the subscription still delivers. With a read-only token, call `/v1/profiles`, `/v4/profiles/{id}/balances?types=STANDARD` ⚠ and `/v1/profiles/{id}/activities`.
-- **Blocked by**: — (an HTTPS endpoint is needed: HOST-002 or a tunnel)
+- **Description**: Both partners check `wise.com → Settings → API tokens` on their personal profiles. With a temporary Full token, create a `balances#update` subscription to a test HTTPS endpoint (on `api.power-budget.com` on Render, or a temporary tunnel). Make a card payment and capture the payload. Revoke the Full token and check that the subscription still delivers. With a read-only token, call `/v1/profiles`, `/v4/profiles/{id}/balances?types=STANDARD` ⚠ and `/v1/profiles/{id}/activities`.
+- **Blocked by**: — (an HTTPS endpoint is needed: `api.power-budget.com` on Render (HOST-003) or a tunnel)
 - **Blocks**: WISE-001, WISE-003, WISE-004
 - **Acceptance criteria**:
   - Token availability per person recorded (yes, no, or needs a business profile).
@@ -545,19 +545,19 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 
 ### §3.1 Hosting (`HOST-`)
 
-#### HOST-001: ADR-003 — always-on EU VPS replaces Render free
+#### HOST-001: ADR-003 — Render Starter always-on (the VPS idea was dropped)
 - **Effort**: XS (~0.5d)
 - **Description**: Write the ADR (§2): it supersedes ADR-002's runtime choice and keeps Neon and Cloudflare Pages. Update `docs/mvp/ARCHITECTURE.md` §9/§10 and `CLAUDE.md` (all three agent-instruction files must stay in sync).
 - **Blocked by**: —
-- **Blocks**: HOST-002
+- **Blocks**: none
 - **Acceptance criteria**:
   - ADR merged with a cost table and the rejected alternatives; user sign-off recorded 👤.
 
-#### HOST-002: Provision VPS + Docker Compose deploy 👤
+#### HOST-002: Provision VPS + Docker Compose deploy (superseded 2026-12-02: Render + Cloudflare Pages, see BACKLOG.md)
 - **Effort**: M (~2.5d)
 - **Description**: The user buys the VPS. Set it up: firewall, non-root deploy user, unattended upgrades. Compose services `api`, `worker`, `redis` (AOF on) and `caddy`. A GitHub Actions job builds the image to GHCR and deploys over SSH (`docker compose pull && up -d`, then migrations). Secrets go in a root-only `.env` with mode 600, including the EB private key PEM. Nightly `pg_dump` of Neon to object storage.
 - **Blocked by**: HOST-001
-- **Blocks**: HOST-003, WISE-001, PKOE-002, SYNC-003
+- **Blocks**: none
 - **Acceptance criteria**:
   - `https://api.<domain>/health` is green; a deploy from main runs without manual steps.
   - The worker runs as a separate container; `START_WORKER` no longer needed.
@@ -566,17 +566,17 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 
 #### HOST-003: Domain, Cloudflare DNS, TLS, Email Routing 👤
 - **Effort**: XS (~0.5d)
-- **Description**: The user buys the domain. DNS on Cloudflare; `api.` → VPS (proxied off, or Full-strict TLS); `in.` MX via Email Routing.
-- **Blocked by**: HOST-002 (IP)
+- **Description**: Done 2026-12-02: `power-budget.com` bought on Cloudflare Registrar; `app.` and `api.` records are live. Left: Resend domain verification, Email Routing for `in.`, EB redirect URL. DNS on Cloudflare; `app.` → Cloudflare Pages (proxied), `api.` → Render (CNAME, DNS only); `in.` MX via Email Routing.
+- **Blocked by**: none
 - **Blocks**: SPK-004, PKOE-001, BNK-005 (redirect URL host)
 - **Acceptance criteria**:
   - The Wise URL rules are met: HTTPS on 443, a domain, a trusted CA, no redirects.
-  - EB redirect URL `https://app.<domain>/bank/callback` (or `power-budget.pages.dev`) registered in the EB app 👤.
+  - EB redirect URL `https://app.<domain>/bank/consent/callback` (or `power-budget.pages.dev`) registered in the EB app 👤.
 
 #### HOST-004: Uptime + ops alerting
 - **Effort**: S (~1d)
 - **Description**: An external uptime check (a free monitor) on `/health` and on the webhook route. Sentry alerts for the conditions in SYNC-009.
-- **Blocked by**: HOST-002
+- **Blocked by**: none
 - **Blocks**: —
 - **Acceptance criteria**:
   - Downtime longer than 5 min pages the user (email or Telegram).
@@ -639,7 +639,7 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 
 #### BNK-005: Consent redirect flow (web + mobile)
 - **Effort**: M (~2d)
-- **Description**: The bank redirect lands on the SPA route `/bank/callback?code=&state=`. The existing `BankConsentCallbackScreen` calls `POST /bank-connections/complete {code, state}` with the session JWT. The current `GET :id/complete` is replaced; the server validates the state nonce and the caller's ownership. Mobile opens consent in the system browser (`expo-web-browser` auth session); the https callback page hands off to `powerbudget://bank/callback`. The initial import (BNK-006) is triggered with the PSU context of this request.
+- **Description**: The bank redirect lands on the SPA route `/bank/consent/callback?code=&state=`. The existing `BankConsentCallbackScreen` calls `POST /bank-connections/complete {code, state}` with the session JWT. The current `GET :id/complete` is replaced; the server validates the state nonce and the caller's ownership. Mobile opens consent in the system browser (`expo-web-browser` auth session); the https callback page hands off to `powerbudget://bank/callback`. The initial import (BNK-006) is triggered with the PSU context of this request.
 - **Blocked by**: BNK-004, HOST-003
 - **Blocks**: BNK-006
 - **Acceptance criteria**:
@@ -713,7 +713,7 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
   - Job types for every trigger in §1.3; `jobId = sync:{connectionId}` (dedupe); per-account fetch → ingest v2 in a single DB transaction; freshness columns; the `sync_runs` extension.
   - PSU context only in the job payload, with a 2-minute TTL.
   - The retry policy from §1.9.
-- **Blocked by**: BNK-002, BNK-004, SYNC-002, HOST-002 (always-on)
+- **Blocked by**: BNK-002, BNK-004, SYNC-002
 - **Blocks**: BNK-006, SYNC-004, SYNC-007, M1
 - **Acceptance criteria**:
   - An integration test with the in-memory connector runs 3 scheduled slots and 5 attended refreshes in one day and records exactly 3 unattended units.
@@ -804,7 +804,7 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
   - `X-Delivery-Id` stored;
   - insert into `live_signals`, reply 200 within 1 s;
   - IP allow-list as defence in depth (`45.129.54.0/24`, `45.129.55.0/24`, plus the 3 listed hosts ✅ per research).
-- **Blocked by**: SYNC-008, HOST-002, SPK-002
+- **Blocked by**: SYNC-008, SPK-002
 - **Blocks**: WISE-003, M2
 - **Acceptance criteria**:
   - The fixture from SPK-002 verifies; a tampered body returns 400.
@@ -866,7 +866,7 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 #### PKOE-002: Email ingest endpoint
 - **Effort**: S (~1d)
 - **Description**: `POST /ingest/email`: verify the HMAC and timestamp (±5 min), dedupe on Message-ID, store the encrypted raw email in `live_signals (source = pko_email)`, enqueue the parse. Raw emails are purged after 30 days.
-- **Blocked by**: SYNC-008, HOST-002
+- **Blocked by**: SYNC-008
 - **Blocks**: PKOE-003
 - **Acceptance criteria**:
   - A bad HMAC or stale timestamp returns 401.
@@ -1037,7 +1037,7 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 | Email EB support: two people in one household under restricted mode, cap on linked accounts (draft in §6) | SPK-001 | week 1 |
 | Check the Wise "API tokens" page on both personal profiles; temporary Full token for the webhook | SPK-002, WISE-004 | week 1–2 |
 | Enable PKO email notifications (minimum threshold) and collect samples | SPK-003 | weeks 1–3 |
-| Buy the VPS and domain; approve about €5–6/month | HOST-001..003 | week 1 |
+| Buy the domain (done 2026-12-02, `power-budget.com`); the VPS is superseded by Render Starter (ADR-003) | HOST-001..003 | week 1 |
 | Gmail filter + forward for both people | SPK-004, PKOE-005 | week 3+ |
 | Anthropic API key + spending cap; consent to send minimised data | SPK-005, AI-005 | any time before M3 |
 | Label about 150 historic transactions | SPK-005 | before M3 |
@@ -1078,7 +1078,7 @@ gantt
 
 **Milestones.**
 
-- **M0 — Decisions & spikes (weeks 1–2).** SPK-001..004, HOST-001..003. Mostly user actions. Exit: the EB facts file exists; the VPS answers over HTTPS; the Wise token and webhook answer is known; PKO email samples are arriving.
+(VPS part superseded 2026-12-02: Render + Pages.) - **M0 — Decisions & spikes (weeks 1–2).** SPK-001..004, HOST-001..003. Mostly user actions. Exit: the EB facts file exists; the VPS answers over HTTPS; the Wise token and webhook answer is known; PKO email samples are arriving.
 - **M1 — "Both banks feed the dashboard" (first real end-to-end).**
   - Tasks: BNK-001..006, BNK-008, WISE-005, SYNC-001..004, SYNC-006, SYNC-007.
   - Exit: PKO BP and Wise of **both** partners are connected through Enable Banking; at least 90 days of history imported; 3 scheduled syncs a day plus refresh on app open; booked and pending rows on the dashboard with freshness chips; zero duplicates across 7 days of real use (checked by an SQL query on `(account, amount, date)` clusters).
@@ -1111,7 +1111,7 @@ gantt
 | R8 | FX card holds booked with a different amount and date beyond the tolerance | duplicates or expired live rows | M | SYNC-005 tuned on real samples; the expiry alert shows drift; manual "merge" action as a safety valve (part of SYNC-006 UI) |
 | R9 | LLM misclassifies or leaks data | wrong budgets; privacy | L–M | minimisation snapshot test; default-off toggle; thresholds from the eval; auto-maps reversible and visible; cost cap |
 | R10 | Provisional rows counted in totals, then cancelled | budgets jump | M | badge + "cancelled" handling + question if mapped; product decision on including provisional rows in totals |
-| R11 | VPS single point of failure / ops burden | sync gaps | L | external uptime monitor; booked data back-fills on recovery (EB history); Wise retries for 2 weeks; emails retried by the sender ⚠ and archived |
+| R11 | Single Render instance (the VPS was dropped) as single point of failure / ops burden | sync gaps | L | external uptime monitor; booked data back-fills on recovery (EB history); Wise retries for 2 weeks; emails retried by the sender ⚠ and archived |
 | R12 | Consent expiry missed (180 days) | data silently stops | M | BNK-007 reminders at 14/7/1 days to the owner; daily session status check; dashboard banner |
 | R13 | EB terms or pricing change for restricted mode | channel cost | L | ports keep the provider swappable; Lunch Flow / Tink noted in agg.md as fallbacks |
 | R14 | PSU-present claim abused (e.g. headers sent for the partner) | ToS breach with the AISP | L | SYNC-004 enforces owner-only and a 2-minute TTL; covered by tests |
@@ -1124,7 +1124,7 @@ gantt
 1. **Partner and Enable Banking.** Does your partner agree to link her own PKO and Wise accounts herself (her SCA in IKO and the Wise app), and to renew every 180 days? Should we send this email to EB support?
    > "We are two private individuals in one household using one restricted-mode application for personal budgeting. Each of us links and authorises our own PKO Bank Polski and Wise accounts. Is that within the restricted-mode terms, and how many linked accounts are allowed?"
 2. **Restricted mode vs full contract.** Is restricted mode acceptable for now, with a full production contract via your JDG only if (1) is refused or the app goes public?
-3. **Hosting.** Is about €5–6/month (Hetzner VPS + domain) OK? Any preferred domain name? Should Postgres stay on Neon or move to the VPS?
+(Superseded 2026-12-02: Render Starter, domain `power-budget.com` bought.) 3. **Hosting.** Is about €5–6/month (Hetzner VPS + domain) OK? Any preferred domain name? Should Postgres stay on Neon or move to the VPS?
 4. **Wise.** Does each of you see "API tokens" on the personal Wise profile? Is it OK to create a Full access token for a few minutes for the webhook setup?
 5. **Email.** Do you both use Gmail? Is it OK to auto-forward only the PKO emails to an ingest address on our domain? Do you have Android or iOS phones (the IKO push option is Android-only)?
 6. **Accounts.** Which PKO products should be included: personal account, savings, credit card, joint account? Is any account joint?
