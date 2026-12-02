@@ -7,7 +7,7 @@ import type {
   HouseholdScope,
   RejectedProviderRow,
 } from '../../domain/bank/ports.js';
-import { testUuid } from './testUuid.js';
+import { uuidv7 } from 'uuidv7';
 
 /** The bank account store of one household, for processor tests that need real state. */
 export class InMemoryBankAccountRepository implements BankAccountRepository {
@@ -32,7 +32,9 @@ export class InMemoryBankAccountRepository implements BankAccountRepository {
         continue;
       }
       this.accounts.push({
-        id: BankAccountId.of(testUuid(`acc-${raw.externalId}`)),
+        // A fresh id, not a hash of provider data: hashing bank data with sha1 trips CodeQL
+        // js/weak-cryptographic-algorithm, and specs read the id back from `accounts`.
+        id: BankAccountId.of(uuidv7()),
         householdId: scope.householdId,
         connectionId,
         externalId: raw.externalId,
