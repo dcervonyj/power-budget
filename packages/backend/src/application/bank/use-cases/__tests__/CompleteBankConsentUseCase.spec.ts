@@ -176,6 +176,30 @@ describe('CompleteBankConsentUseCase', () => {
     expect(connector.completeConsent).not.toHaveBeenCalled();
   });
 
+  it('keeps the state consumed when the code exchange fails, so it cannot be tried again', async () => {
+    connections = [
+      makeConnection({
+        id: MALLORY_CONN,
+        householdId: MALLORY_HOUSEHOLD,
+        userId: MALLORY,
+        provider: 'enable_banking',
+        externalConsentRef: 'eb-state',
+      }),
+    ];
+    connector.completeConsent.mockRejectedValue(new Error('exchange failed'));
+
+    await expect(
+      useCase.execute({
+        connectionId: MALLORY_CONN,
+        userId: MALLORY,
+        householdId: MALLORY_HOUSEHOLD,
+        callbackPayload: { code: 'c', state: 'eb-state' },
+      }),
+    ).rejects.toThrow('exchange failed');
+    expect(connectionRepo.consumeConsentRef).toHaveBeenCalledTimes(1);
+    expect(connectionRepo.markActive).not.toHaveBeenCalled();
+  });
+
   it('refuses to replay the state of an Enable Banking connection that is already active', async () => {
     connections = [
       makeConnection({
