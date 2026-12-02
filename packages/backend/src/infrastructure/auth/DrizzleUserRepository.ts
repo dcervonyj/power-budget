@@ -1,11 +1,12 @@
 import { Inject } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { UserId } from '@power-budget/core';
-import type { User, NewUser, LocaleCode } from '../../domain/auth/entities.js';
+import type { User, NewUser, NewHousehold, LocaleCode } from '../../domain/auth/entities.js';
 import type { UserRepository } from '../../domain/auth/ports.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
 import { insertedRow } from '../database/row-values.js';
+import { ensureOwnHousehold } from './verification-rows.js';
 import * as schema from '../../../drizzle/schema.js';
 
 export class DrizzleUserRepository implements UserRepository {
@@ -51,6 +52,32 @@ export class DrizzleUserRepository implements UserRepository {
       .where(eq(schema.users.id, id));
   }
 
+  async claimUnverifiedAccount(id: UserId, at: Date, household: NewHousehold): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .update(schema.users)
+        .set({
+          emailVerifiedAt: at,
+          passwordHash: null,
+          // Atomic with the claim: every refresh and access token issued before it dies at once.
+          sessionVersion: sql`${schema.users.sessionVersion} + 1`,
+          updatedAt: at,
+        })
+        .where(and(eq(schema.users.id, id), isNull(schema.users.emailVerifiedAt)))
+        .returning({ id: schema.users.id });
+      if (rows.length === 0) {
+        return false;
+      }
+      await tx.delete(schema.totpSecrets).where(eq(schema.totpSecrets.userId, id));
+      await tx
+        .delete(schema.emailVerificationTokens)
+        .where(eq(schema.emailVerificationTokens.userId, id));
+      await ensureOwnHousehold(tx, id, household, at);
+
+      return true;
+    });
+  }
+
   private toEntity(row: schema.SelectUser): User {
     return {
       id: row.id,
@@ -60,6 +87,7 @@ export class DrizzleUserRepository implements UserRepository {
       defaultLocale: row.defaultLocale,
       passwordHash: row.passwordHash,
       emailVerifiedAt: row.emailVerifiedAt,
+      sessionVersion: row.sessionVersion,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };

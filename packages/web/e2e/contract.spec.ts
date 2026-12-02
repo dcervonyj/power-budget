@@ -25,6 +25,8 @@ test.describe('web <-> backend contract', () => {
     const tokens = await api.json<unknown>(registered, 201);
     assertMatchesSpec('post', '/auth/register', 201, tokens);
 
+    // The account stays locked until the emailed link is opened (AUTH-002).
+    await api.verifyEmail(email);
     const login = await api.login(email);
     assertMatchesSpec('post', '/auth/login', 201, login);
 

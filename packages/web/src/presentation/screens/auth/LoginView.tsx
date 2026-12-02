@@ -17,6 +17,7 @@ export type LoginError =
   | 'invalidTotp'
   | 'tooManyAttempts'
   | 'googleLinkUnverified'
+  | 'emailNotVerified'
   | 'googleChallengeExpired'
   | 'serverError';
 
@@ -38,6 +39,9 @@ export interface LoginViewProps {
   /** Bumped when the API refused a Google token as expired: the button renews its challenge. */
   readonly googleRefreshKey?: number;
   readonly onGoogleCredential?: (idToken: string) => Promise<void>;
+  /** Offered next to the emailNotVerified error: mail a new verification link. */
+  readonly onResendVerification?: () => void;
+  readonly verificationResent?: boolean;
 }
 
 export function LoginView(props: LoginViewProps): React.JSX.Element {
@@ -94,6 +98,19 @@ export function LoginView(props: LoginViewProps): React.JSX.Element {
           </>
         )}
         {error !== null && <AuthNotice message={<LoginErrorText error={error} />} />}
+        {error === 'emailNotVerified' && props.onResendVerification !== undefined && (
+          <Button type="button" variant="secondary" onClick={props.onResendVerification}>
+            <FormattedMessage id="screen.checkEmail.resend" defaultMessage="Resend the email" />
+          </Button>
+        )}
+        {props.verificationResent === true && (
+          <AuthStatus>
+            <FormattedMessage
+              id="screen.checkEmail.resent"
+              defaultMessage="If the account is still waiting for verification, we sent a new link."
+            />
+          </AuthStatus>
+        )}
         <Button type="submit" loading={props.loading}>
           <FormattedMessage id="screen.login.submit" defaultMessage="Log in" />
         </Button>
@@ -137,6 +154,13 @@ function LoginErrorText({ error }: { readonly error: LoginError }): React.JSX.El
         <FormattedMessage
           id="auth.error.tooManyAttempts"
           defaultMessage="Too many attempts. Please wait a few minutes and try again."
+        />
+      );
+    case 'emailNotVerified':
+      return (
+        <FormattedMessage
+          id="screen.login.error.emailNotVerified"
+          defaultMessage="Your email is not verified yet. Open the link we emailed you, or request a new one."
         />
       );
     case 'googleLinkUnverified':

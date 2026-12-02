@@ -6,6 +6,7 @@ import { createMock } from '@golevelup/ts-vitest';
 import type { Job } from 'bullmq';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
+import { registerVerified } from './test-helpers.js';
 import { startContainers, stopContainers, resetState, getDb, getPool } from './setup.js';
 import { createTestApp } from './app.js';
 import { InMemoryEmailChannel } from '../doubles/InMemoryEmailChannel.js';
@@ -77,11 +78,7 @@ describe('Integration: partner privacy of transactions and connection accounts (
   }
 
   async function register(address: string): Promise<AuthResponse> {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email: address, password: PASSWORD },
-    });
+    const res = await registerVerified(app, { email: address, password: PASSWORD });
     expect(res.statusCode).toBe(201);
 
     return res.json<AuthResponse>();

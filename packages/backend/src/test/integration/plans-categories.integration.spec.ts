@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
-import { ISO_UTC_PATTERN, UUID_PATTERN } from './test-helpers.js';
+import { ISO_UTC_PATTERN, UUID_PATTERN, registerVerified } from './test-helpers.js';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { uuidv7 } from 'uuidv7';
 import { startContainers, stopContainers, resetState, getPool } from './setup.js';
@@ -50,11 +50,7 @@ describe('Plans, categories and preferences API (real app)', () => {
   });
 
   async function register(email: string): Promise<Member> {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email, password: PASSWORD },
-    });
+    const res = await registerVerified(app, { email, password: PASSWORD });
     expect(res.statusCode).toBe(201);
     const { userId, accessToken } = res.json<{ userId: string; accessToken: string }>();
 

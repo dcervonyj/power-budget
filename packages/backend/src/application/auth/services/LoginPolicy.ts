@@ -60,12 +60,17 @@ export class LoginPolicy {
     await this.attemptCounter.reset(key);
   }
 
-  async issueSession(userId: UserId): Promise<SessionTokens> {
+  /** `sessionVersion` is the user's current one; an account claim moves it on (AUTH-002). */
+  async issueSession(userId: UserId, sessionVersion: number): Promise<SessionTokens> {
     const household = await this.householdRepo.findByUserId(userId);
     const householdId: HouseholdId | null = household !== null ? household.id : null;
 
-    const accessToken = this.jwtIssuer.issue({ userId, householdId });
-    const refreshToken = await this.refreshTokenStore.issue(userId, REFRESH_TOKEN_TTL_SECONDS);
+    const accessToken = this.jwtIssuer.issue({ userId, householdId, sessionVersion });
+    const refreshToken = await this.refreshTokenStore.issue(
+      userId,
+      sessionVersion,
+      REFRESH_TOKEN_TTL_SECONDS,
+    );
 
     return { accessToken, refreshToken, userId };
   }

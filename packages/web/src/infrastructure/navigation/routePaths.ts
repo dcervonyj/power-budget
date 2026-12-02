@@ -6,6 +6,8 @@ export const ROUTE_PATHS = {
   login: '/login',
   register: '/register',
   magicLink: '/auth/magic-link',
+  /** The verification email links here (AUTH-002). */
+  verifyEmail: '/auth/verify-email',
   totpEnroll: '/auth/totp-enroll',
   onboarding: '/onboarding',
   dashboard: '/dashboard',
@@ -35,4 +37,5 @@ export const PUBLIC_AUTH_PATHS: readonly string[] = [
   ROUTE_PATHS.login,
   ROUTE_PATHS.register,
   ROUTE_PATHS.magicLink,
+  ROUTE_PATHS.verifyEmail,
 ];

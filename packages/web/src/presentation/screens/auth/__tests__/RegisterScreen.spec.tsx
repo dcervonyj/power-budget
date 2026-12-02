@@ -1,6 +1,6 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../../../../test/renderWithProviders.js';
 import { RegisterScreen } from '../RegisterScreen.js';
 import { spyOnApiClient } from '../../../../test/apiClientSpies.js';
@@ -65,5 +65,43 @@ describe('RegisterScreen errors', () => {
     submit('long-enough-1');
 
     expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+  });
+
+  it('shows the check-your-email screen after registering and resends the link', async () => {
+    mockPost.mockResolvedValue({ status: 201, data: {}, headers: {} });
+    submit('long-enough-1');
+
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+    expect(screen.getByText(/We sent a verification link to a@b\.c/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resend the email' }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenLastCalledWith('/auth/verify-email/resend', { email: 'a@b.c' });
+    });
+    expect(await screen.findByText(/we sent a new link/)).toBeInTheDocument();
+  });
+
+  it('says so when the resend is rate limited', async () => {
+    mockPost
+      .mockResolvedValueOnce({ status: 201, data: {}, headers: {} })
+      .mockRejectedValueOnce(apiError(429, 'too_many_requests'));
+    submit('long-enough-1');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Resend the email' }));
+
+    expect(await screen.findByText(/Too many attempts/)).toBeInTheDocument();
+  });
+
+  it('tells the user when the resend fails for another reason', async () => {
+    mockPost
+      .mockResolvedValueOnce({ status: 201, data: {}, headers: {} })
+      .mockRejectedValueOnce(apiError(500, 'internal'));
+    submit('long-enough-1');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Resend the email' }));
+
+    expect(await screen.findByText(/We could not send the email/)).toBeInTheDocument();
+    expect(screen.queryByText(/Too many attempts/)).not.toBeInTheDocument();
   });
 });

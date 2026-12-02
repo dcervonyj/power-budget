@@ -190,6 +190,13 @@
       "when": 1796222848918,
       "tag": "0026_bnk-004_legacy_external_unique_and_currencies",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796235918847,
+      "tag": "0027_auth-002_email_verification",
+      "breakpoints": true
     }
   ]
 }

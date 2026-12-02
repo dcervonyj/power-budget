@@ -13,7 +13,12 @@ import {
 } from './AuthParts.js';
 
 export type LoginError =
-  'required' | 'invalidCredentials' | 'invalidTotp' | 'tooManyAttempts' | 'serverError';
+  | 'required'
+  | 'invalidCredentials'
+  | 'invalidTotp'
+  | 'emailNotVerified'
+  | 'tooManyAttempts'
+  | 'serverError';
 
 export interface LoginViewProps {
   readonly email: string;
@@ -116,6 +121,12 @@ function loginErrorText(intl: ReturnType<typeof useIntl>, error: LoginError): st
       return intl.formatMessage({
         id: 'auth.login.error.invalidTotp',
         defaultMessage: 'Invalid authenticator code.',
+      });
+    case 'emailNotVerified':
+      return intl.formatMessage({
+        id: 'auth.login.error.emailNotVerified',
+        defaultMessage:
+          'Your email is not verified yet. Open the link we emailed you, then log in.',
       });
     case 'tooManyAttempts':
       return intl.formatMessage({

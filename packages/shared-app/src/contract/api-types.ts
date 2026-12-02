@@ -30,8 +30,42 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Register a new user */
+    /** Register a new user (unverified until the emailed link is used) */
     post: operations['AuthController_register'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/auth/verify-email': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Verify an email address with the token from the emailed link */
+    post: operations['AuthController_verifyEmailEndpoint'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/auth/verify-email/resend': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Send the verification email again */
+    post: operations['AuthController_resendVerificationEndpoint'];
     delete?: never;
     options?: never;
     head?: never;
@@ -938,12 +972,20 @@ export interface components {
        */
       locale: 'en' | 'uk' | 'ru' | 'pl';
     };
-    AuthTokensDto: {
+    RegisterResultDto: {
       userId: string;
-      /** @description Short-lived JWT access token */
-      accessToken: string;
-      /** @description Opaque refresh token */
-      refreshToken: string;
+      /** @enum {string} */
+      status: 'verification_required';
+    };
+    VerifyEmailDto: {
+      /** @description Verification token from the email link */
+      token: string;
+      /** @description Password chosen at registration; checked before the token is spent */
+      password: string;
+    };
+    ResendVerificationDto: {
+      /** @example user@example.com */
+      email: string;
     };
     LoginDto: {
       /** @example user@example.com */
@@ -955,6 +997,13 @@ export interface components {
        * @example 123456
        */
       totp?: string;
+    };
+    AuthTokensDto: {
+      userId: string;
+      /** @description Short-lived JWT access token */
+      accessToken: string;
+      /** @description Opaque refresh token */
+      refreshToken: string;
     };
     RequestMagicLinkDto: {
       /** @example user@example.com */
@@ -1811,17 +1860,89 @@ export interface operations {
       };
     };
     responses: {
-      /** @description User registered successfully */
+      /** @description Account created, verification email queued; no session yet */
       201: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['AuthTokensDto'];
+          'application/json': components['schemas']['RegisterResultDto'];
         };
       };
       /** @description Email already in use (code email_already_registered) */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Too many attempts */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  AuthController_verifyEmailEndpoint: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VerifyEmailDto'];
+      };
+    };
+    responses: {
+      /** @description Email verified; the user can log in now */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Wrong password; the token stays valid (code invalid_credentials) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Token invalid, already used or expired (code email_verification_expired) */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Too many attempts */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  AuthController_resendVerificationEndpoint: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResendVerificationDto'];
+      };
+    };
+    responses: {
+      /** @description Sent if the account exists and is unverified */
+      204: {
         headers: {
           [name: string]: unknown;
         };
@@ -1865,7 +1986,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description TOTP is enabled: send `totp` (code requires_totp) */
+      /** @description Email not verified (code email_not_verified), or TOTP is enabled: send `totp` (code requires_totp) */
       403: {
         headers: {
           [name: string]: unknown;

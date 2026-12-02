@@ -83,7 +83,11 @@ describe('AcceptInviteUseCase', () => {
       maxMembers: MAX_HOUSEHOLD_MEMBERS,
       at: NOW,
     });
-    expect(jwtIssuer.issue).toHaveBeenCalledWith({ userId: PARTNER_ID, householdId: HOUSEHOLD_ID });
+    expect(jwtIssuer.issue).toHaveBeenCalledWith({
+      userId: PARTNER_ID,
+      householdId: HOUSEHOLD_ID,
+      sessionVersion: 0,
+    });
   });
 
   it('joins without leaving anything when the user has no household', async () => {

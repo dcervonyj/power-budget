@@ -114,15 +114,19 @@ describe('LoginPolicy', () => {
       jwtIssuer.issue.mockReturnValue('access-token');
       refreshTokenStore.issue.mockResolvedValue('refresh-token');
 
-      const result = await policy.issueSession(USER_ID);
+      const result = await policy.issueSession(USER_ID, 3);
 
       expect(result).toEqual({
         accessToken: 'access-token',
         refreshToken: 'refresh-token',
         userId: USER_ID,
       });
-      expect(jwtIssuer.issue).toHaveBeenCalledWith({ userId: USER_ID, householdId: HOUSEHOLD_ID });
-      expect(refreshTokenStore.issue).toHaveBeenCalledWith(USER_ID, 60 * 60 * 24 * 30);
+      expect(jwtIssuer.issue).toHaveBeenCalledWith({
+        userId: USER_ID,
+        householdId: HOUSEHOLD_ID,
+        sessionVersion: 3,
+      });
+      expect(refreshTokenStore.issue).toHaveBeenCalledWith(USER_ID, 3, 60 * 60 * 24 * 30);
     });
 
     it('issues a token without household for a user without one', async () => {
@@ -130,9 +134,13 @@ describe('LoginPolicy', () => {
       jwtIssuer.issue.mockReturnValue('access-token');
       refreshTokenStore.issue.mockResolvedValue('refresh-token');
 
-      await policy.issueSession(USER_ID);
+      await policy.issueSession(USER_ID, 3);
 
-      expect(jwtIssuer.issue).toHaveBeenCalledWith({ userId: USER_ID, householdId: null });
+      expect(jwtIssuer.issue).toHaveBeenCalledWith({
+        userId: USER_ID,
+        householdId: null,
+        sessionVersion: 3,
+      });
     });
   });
 });

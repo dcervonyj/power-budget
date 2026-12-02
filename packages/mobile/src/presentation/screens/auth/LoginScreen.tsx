@@ -14,6 +14,7 @@ function toLoginError(error: unknown): LoginError {
     case 'tooManyAttempts':
     case 'invalidCredentials':
     case 'invalidTotp':
+    case 'emailNotVerified':
       return failure;
     case 'emailInUse':
     case 'other':

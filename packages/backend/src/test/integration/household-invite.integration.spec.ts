@@ -7,7 +7,7 @@ import type { Job } from 'bullmq';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
 import { startContainers, stopContainers, resetState, getDb, getPool } from './setup.js';
-import { householdIdFromAccessToken } from './test-helpers.js';
+import { householdIdFromAccessToken, registerVerified } from './test-helpers.js';
 import { createTestApp } from './app.js';
 import { InMemoryEmailChannel, type SentEmail } from '../doubles/InMemoryEmailChannel.js';
 import { DrizzleNotificationRepository } from '../../infrastructure/notifications/DrizzleNotificationRepository.js';
@@ -87,10 +87,10 @@ describe('household invite journey (real app, app role + RLS)', () => {
   });
 
   async function register(address: string, locale?: string): Promise<AuthResponse> {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email: address, password: PASSWORD, ...(locale ? { locale } : {}) },
+    const res = await registerVerified(app, {
+      email: address,
+      password: PASSWORD,
+      ...(locale ? { locale } : {}),
     });
     expect(res.statusCode).toBe(201);
 

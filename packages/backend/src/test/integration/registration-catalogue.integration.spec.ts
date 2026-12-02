@@ -4,6 +4,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
 import { startContainers, stopContainers, resetState, getPool } from './setup.js';
 import { createTestApp } from './app.js';
+import { registerVerified } from './test-helpers.js';
 import { InMemoryBankConnector } from '../../infrastructure/bank/InMemoryBankConnector.js';
 
 const PASSWORD = 'Str0ngPass!';
@@ -114,10 +115,10 @@ describe('Registration and bank catalogue hardening (real app)', () => {
       const email = 'half-done@example.com';
       await getPool().query(
         `CREATE FUNCTION ${FAIL_HOUSEHOLD_TRIGGER}() RETURNS trigger LANGUAGE plpgsql AS
-         $$ BEGIN RAISE EXCEPTION 'household insert failed'; END $$`,
+         $$ BEGIN RAISE EXCEPTION 'verification token insert failed'; END $$`,
       );
       await getPool().query(
-        `CREATE TRIGGER ${FAIL_HOUSEHOLD_TRIGGER} BEFORE INSERT ON households
+        `CREATE TRIGGER ${FAIL_HOUSEHOLD_TRIGGER} BEFORE INSERT ON email_verification_tokens
          FOR EACH ROW EXECUTE FUNCTION ${FAIL_HOUSEHOLD_TRIGGER}()`,
       );
       try {
@@ -126,11 +127,13 @@ describe('Registration and bank catalogue hardening (real app)', () => {
         expect(failed.statusCode).toBe(500);
         expect(await countUsers(email)).toBe(0);
       } finally {
-        await getPool().query(`DROP TRIGGER ${FAIL_HOUSEHOLD_TRIGGER} ON households`);
+        await getPool().query(
+          `DROP TRIGGER ${FAIL_HOUSEHOLD_TRIGGER} ON email_verification_tokens`,
+        );
         await getPool().query(`DROP FUNCTION ${FAIL_HOUSEHOLD_TRIGGER}()`);
       }
 
-      // Nothing was left behind, so the same email can register now.
+      // The user row went in before the token write failed; nothing was left behind, so the same email can register now.
       const retried = await register(email);
       expect(retried.statusCode).toBe(201);
       expect(await countUsers(email)).toBe(1);
@@ -174,7 +177,10 @@ describe('Registration and bank catalogue hardening (real app)', () => {
 
     it('serves the second call from the cache (the provider is called once)', async () => {
       const providerCall = vi.spyOn(InMemoryBankConnector.prototype, 'listSupportedBanks');
-      const registered = await register('catalogue@example.com');
+      const registered = await registerVerified(app, {
+        email: 'catalogue@example.com',
+        password: PASSWORD,
+      });
       const accessToken = String(registered.json<{ accessToken: string }>().accessToken);
       const headers = { authorization: `Bearer ${accessToken}` };
 

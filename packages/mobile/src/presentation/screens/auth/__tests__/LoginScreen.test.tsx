@@ -74,6 +74,25 @@ describe('LoginScreen', () => {
     await waitFor(() => expect(screen.getByText('Invalid email or password.')).toBeTruthy());
   });
 
+  it('tells the user to verify the email when the API answers email_not_verified', async () => {
+    mockLogin.mockRejectedValueOnce({
+      response: { status: 403, data: { code: 'email_not_verified' } },
+    });
+    await renderLogin();
+
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'anna@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'correct horse');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log in' }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          'Your email is not verified yet. Open the link we emailed you, then log in.',
+        ),
+      ).toBeTruthy(),
+    );
+  });
+
   it('navigates to the register and magic link screens', async () => {
     const navigate = jest.fn();
     await renderLogin(navigate);

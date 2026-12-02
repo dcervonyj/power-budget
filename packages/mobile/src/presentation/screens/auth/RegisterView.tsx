@@ -55,7 +55,8 @@ export function RegisterView(props: RegisterViewProps): React.JSX.Element {
           {intl.formatMessage(
             {
               id: 'auth.register.sent.body',
-              defaultMessage: 'We sent a confirmation link to {email}.',
+              defaultMessage:
+                'We sent a verification link to {email}. Open it to activate your account, then log in.',
             },
             { email: props.email },
           )}

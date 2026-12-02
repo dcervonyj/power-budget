@@ -13,6 +13,15 @@ export class AuthTokensDto {
   refreshToken!: string;
 }
 
+/** Register creates an unverified account: no session until the emailed link is followed. */
+export class RegisterResultDto {
+  @ApiProperty({ type: String })
+  userId!: string;
+
+  @ApiProperty({ type: String, enum: ['verification_required'] })
+  status!: 'verification_required';
+}
+
 export class TotpEnrollmentDto {
   @ApiProperty({ type: String, description: 'otpauth:// URI to render as a QR code' })
   qrCodeUri!: string;
@@ -44,6 +53,10 @@ export function toAuthTokensDto(tokens: {
     accessToken: tokens.accessToken,
     refreshToken: tokens.refreshToken,
   };
+}
+
+export function toRegisterResultDto(result: { readonly userId: UserId }): RegisterResultDto {
+  return { userId: result.userId, status: 'verification_required' };
 }
 
 export function toTotpEnrollmentDto(enrollment: {

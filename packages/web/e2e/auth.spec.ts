@@ -6,13 +6,40 @@ import { BackendApi, PASSWORD, uniqueEmail } from './support/api.js';
 test.skip(!FULL_STACK, 'needs the e2e stack (TEST_ENV=e2e)');
 
 test.describe('auth journey', () => {
-  test('registers in the UI and is sent to the login screen', async ({ page }) => {
+  test('registers in the UI and is sent to the login screen', async ({ page, request }) => {
+    const email = uniqueEmail('register');
     await page.goto('/register');
-    await page.getByLabel('Email').fill(uniqueEmail('register'));
+    await page.getByLabel('Email').fill(email);
     await page.getByLabel('Password').fill(PASSWORD);
     await page.getByRole('button', { name: 'Create account' }).click();
 
+    // AUTH-002: no session yet, the account waits for the emailed link.
+    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('pb_access_token'))).toBeNull();
+
+    await page.getByRole('link', { name: 'Back to log in' }).click();
     await expect(page).toHaveURL(/\/login$/);
+
+    // Once the link is opened the same credentials log in.
+    await new BackendApi(request).verifyEmail(email);
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Password').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page).toHaveURL(/\/(dashboard|onboarding)/);
+  });
+
+  test('refuses to log in before the email is verified', async ({ request }) => {
+    const email = uniqueEmail('unverified');
+    const api = new BackendApi(request);
+    await api.registerUnverified(email);
+
+    const res = await request.post(`${STACK.apiUrl}/auth/login`, {
+      data: { email, password: PASSWORD },
+      headers: api.clientIpHeader(),
+    });
+
+    expect(res.status()).toBe(403);
+    expect(await res.text()).not.toContain('accessToken');
   });
 
   test('refuses to register an email twice', async ({ page, request }) => {

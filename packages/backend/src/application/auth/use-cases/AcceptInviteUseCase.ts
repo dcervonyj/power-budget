@@ -83,7 +83,11 @@ export class AcceptInviteUseCase {
 
     return {
       householdId: invite.householdId,
-      accessToken: this.jwtIssuer.issue({ userId: user.id, householdId: invite.householdId }),
+      accessToken: this.jwtIssuer.issue({
+        userId: user.id,
+        householdId: invite.householdId,
+        sessionVersion: user.sessionVersion,
+      }),
     };
   }
 

@@ -11,11 +11,15 @@ import {
   type JWK,
 } from 'jose';
 import { generateSync } from 'otplib';
+import * as jwt from 'jsonwebtoken';
+import { createHash, randomBytes } from 'node:crypto';
+import type { Redis } from 'ioredis';
+import { REDIS_CLIENT } from '../../infrastructure/auth/RedisRefreshTokenStore.js';
 import { startContainers, stopContainers, resetState, getPool } from './setup.js';
 import { AppModule } from '../../app.module.js';
 import { GOOGLE_JWKS } from '../../infrastructure/auth/JoseGoogleIdentityVerifier.js';
 import { SentryExceptionFilter } from '../../infrastructure/sentry/SentryExceptionFilter.js';
-import { householdIdFromAccessToken } from './test-helpers.js';
+import { householdIdFromAccessToken, registerVerified } from './test-helpers.js';
 
 const CLIENT_ID = '123456-integration.apps.googleusercontent.com';
 const ISSUER = 'https://accounts.google.com';
@@ -139,11 +143,7 @@ describe('Google sign-in (real app, local JWKS)', () => {
   }
 
   async function register(email: string): Promise<AuthResponse> {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email, password: PASSWORD },
-    });
+    const res = await registerVerified(app, { email, password: PASSWORD });
     expect(res.statusCode).toBe(201);
 
     return res.json<AuthResponse>();
@@ -241,14 +241,85 @@ describe('Google sign-in (real app, local JWKS)', () => {
     expect(links.rowCount).toBe(1);
   });
 
-  it('does not take over a password account whose email was never verified (409)', async () => {
-    await register('victim@example.com');
+  it('pre-hijack: the real owner signing in with Google takes over an unverified password account', async () => {
+    const reg = await app.inject({
+      method: 'POST',
+      url: '/auth/register',
+      payload: { email: 'victim@example.com', password: PASSWORD },
+    });
+    expect(reg.statusCode).toBe(201);
+    const userId = reg.json<{ userId: string }>().userId;
+    await getPool().query(
+      `INSERT INTO totp_secrets (user_id, encrypted_secret, verified_at) VALUES ($1, 'x', now())`,
+      [userId],
+    );
 
-    const res = await googleLogin(await googleToken({ email: 'victim@example.com', sub: 'sub-v' }));
+    const res = await googleLogin(
+      await googleToken({ email: 'victim@example.com', sub: 'sub-v', hd: 'example.com' }),
+    );
 
-    expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ code: 'google_account_link_unverified' });
-    expect(res.body).not.toContain('accessToken');
+    expect(res.statusCode).toBe(201);
+    const row = await getPool().query(
+      `SELECT password_hash, email_verified_at,
+              (SELECT count(*)::int FROM totp_secrets WHERE user_id = users.id) AS totp
+       FROM users WHERE id = $1`,
+      [userId],
+    );
+    expect(row.rows[0].password_hash).toBeNull();
+    expect(row.rows[0].email_verified_at).not.toBeNull();
+    expect(row.rows[0].totp).toBe(0);
+    const attackerLogin = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email: 'victim@example.com', password: PASSWORD },
+    });
+    expect(attackerLogin.statusCode).toBe(401);
+  });
+
+  it('F2: the Google claim kills the refresh and access tokens the registrant held', async () => {
+    const reg = await app.inject({
+      method: 'POST',
+      url: '/auth/register',
+      payload: { email: 'sessions@example.com', password: PASSWORD },
+    });
+    const userId = reg.json<{ userId: string }>().userId;
+    const redis = app.get<Redis>(REDIS_CLIENT, { strict: false });
+    const legacyRefresh = randomBytes(32).toString('hex');
+    await redis.set(
+      `refresh:${createHash('sha256').update(legacyRefresh).digest('hex')}`,
+      userId,
+      'EX',
+      3600,
+    );
+    const staleAccess = jwt.sign(
+      { sub: userId, householdId: null, sv: 0 },
+      'integration-test-jwt-secret',
+      {
+        algorithm: 'HS256',
+        expiresIn: '15m',
+      },
+    );
+    const me = (token: string): Promise<LightMyRequestResponse> =>
+      app.inject({
+        method: 'GET',
+        url: '/users/me',
+        headers: { authorization: `Bearer ${token}` },
+      });
+    expect((await me(staleAccess)).statusCode).toBe(200);
+
+    const res = await googleLogin(
+      await googleToken({ email: 'sessions@example.com', sub: 'sub-s', hd: 'example.com' }),
+    );
+
+    expect(res.statusCode).toBe(201);
+    expect((await me(staleAccess)).statusCode).toBe(401);
+    const refreshed = await app.inject({
+      method: 'POST',
+      url: '/auth/refresh',
+      payload: { refreshToken: legacyRefresh },
+    });
+    expect(refreshed.statusCode).toBe(401);
+    expect((await me(res.json<AuthResponse>().accessToken)).statusCode).toBe(200);
   });
 
   it('asks for TOTP when the user has it on, accepts it with the same token, then spends the nonce', async () => {

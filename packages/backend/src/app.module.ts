@@ -12,12 +12,14 @@ import { HouseholdsPresentationModule } from './presentation/households/Househol
 import { CategoriesPresentationModule } from './presentation/categories/CategoriesPresentationModule.js';
 import { FxPresentationModule } from './presentation/fx/FxPresentationModule.js';
 import { DbScopeInterceptor } from './infrastructure/database/DbScopeInterceptor.js';
+import { SessionVersionModule } from './infrastructure/auth/session-version.js';
 import { validationPipeProvider } from './presentation/http/validation.js';
 
 @Module({
   imports: [
     AppConfigModule.forRole('api'),
     HealthModule,
+    SessionVersionModule,
     AuthPresentationModule,
     TransactionsPresentationModule,
     AuditPresentationModule,

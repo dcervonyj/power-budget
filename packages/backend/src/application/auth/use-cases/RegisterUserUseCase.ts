@@ -1,15 +1,14 @@
 // eslint-disable-next-line no-restricted-imports -- CLN-061 allow-list (temporary, see eslint.layers.js)
 import { uuidv7 } from 'uuidv7';
-import { UserId, HouseholdId } from '@power-budget/core';
+import { UserId } from '@power-budget/core';
 import type {
   UserRepository,
   UserRegistrationRepository,
   PasswordHashing,
-  JwtAccessTokenIssuer,
-  RefreshTokenStore,
 } from '../../../domain/auth/ports.js';
 import { EmailAlreadyRegisteredError } from '../../../domain/auth/errors.js';
 import { emailLocalPart } from '../../../domain/auth/email-local-part.js';
+import type { EmailVerificationMailer } from '../services/EmailVerificationMailer.js';
 import type { LocaleCode } from '../../../domain/auth/entities.js';
 
 export interface RegisterUserInput {
@@ -18,21 +17,17 @@ export interface RegisterUserInput {
   readonly locale?: LocaleCode;
 }
 
+/** No session: the account stays unverified until its email link is followed (AUTH-002). */
 export interface RegisterUserOutput {
-  readonly accessToken: string;
-  readonly refreshToken: string;
   readonly userId: UserId;
 }
-
-const REFRESH_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 
 export class RegisterUserUseCase {
   constructor(
     private readonly userRepo: UserRepository,
     private readonly registrationRepo: UserRegistrationRepository,
     private readonly passwordHashing: PasswordHashing,
-    private readonly jwtIssuer: JwtAccessTokenIssuer,
-    private readonly refreshTokenStore: RefreshTokenStore,
+    private readonly verificationMailer: EmailVerificationMailer,
   ) {}
 
   async execute(input: RegisterUserInput): Promise<RegisterUserOutput> {
@@ -45,11 +40,12 @@ export class RegisterUserUseCase {
 
     const passwordHash = await this.passwordHashing.hash(input.password);
     const userId = UserId.of(uuidv7());
-    const householdId = HouseholdId.of(uuidv7());
     const displayName = emailLocalPart(input.email);
 
-    // User, household and owner membership in one transaction: a failure leaves no rows.
-    await this.registrationRepo.register({
+    // User, verification token and queued email in one transaction: a failure leaves no rows,
+    // so a retry registers again instead of hitting 409. The household comes with the
+    // verification (AUTH-002).
+    const queued = await this.registrationRepo.register({
       user: {
         id: userId,
         email: input.email,
@@ -57,12 +53,10 @@ export class RegisterUserUseCase {
         defaultLocale: input.locale ?? 'en',
         passwordHash,
       },
-      household: { id: householdId, name: `${displayName}'s household`, baseCurrency: 'PLN' },
+      verification: this.verificationMailer.prepare(userId),
     });
+    await this.verificationMailer.dispatch(queued);
 
-    const accessToken = this.jwtIssuer.issue({ userId, householdId });
-    const refreshToken = await this.refreshTokenStore.issue(userId, REFRESH_TOKEN_TTL_SECONDS);
-
-    return { accessToken, refreshToken, userId };
+    return { userId };
   }
 }

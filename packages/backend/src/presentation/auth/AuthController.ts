@@ -21,13 +21,17 @@ import {
   RefreshTokenDto,
   LogoutDto,
   GoogleLoginDto,
+  VerifyEmailDto,
+  ResendVerificationDto,
 } from './dto/auth.dto.js';
 import {
   AuthTokensDto,
   GoogleNonceDto,
   GoogleSigninConfigDto,
+  RegisterResultDto,
   TotpEnrollmentDto,
   toAuthTokensDto,
+  toRegisterResultDto,
   toTotpEnrollmentDto,
 } from './dto/auth-response.dto.js';
 import { RegisterUserUseCase } from '../../application/auth/use-cases/RegisterUserUseCase.js';
@@ -39,6 +43,8 @@ import { GoogleSigninChallengeUseCase } from '../../application/auth/use-cases/G
 import { EnableTotpUseCase } from '../../application/auth/use-cases/EnableTotpUseCase.js';
 import { VerifyTotpUseCase } from '../../application/auth/use-cases/VerifyTotpUseCase.js';
 import { RefreshTokenUseCase } from '../../application/auth/use-cases/RefreshTokenUseCase.js';
+import { VerifyEmailUseCase } from '../../application/auth/use-cases/VerifyEmailUseCase.js';
+import { ResendEmailVerificationUseCase } from '../../application/auth/use-cases/ResendEmailVerificationUseCase.js';
 import { LogoutUseCase } from '../../application/auth/use-cases/LogoutUseCase.js';
 
 // Google sign-in (REQ-001) replaces the routes CLN-001 removed (audit C2). It takes a Google
@@ -62,24 +68,61 @@ export class AuthController {
     @Inject(VerifyTotpUseCase) private readonly verifyTotp: VerifyTotpUseCase,
     @Inject(RefreshTokenUseCase) private readonly refreshToken: RefreshTokenUseCase,
     @Inject(LogoutUseCase) private readonly logout: LogoutUseCase,
+    @Inject(VerifyEmailUseCase) private readonly verifyEmail: VerifyEmailUseCase,
+    @Inject(ResendEmailVerificationUseCase)
+    private readonly resendVerification: ResendEmailVerificationUseCase,
   ) {}
 
   @Post('register')
   // Per IP: argon2 hashing and the 409 email probe must not be free (CLN-033).
   @UseGuards(ThrottlerGuard)
-  @ApiOperation({ summary: 'Register a new user' })
+  @ApiOperation({ summary: 'Register a new user (unverified until the emailed link is used)' })
   @ApiBody({ type: RegisterDto })
-  @ApiResponse({ status: 201, description: 'User registered successfully', type: AuthTokensDto })
+  @ApiResponse({
+    status: 201,
+    description: 'Account created, verification email queued; no session yet',
+    type: RegisterResultDto,
+  })
   @ApiResponse({ status: 409, description: 'Email already in use (code email_already_registered)' })
   @ApiResponse({ status: 429, description: 'Too many attempts' })
-  async register(@Body() dto: RegisterDto): Promise<AuthTokensDto> {
+  async register(@Body() dto: RegisterDto): Promise<RegisterResultDto> {
     const result = await this.registerUser.execute({
       email: dto.email,
       password: dto.password,
       locale: dto.locale,
     });
 
-    return toAuthTokensDto(result);
+    return toRegisterResultDto(result);
+  }
+
+  @Post('verify-email')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Verify an email address with the token from the emailed link' })
+  @ApiBody({ type: VerifyEmailDto })
+  @ApiResponse({ status: 204, description: 'Email verified; the user can log in now' })
+  @ApiResponse({
+    status: 410,
+    description: 'Token invalid, already used or expired (code email_verification_expired)',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Wrong password; the token stays valid (code invalid_credentials)',
+  })
+  @ApiResponse({ status: 429, description: 'Too many attempts' })
+  async verifyEmailEndpoint(@Body() dto: VerifyEmailDto): Promise<void> {
+    await this.verifyEmail.execute({ token: dto.token, password: dto.password });
+  }
+
+  @Post('verify-email/resend')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Send the verification email again' })
+  @ApiBody({ type: ResendVerificationDto })
+  @ApiResponse({ status: 204, description: 'Sent if the account exists and is unverified' })
+  @ApiResponse({ status: 429, description: 'Too many attempts' })
+  async resendVerificationEndpoint(@Body() dto: ResendVerificationDto): Promise<void> {
+    await this.resendVerification.execute({ email: dto.email });
   }
 
   @Post('login')
@@ -88,7 +131,11 @@ export class AuthController {
   @ApiBody({ type: LoginDto })
   @ApiResponse({ status: 201, description: 'Tokens issued', type: AuthTokensDto })
   @ApiResponse({ status: 401, description: 'Invalid credentials or TOTP code' })
-  @ApiResponse({ status: 403, description: 'TOTP is enabled: send `totp` (code requires_totp)' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Email not verified (code email_not_verified), or TOTP is enabled: send `totp` (code requires_totp)',
+  })
   @ApiResponse({ status: 429, description: 'Too many attempts' })
   async login(@Body() dto: LoginDto): Promise<AuthTokensDto> {
     const result = await this.loginWithPassword.execute({

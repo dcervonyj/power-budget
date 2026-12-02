@@ -64,6 +64,22 @@ export class MagicLinkExpiredError extends Error {
   }
 }
 
+/** The account's email is not verified yet: password login and household creation are blocked. */
+export class EmailNotVerifiedError extends Error {
+  constructor() {
+    super('EMAIL_NOT_VERIFIED');
+    this.name = 'EmailNotVerifiedError';
+  }
+}
+
+/** The email verification token is unknown, already used or expired. */
+export class EmailVerificationExpiredError extends Error {
+  constructor() {
+    super('EMAIL_VERIFICATION_EXPIRED');
+    this.name = 'EmailVerificationExpiredError';
+  }
+}
+
 export class UserNotFoundError extends Error {
   constructor() {
     super('USER_NOT_FOUND');

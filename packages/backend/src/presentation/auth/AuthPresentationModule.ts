@@ -14,9 +14,11 @@ import { DrizzleUserRegistrationRepository } from '../../infrastructure/auth/Dri
 import { DrizzleHouseholdExportRepository } from '../../infrastructure/auth/DrizzleHouseholdExportRepository.js';
 import { DeferredHouseholdExportQueue } from '../../infrastructure/auth/DeferredHouseholdExportQueue.js';
 import { DrizzleMagicLinkTokenRepository } from '../../infrastructure/auth/DrizzleMagicLinkTokenRepository.js';
+import { DrizzleEmailVerificationTokenRepository } from '../../infrastructure/auth/DrizzleEmailVerificationTokenRepository.js';
 import { DrizzleTotpSecretRepository } from '../../infrastructure/auth/DrizzleTotpSecretRepository.js';
 import { DrizzleHouseholdInviteRepository } from '../../infrastructure/auth/DrizzleHouseholdInviteRepository.js';
 import { NotificationsModule } from '../../infrastructure/notifications/NotificationsModule.js';
+import { BullMQNotificationDispatchQueue } from '../../infrastructure/notifications/BullMQNotificationDispatchQueue.js';
 import { NOTIFICATION_OUTBOX } from '../../infrastructure/notifications/notification-tokens.js';
 import type { NotificationOutbox } from '../../domain/notifications/ports.js';
 import { Argon2PasswordHashing } from '../../infrastructure/auth/Argon2PasswordHashing.js';
@@ -62,6 +64,9 @@ import { ResendHouseholdInviteUseCase } from '../../application/auth/use-cases/R
 import { RevokeHouseholdInviteUseCase } from '../../application/auth/use-cases/RevokeHouseholdInviteUseCase.js';
 import { ListHouseholdInvitesUseCase } from '../../application/auth/use-cases/ListHouseholdInvitesUseCase.js';
 import { ListHouseholdMembersUseCase } from '../../application/auth/use-cases/ListHouseholdMembersUseCase.js';
+import { EmailVerificationMailer } from '../../application/auth/services/EmailVerificationMailer.js';
+import { VerifyEmailUseCase } from '../../application/auth/use-cases/VerifyEmailUseCase.js';
+import { ResendEmailVerificationUseCase } from '../../application/auth/use-cases/ResendEmailVerificationUseCase.js';
 import { HouseholdAccess } from '../../application/auth/services/HouseholdAccess.js';
 import { HouseholdInviteMailer } from '../../application/auth/services/HouseholdInviteMailer.js';
 import { GetHouseholdExportStatusUseCase } from '../../application/auth/use-cases/GetHouseholdExportStatusUseCase.js';
@@ -158,28 +163,54 @@ import { DrizzleUserProfileRepository } from '../../infrastructure/auth/DrizzleU
         ),
     },
     {
+      provide: EmailVerificationMailer,
+      inject: [
+        DrizzleEmailVerificationTokenRepository,
+        BullMQNotificationDispatchQueue,
+        AppConfigAdapter,
+      ],
+      useFactory: (
+        tokenRepo: DrizzleEmailVerificationTokenRepository,
+        dispatchQueue: BullMQNotificationDispatchQueue,
+        config: AppConfigAdapter,
+      ) => new EmailVerificationMailer(tokenRepo, dispatchQueue, config),
+    },
+    {
       provide: RegisterUserUseCase,
       inject: [
         DrizzleUserRepository,
         DrizzleUserRegistrationRepository,
         Argon2PasswordHashing,
-        JwtAccessTokenIssuerAdapter,
-        RedisRefreshTokenStore,
+        EmailVerificationMailer,
       ],
       useFactory: (
         userRepo: DrizzleUserRepository,
         registrationRepo: DrizzleUserRegistrationRepository,
         passwordHashing: Argon2PasswordHashing,
-        jwtIssuer: JwtAccessTokenIssuerAdapter,
-        refreshTokenStore: RedisRefreshTokenStore,
-      ) =>
-        new RegisterUserUseCase(
-          userRepo,
-          registrationRepo,
-          passwordHashing,
-          jwtIssuer,
-          refreshTokenStore,
-        ),
+        mailer: EmailVerificationMailer,
+      ) => new RegisterUserUseCase(userRepo, registrationRepo, passwordHashing, mailer),
+    },
+    {
+      provide: VerifyEmailUseCase,
+      inject: [
+        DrizzleEmailVerificationTokenRepository,
+        DrizzleUserRepository,
+        Argon2PasswordHashing,
+      ],
+      useFactory: (
+        tokenRepo: DrizzleEmailVerificationTokenRepository,
+        userRepo: DrizzleUserRepository,
+        passwordHashing: Argon2PasswordHashing,
+      ) => new VerifyEmailUseCase(tokenRepo, userRepo, passwordHashing),
+    },
+    {
+      provide: ResendEmailVerificationUseCase,
+      inject: [DrizzleUserRepository, EmailVerificationMailer, RedisFailedAttemptCounter],
+      useFactory: (
+        userRepo: DrizzleUserRepository,
+        mailer: EmailVerificationMailer,
+        attemptCounter: RedisFailedAttemptCounter,
+      ) => new ResendEmailVerificationUseCase(userRepo, mailer, attemptCounter),
     },
     {
       provide: LoginWithPasswordUseCase,
@@ -207,12 +238,18 @@ import { DrizzleUserProfileRepository } from '../../infrastructure/auth/DrizzleU
     },
     {
       provide: ConsumeMagicLinkUseCase,
-      inject: [DrizzleMagicLinkTokenRepository, LoginPolicy, RedisFailedAttemptCounter],
+      inject: [
+        DrizzleMagicLinkTokenRepository,
+        DrizzleUserRepository,
+        LoginPolicy,
+        RedisFailedAttemptCounter,
+      ],
       useFactory: (
         magicLinkTokenRepo: DrizzleMagicLinkTokenRepository,
+        userRepo: DrizzleUserRepository,
         loginPolicy: LoginPolicy,
         attemptCounter: RedisFailedAttemptCounter,
-      ) => new ConsumeMagicLinkUseCase(magicLinkTokenRepo, loginPolicy, attemptCounter),
+      ) => new ConsumeMagicLinkUseCase(magicLinkTokenRepo, userRepo, loginPolicy, attemptCounter),
     },
     {
       provide: EnableTotpUseCase,
@@ -227,12 +264,18 @@ import { DrizzleUserProfileRepository } from '../../infrastructure/auth/DrizzleU
     },
     {
       provide: RefreshTokenUseCase,
-      inject: [DrizzleHouseholdRepository, JwtAccessTokenIssuerAdapter, RedisRefreshTokenStore],
+      inject: [
+        DrizzleUserRepository,
+        DrizzleHouseholdRepository,
+        JwtAccessTokenIssuerAdapter,
+        RedisRefreshTokenStore,
+      ],
       useFactory: (
+        userRepo: DrizzleUserRepository,
         householdRepo: DrizzleHouseholdRepository,
         jwtIssuer: JwtAccessTokenIssuerAdapter,
         refreshTokenStore: RedisRefreshTokenStore,
-      ) => new RefreshTokenUseCase(householdRepo, jwtIssuer, refreshTokenStore),
+      ) => new RefreshTokenUseCase(userRepo, householdRepo, jwtIssuer, refreshTokenStore),
     },
     {
       provide: LogoutUseCase,

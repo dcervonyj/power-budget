@@ -4,6 +4,7 @@ import type {
   EncryptedString,
   HouseholdExportId,
   HouseholdInviteId,
+  NotificationEventId,
 } from '@power-budget/core';
 import type {
   User,
@@ -19,6 +20,7 @@ import type {
   LocaleCode,
   TotpSecret,
   NewUserRegistration,
+  NewVerification,
 } from './entities.js';
 
 export interface HouseholdScope {
@@ -30,6 +32,14 @@ export interface UserRepository {
   findByEmail(email: string): Promise<User | null>;
   create(user: NewUser): Promise<User>;
   updateLocalePreference(id: UserId, locale: LocaleCode): Promise<void>;
+  /**
+   * The real owner of the address proved it (magic link or Google) while the account was
+   * still unverified, so whoever registered it is not trusted (AUTH-002, pre-hijack): in one
+   * transaction clears the password, deletes the TOTP secret and the open verification tokens,
+   * stamps `emailVerifiedAt` and gives the user a household if it has none.
+   * False when the account was already verified (nothing changed).
+   */
+  claimUnverifiedAccount(id: UserId, at: Date, household: NewHousehold): Promise<boolean>;
 }
 
 export interface HouseholdRepository {
@@ -50,11 +60,12 @@ export interface HouseholdRepository {
 
 export interface UserRegistrationRepository {
   /**
-   * Inserts the user, the household and the owner membership in one transaction: all or
-   * nothing (CLN-033). Throws EmailAlreadyRegisteredError when the email is taken, also when
-   * a concurrent registration took it first.
+   * Inserts the user, the household and owner membership (when given) and the verification
+   * token with its queued email (when given) in one transaction: all or nothing (CLN-033,
+   * AUTH-002). Throws EmailAlreadyRegisteredError when the email is taken, also when a
+   * concurrent registration took it first. Returns the queued outbox row, to be scheduled.
    */
-  register(registration: NewUserRegistration): Promise<void>;
+  register(registration: NewUserRegistration): Promise<NotificationEventId | null>;
 }
 
 /** What one purge removed (CLN-022). */
@@ -128,9 +139,15 @@ export interface AuthMethodRepository {
 }
 
 export interface RefreshTokenStore {
-  issue(userId: UserId, ttlSeconds: number): Promise<string>;
-  /** Atomic: of two concurrent rotations of the same token only one succeeds. */
-  rotate(oldToken: string): Promise<{ userId: UserId; newToken: string } | null>;
+  /** The token carries the user's session version; it dies when the user's version moves on. */
+  issue(userId: UserId, sessionVersion: number, ttlSeconds: number): Promise<string>;
+  /**
+   * Atomic: of two concurrent rotations of the same token only one succeeds. The new token
+   * keeps the old one's session version; the caller compares it with the user's current one.
+   */
+  rotate(
+    oldToken: string,
+  ): Promise<{ userId: UserId; sessionVersion: number; newToken: string } | null>;
   revoke(token: string): Promise<void>;
 }
 
@@ -189,7 +206,11 @@ export interface HouseholdInviteRepository {
 }
 
 export interface JwtAccessTokenIssuer {
-  issue(payload: { userId: UserId; householdId: HouseholdId | null }): string;
+  issue(payload: {
+    userId: UserId;
+    householdId: HouseholdId | null;
+    sessionVersion: number;
+  }): string;
 }
 
 export interface MagicLinkTokenRepository {
@@ -201,6 +222,29 @@ export interface MagicLinkTokenRepository {
    * found, or already consumed (of two concurrent calls only one gets the user).
    */
   consume(tokenHash: string): Promise<{ userId: UserId } | null>;
+}
+
+export interface EmailVerificationTokenRepository {
+  /**
+   * In one transaction replaces the user's open tokens with this one (only the newest link
+   * works) and queues the email. Returns the queued outbox row, to be scheduled.
+   */
+  replaceForUser(
+    userId: UserId,
+    verification: NewVerification,
+  ): Promise<NotificationEventId | null>;
+  /** The user a live token belongs to, without spending it; null if expired, unknown or used. */
+  find(tokenHash: string): Promise<{ userId: UserId } | null>;
+  /**
+   * In one transaction spends a live token, stamps the user verified and gives it a household
+   * if it has none, so a failure leaves the link usable. Null if the token is expired,
+   * unknown or already used.
+   */
+  consumeAndVerify(
+    tokenHash: string,
+    at: Date,
+    household: NewHousehold,
+  ): Promise<{ userId: UserId } | null>;
 }
 
 export interface Encryption {

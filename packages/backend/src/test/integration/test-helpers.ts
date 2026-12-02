@@ -1,6 +1,9 @@
 import { Pool, type PoolClient } from 'pg';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { LightMyRequestResponse } from 'fastify';
 import * as schema from '../../../drizzle/schema.js';
+import { getPool } from './setup.js';
 
 /**
  * Creates an isolated DB transaction for a test, then rolls it back.
@@ -115,4 +118,53 @@ export async function insertTestHousehold(
   });
 
   return household;
+}
+
+/**
+ * Registers a password user, follows the emailed verification link and returns the response of
+ * their first login, shaped like the pre-AUTH-002 register response (`{ userId, accessToken,
+ * refreshToken }`): registration now only creates an unverified account, and password login
+ * needs a verified email. The link's raw token is read from the queued mail's payload.
+ */
+export async function registerVerified(
+  app: Pick<NestFastifyApplication, 'inject'>,
+  payload: { email: string; password: string; locale?: string },
+): Promise<LightMyRequestResponse> {
+  const registered = await app.inject({ method: 'POST', url: '/auth/register', payload });
+  if (registered.statusCode !== 201) {
+    return registered;
+  }
+  const mail = await getPool().query<{ payload: { link: string } }>(
+    `SELECT payload FROM notifications_outbox
+     WHERE kind = 'email_verification'
+       AND recipient_user_id IN (SELECT id FROM users WHERE lower(email) = $1)`,
+    [payload.email.toLowerCase()],
+  );
+  const token = new URL(mail.rows[0]?.payload.link ?? '').searchParams.get('token');
+  const verified = await app.inject({
+    method: 'POST',
+    url: '/auth/verify-email',
+    payload: { token, password: payload.password },
+  });
+  if (verified.statusCode !== 204) {
+    return verified;
+  }
+  // The registration queued a verification mail; this helper stands in for the user following
+  // it, so drop it and keep specs that count captured mail (invites, ...) about their own mail.
+  await getPool().query(
+    `DELETE FROM notifications_outbox
+     WHERE kind = 'email_verification'
+       AND recipient_user_id IN (SELECT id FROM users WHERE lower(email) = $1)`,
+    [payload.email.toLowerCase()],
+  );
+  const login = await app.inject({
+    method: 'POST',
+    url: '/auth/login',
+    payload: { email: payload.email, password: payload.password },
+  });
+  if (login.statusCode !== 201) {
+    return login;
+  }
+
+  return login;
 }

@@ -1,0 +1,21 @@
+<mjml>
+  <mj-head>
+    <mj-title>Підтвердіть свою пошту</mj-title>
+    <mj-attributes>
+      <mj-all font-family="Arial, sans-serif" />
+      <mj-text font-size="16px" line-height="1.5" color="#333333" />
+    </mj-attributes>
+  </mj-head>
+  <mj-body background-color="#f4f4f4">
+    <mj-section background-color="#ffffff" padding="20px">
+      <mj-column>
+        <mj-text font-size="22px" font-weight="bold" color="#2d6a4f">Підтвердіть свою пошту в Power Budget</mj-text>
+        <mj-divider border-color="#2d6a4f" border-width="2px" />
+        <mj-text>Вітаємо,</mj-text>
+        <mj-text>Натисніть кнопку нижче, щоб підтвердити цю адресу електронної пошти. Посилання працює один раз і діє 24 години.</mj-text>
+        <mj-button background-color="#2d6a4f" color="#ffffff" href="{{link}}">Підтвердити пошту</mj-button>
+        <mj-text color="#888888" font-size="13px">Якщо ви не створювали акаунт у Power Budget, просто проігноруйте цей лист.</mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

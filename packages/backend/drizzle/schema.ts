@@ -72,6 +72,8 @@ export const users = pgTable(
     passwordHash: text('password_hash'),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
     emailBouncing: boolean('email_bouncing').notNull().default(false),
+    // AUTH-002: bumped on account claim; tokens issued under an older version are dead.
+    sessionVersion: integer('session_version').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -166,6 +168,17 @@ export const totpSecrets = pgTable('totp_secrets', {
 });
 
 export const magicLinkTokens = pgTable('magic_link_tokens', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: uuid('user_id')
+    .$type<UserId>()
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** AUTH-002: single-use, expiring tokens that prove a password registration's email. */
+export const emailVerificationTokens = pgTable('email_verification_tokens', {
   tokenHash: text('token_hash').primaryKey(),
   userId: uuid('user_id')
     .$type<UserId>()

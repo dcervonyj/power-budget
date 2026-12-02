@@ -32,6 +32,7 @@ function makeUser(overrides: Partial<User> = {}): User {
     defaultLocale: 'en',
     passwordHash: null,
     emailVerifiedAt: new Date(),
+    sessionVersion: 0,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -80,6 +81,7 @@ describe('LoginWithGoogleUseCase', () => {
       return Promise.resolve();
     });
     userRepo.findByEmail.mockResolvedValue(null);
+    userRepo.findById.mockResolvedValue(makeUser());
     loginPolicy.assertSecondFactor.mockResolvedValue(undefined);
     loginPolicy.issueSession.mockResolvedValue({
       accessToken: 'access-token',
@@ -136,16 +138,31 @@ describe('LoginWithGoogleUseCase', () => {
     expect(authMethodRepo.linkGoogle).toHaveBeenCalledWith(USER_ID, 'google-sub-1');
   });
 
-  it('refuses to take over a password account whose email was never verified', async () => {
+  it('takes over an unverified password account once Google proves the address (pre-hijack)', async () => {
     userRepo.findByEmail.mockResolvedValue(
       makeUser({ emailVerifiedAt: null, passwordHash: 'argon2-hash' }),
     );
+    userRepo.findById.mockResolvedValue(makeUser({ sessionVersion: 1 }));
 
-    await expect(useCase.execute({ idToken: 't' })).rejects.toThrow(
-      GoogleAccountLinkUnverifiedError,
-    );
-    expect(authMethodRepo.linkGoogle).not.toHaveBeenCalled();
-    expect(loginPolicy.issueSession).not.toHaveBeenCalled();
+    await useCase.execute({ idToken: 't' });
+
+    expect(userRepo.claimUnverifiedAccount).toHaveBeenCalledWith(USER_ID, expect.any(Date), {
+      id: expect.any(String),
+      name: "alice's household",
+      baseCurrency: 'PLN',
+    });
+    expect(authMethodRepo.linkGoogle).toHaveBeenCalledWith(USER_ID, 'google-sub-1');
+    // The claim bumped the session version; the session is issued under the new one, so every
+    // token the registrant holds (older version) is dead.
+    expect(loginPolicy.issueSession).toHaveBeenCalledWith(USER_ID, 1);
+  });
+
+  it('does not wipe an already verified account', async () => {
+    userRepo.findByEmail.mockResolvedValue(makeUser());
+
+    await useCase.execute({ idToken: 't' });
+
+    expect(userRepo.claimUnverifiedAccount).not.toHaveBeenCalled();
   });
 
   it('refuses an account already linked to a different Google subject', async () => {
@@ -205,7 +222,7 @@ describe('LoginWithGoogleUseCase', () => {
     expect(registration?.user.email).toBe('alice@example.com');
     expect(registration?.user.passwordHash).toBeNull();
     expect(registration?.user.emailVerifiedAt).toBeInstanceOf(Date);
-    expect(registration?.household.baseCurrency).toBe('PLN');
+    expect(registration?.household?.baseCurrency).toBe('PLN');
   });
 
   it('applies the shared login policy: TOTP required means no session and the nonce survives', async () => {

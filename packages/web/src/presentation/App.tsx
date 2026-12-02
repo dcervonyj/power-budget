@@ -23,6 +23,9 @@ const RegisterScreen = lazyChunk(() =>
 const MagicLinkScreen = lazyChunk(() =>
   import('./screens/auth/MagicLinkScreen.js').then((m) => ({ default: m.MagicLinkScreen })),
 );
+const VerifyEmailScreen = lazyChunk(() =>
+  import('./screens/auth/VerifyEmailScreen.js').then((m) => ({ default: m.VerifyEmailScreen })),
+);
 const TotpEnrollmentScreen = lazyChunk(() =>
   import('./screens/auth/TotpEnrollmentScreen.js').then((m) => ({
     default: m.TotpEnrollmentScreen,
@@ -108,6 +111,7 @@ export function App() {
           <Route path={ROUTE_PATHS.login} element={<LoginScreen />} />
           <Route path={ROUTE_PATHS.register} element={<RegisterScreen />} />
           <Route path={ROUTE_PATHS.magicLink} element={<MagicLinkScreen />} />
+          <Route path={ROUTE_PATHS.verifyEmail} element={<VerifyEmailScreen />} />
 
           {/* Signed in, but before or outside the app: 2FA, onboarding, bank consent, invites */}
           <Route element={<RequireAuth />}>

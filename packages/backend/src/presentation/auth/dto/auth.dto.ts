@@ -52,6 +52,27 @@ export class RequestMagicLinkDto {
   email!: string;
 }
 
+export class VerifyEmailDto {
+  @ApiProperty({ type: String, description: 'Verification token from the email link' })
+  @IsString()
+  @IsNotEmpty()
+  token!: string;
+
+  @ApiProperty({
+    type: String,
+    description: 'Password chosen at registration; checked before the token is spent',
+  })
+  @IsString()
+  @IsNotEmpty()
+  password!: string;
+}
+
+export class ResendVerificationDto {
+  @ApiProperty({ type: String, example: 'user@example.com' })
+  @IsEmail()
+  email!: string;
+}
+
 export class ConsumeMagicLinkDto {
   @ApiProperty({ type: String, description: 'Magic-link token from email' })
   @IsString()

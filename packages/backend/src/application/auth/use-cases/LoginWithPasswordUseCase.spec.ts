@@ -3,7 +3,11 @@ import { createMock } from '@golevelup/ts-vitest';
 import { UserId } from '@power-budget/core';
 import type { UserRepository, PasswordHashing } from '../../../domain/auth/ports.js';
 import { LoginWithPasswordUseCase } from './LoginWithPasswordUseCase.js';
-import { InvalidCredentialsError, TotpRequiredError } from '../../../domain/auth/errors.js';
+import {
+  EmailNotVerifiedError,
+  InvalidCredentialsError,
+  TotpRequiredError,
+} from '../../../domain/auth/errors.js';
 import type { User } from '../../../domain/auth/entities.js';
 import type { LoginPolicy } from '../services/LoginPolicy.js';
 
@@ -22,7 +26,8 @@ function makeUser(overrides: Partial<User> = {}): User {
     localePreference: null,
     defaultLocale: 'en',
     passwordHash: 'hashed',
-    emailVerifiedAt: null,
+    emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+    sessionVersion: 0,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -56,7 +61,7 @@ describe('LoginWithPasswordUseCase', () => {
     expect(result).toEqual(SESSION);
     expect(passwordHashing.verify).toHaveBeenCalledWith('correct', 'hashed');
     expect(loginPolicy.assertSecondFactor).toHaveBeenCalledWith(TEST_USER_ID, '123456');
-    expect(loginPolicy.issueSession).toHaveBeenCalledWith(TEST_USER_ID);
+    expect(loginPolicy.issueSession).toHaveBeenCalledWith(TEST_USER_ID, 0);
   });
 
   it('issues no session when the login policy demands TOTP', async () => {
@@ -95,5 +100,25 @@ describe('LoginWithPasswordUseCase', () => {
       InvalidCredentialsError,
     );
     expect(passwordHashing.verify).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unverified account with the right password, before any second factor', async () => {
+    userRepo.findByEmail.mockResolvedValue(makeUser({ emailVerifiedAt: null }));
+    passwordHashing.verify.mockResolvedValue(true);
+
+    await expect(
+      useCase.execute({ email: 'alice@example.com', password: 'correct' }),
+    ).rejects.toThrow(EmailNotVerifiedError);
+    expect(loginPolicy.assertSecondFactor).not.toHaveBeenCalled();
+    expect(loginPolicy.issueSession).not.toHaveBeenCalled();
+  });
+
+  it('does not reveal an unverified account to a wrong password', async () => {
+    userRepo.findByEmail.mockResolvedValue(makeUser({ emailVerifiedAt: null }));
+    passwordHashing.verify.mockResolvedValue(false);
+
+    await expect(
+      useCase.execute({ email: 'alice@example.com', password: 'wrong' }),
+    ).rejects.toThrow(InvalidCredentialsError);
   });
 });

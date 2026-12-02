@@ -15,6 +15,8 @@ import { EnableTotpUseCase } from '../../../application/auth/use-cases/EnableTot
 import { VerifyTotpUseCase } from '../../../application/auth/use-cases/VerifyTotpUseCase.js';
 import { RefreshTokenUseCase } from '../../../application/auth/use-cases/RefreshTokenUseCase.js';
 import { LogoutUseCase } from '../../../application/auth/use-cases/LogoutUseCase.js';
+import { VerifyEmailUseCase } from '../../../application/auth/use-cases/VerifyEmailUseCase.js';
+import { ResendEmailVerificationUseCase } from '../../../application/auth/use-cases/ResendEmailVerificationUseCase.js';
 import { JwtAuthGuard } from '../guards/JwtAuthGuard.js';
 
 const CLIENT_ID = '123-abc.apps.googleusercontent.com';
@@ -31,6 +33,8 @@ async function startApp(clientId: string | null): Promise<HttpTestApp> {
     VerifyTotpUseCase,
     RefreshTokenUseCase,
     LogoutUseCase,
+    VerifyEmailUseCase,
+    ResendEmailVerificationUseCase,
   ];
 
   return createHttpTestApp({

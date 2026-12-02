@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { IsoDate, IsoDateTime } from '@power-budget/core';
 import type { CurrencyCode, FxRateSource } from '@power-budget/core';
+import { registerVerified } from './test-helpers.js';
 import { startContainers, stopContainers, resetState, getDb } from './setup.js';
 import { createTestApp } from './app.js';
 import { DrizzleFxRateRepository } from '../../infrastructure/fx/DrizzleFxRateRepository.js';
@@ -66,10 +67,9 @@ describe('FX rates: repository, ingest and GET /fx-rates against Postgres', () =
   });
 
   async function accessToken(): Promise<string> {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/auth/register',
-      payload: { email: `fx-${Date.now()}@example.com`, password: 'Str0ngPass!' },
+    const res = await registerVerified(app, {
+      email: `fx-${Date.now()}@example.com`,
+      password: 'Str0ngPass!',
     });
 
     return res.json<{ accessToken: string }>().accessToken;

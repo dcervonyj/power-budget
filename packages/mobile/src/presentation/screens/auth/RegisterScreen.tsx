@@ -16,6 +16,7 @@ function toRegisterError(error: unknown): RegisterError {
       return failure;
     case 'invalidCredentials':
     case 'invalidTotp':
+    case 'emailNotVerified':
     case 'other':
     default:
       return 'serverError';
