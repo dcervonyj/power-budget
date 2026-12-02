@@ -571,7 +571,7 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 - **Blocks**: SPK-004, PKOE-001, BNK-005 (redirect URL host)
 - **Acceptance criteria**:
   - The Wise URL rules are met: HTTPS on 443, a domain, a trusted CA, no redirects.
-  - EB redirect URL `https://app.<domain>/bank/callback` (or `power-budget.pages.dev`) registered in the EB app 👤.
+  - EB redirect URL `https://app.<domain>/bank/consent/callback` (or `power-budget.pages.dev`) registered in the EB app 👤.
 
 #### HOST-004: Uptime + ops alerting
 - **Effort**: S (~1d)
@@ -639,7 +639,7 @@ The effort scale follows BACKLOG §2: XS ≤ 0.5 d, S 0.5–1 d, M 1–3 d, L 3�
 
 #### BNK-005: Consent redirect flow (web + mobile)
 - **Effort**: M (~2d)
-- **Description**: The bank redirect lands on the SPA route `/bank/callback?code=&state=`. The existing `BankConsentCallbackScreen` calls `POST /bank-connections/complete {code, state}` with the session JWT. The current `GET :id/complete` is replaced; the server validates the state nonce and the caller's ownership. Mobile opens consent in the system browser (`expo-web-browser` auth session); the https callback page hands off to `powerbudget://bank/callback`. The initial import (BNK-006) is triggered with the PSU context of this request.
+- **Description**: The bank redirect lands on the SPA route `/bank/consent/callback?code=&state=`. The existing `BankConsentCallbackScreen` calls `POST /bank-connections/complete {code, state}` with the session JWT. The current `GET :id/complete` is replaced; the server validates the state nonce and the caller's ownership. Mobile opens consent in the system browser (`expo-web-browser` auth session); the https callback page hands off to `powerbudget://bank/callback`. The initial import (BNK-006) is triggered with the PSU context of this request.
 - **Blocked by**: BNK-004, HOST-003
 - **Blocks**: BNK-006
 - **Acceptance criteria**:

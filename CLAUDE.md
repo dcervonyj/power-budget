@@ -71,13 +71,13 @@ Backend layer responsibilities:
 
 - **domain/** — entities, value objects, port interfaces, domain services (pure TS, no I/O)
 - **application/** — use cases (depend on ports only; one use case per meaningful action)
-- **infrastructure/** — Drizzle repos, GoCardless/Wise adapters, Redis, SMTP, ECB adapters
+- **infrastructure/** — Drizzle repos, Enable Banking and Wise adapters, Redis, Resend email, ECB adapters
 - **presentation/** — NestJS controllers, DTOs, guards
 
 Frontend (web/mobile) layer responsibilities:
 
 - **domain/** — re-exports from `@power-budget/core`
-- **application/** — MobX stores / `ReactiveView` view-models and use cases (MobX, not Redux/RTK; no Redux packages). `@power-budget/shared-app` is meant to hold this layer but is empty scaffolding today (CLN-016); web stores live in `packages/web` for now
+- **application/** — MobX stores / `ReactiveView` view-models and use cases (MobX, not Redux/RTK; no Redux packages). `@power-budget/shared-app` is a live package (41 files of shared MobX application code, imported by web and mobile; CLN-016 is obsolete)
 - **infrastructure/** — API client, localStorage/SecureStore adapters, i18n loader
 - **presentation/** — screens, components
 
@@ -102,7 +102,7 @@ export interface FxRateProvider { ... }
 
 // Adapter (implementation in infrastructure layer)
 export class DrizzleTransactionRepository implements TransactionRepository { ... }
-export class GoCardlessBankConnector implements BankConnector { ... }
+export class WiseBankConnector implements BankConnector { ... }
 export class EcbFxRateProvider implements FxRateProvider { ... }
 ```
 
@@ -177,10 +177,10 @@ These are the heart of the product; every other layer delegates to them:
 
 ## Bank sync architecture
 
-- **GoCardless** (PSD2 AISP) for PKO BP; **Wise Personal API** for Wise.
+- **Enable Banking** (PSD2 AISP, restricted mode) is the bank data provider for both PKO BP and Wise. Env: `EB_APP_ID`, `EB_PRIVATE_KEY_PATH` (Render secret file `/etc/secrets/eb-private.pem`). The connector is not built yet (BNK-001, BNK-004); until then the registry serves an in-memory mock. Former providers: GoCardless (dropped; its connector is dead code to delete) and the Wise Personal API (fallback only).
 - Both are behind `BankConnector` — the rest of the system never sees provider differences.
 - Sync runs via BullMQ (`sync-connection` job, cron every 4 h + on-demand).
-- Transaction idempotency key: `(account_id, external_id)` UNIQUE. When `external_id` is absent, hash `(account, date, amount, normalised_description)`.
+- Transaction idempotency key: `(account_id, external_id)` UNIQUE is not enough for Wise rows from Enable Banking: `entry_reference` is not unique (132 duplicates in 7,784 rows). SYNC-002 defines the key as reference + direction + amount + booking date + occurrence index. When the reference is absent, hash `(account, date, amount, normalised_description)`.
 
 ## Notifications (outbox pattern)
 

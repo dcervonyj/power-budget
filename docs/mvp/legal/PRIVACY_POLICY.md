@@ -26,7 +26,7 @@ Power Budget ("we", "us", "our") is a personal finance application that helps ho
 - Manually entered transactions and notes
 
 ### 2.3 Bank Connection Data (if you connect a bank)
-- Bank provider name and account identifiers from GoCardless (PSD2) or Wise
+- Bank provider name and account identifiers from Enable Banking (PSD2) or Wise
 - Consent tokens (stored encrypted at rest — we never store your bank login credentials)
 - Transaction data imported from your bank: date, amount, currency, description, merchant name
 
@@ -57,7 +57,7 @@ We maintain an append-only audit log of every data-changing action in your house
 ## 4. How We Use Your Data
 
 - **Core service:** Store and display your budget plans, transactions, and category aggregates
-- **Bank sync:** Fetch transactions automatically every 4 hours from connected bank accounts via GoCardless or Wise API
+- **Bank sync:** Fetch transactions automatically every 4 hours from connected bank accounts via Enable Banking or Wise API
 - **Notifications:** Send email alerts for over-budget categories, weekly spending digests (opt-out available), and bank-reconnect reminders
 - **Security:** Maintain audit logs, detect anomalous access patterns, enforce multi-tenancy (your data is never visible to other households)
 - **Reliability:** Anonymised crash reports via Sentry to improve the application
@@ -70,7 +70,7 @@ We do not sell your personal data. We share data only with:
 
 | Recipient | Purpose | Data shared |
 |-----------|---------|------------|
-| GoCardless Ltd (UK/EU) | PSD2 bank data aggregation | Account consent tokens, transaction queries |
+| Enable Banking (EU) | PSD2 bank data aggregation | Account consent tokens, transaction queries |
 | Wise Payments Ltd | Wise account data (if you connect) | Wise API token (encrypted at rest) |
 | Resend Inc (USA) | Transactional email delivery | Email address + notification content |
 | Sentry (Functional Software, Inc.; data stored in the EU, Germany) | Error monitoring | Anonymised crash data (no email, no IP) |

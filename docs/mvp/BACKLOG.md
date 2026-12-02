@@ -16,7 +16,9 @@
 
 ---
 
-## §0 — Reality check (status counts: 2026-10-29)
+## §0 — Reality check (status counts: 2026-10-29, historical)
+
+> Historical (2 Dec 2026): this table and its counts predate the cleanup phases (CLN-001 to CLN-089) and the D7 UI work. Current state: `STATUS.md` and the §7 status lines.
 
 The v1.0 backlog marked Waves 1-16 as Done. An audit of `master` @ `fdb7b19` (`docs/handoff/audit-code.md`, `audit-ui.md`) showed that this is not true: lint, typecheck, 443 unit tests and CI are green, but almost no user journey works end to end, and the deployed API has exploitable security holes. This section records the real state of each v1.0 task. The plan that finishes the work is **§7 — v1.1 plan**.
 
@@ -39,130 +41,130 @@ The v1.0 backlog marked Waves 1-16 as Done. An audit of `master` @ `fdb7b19` (`d
 
 Counts reflect the v1.0 catalogue status lines as of 2026-10-29. The table below retains the 21 Oct audit findings, except for later updates noted in individual rows.
 
-| ID       | Real status | Reason                                                                                                                                             | Finished by                 |
-| -------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| INF-001  | Done        | repo and branch protection exist                                                                                                                   | -                           |
-| INF-002  | Done        | monorepo installs, builds and lints                                                                                                                | -                           |
-| INF-003  | Done        | lint passes in 6 packages; dead web/mobile `.eslintrc.cjs` remain (L8)                                                                             | CLN-020 follow-up           |
-| INF-004  | Done        | docker-compose works                                                                                                                               | -                           |
-| INF-005  | Partial     | CI is green but runs no integration tests, Playwright skips, visual baselines are 1x1                                                              | CLN-003, CLN-017            |
-| INF-006  | Done        | `build.yml` green and triggers the Render deploy hook                                                                                              | -                           |
-| INF-007  | Done        | dependabot and secret scanning on; 20+ PRs await triage                                                                                            | CLN-019                     |
-| INF-015  | Partial     | scaffold exists but every module is `export {}`; Metro resolution fails                                                                            | CLN-016, CLN-015            |
-| INF-008  | Partial     | journal has 7 entries; snapshots only for 0000-0002; three files share prefix 0004                                                                 | CLN-018                     |
-| INF-009  | Partial     | `render.yaml` is real, but `JWT_SECRET`, `RESEND_API_KEY`, `APP_BASE_URL` and Google env are missing and the free plan sleeps; replaced by ADR-003 | HOST-001, HOST-002, CLN-001 |
-| INF-010  | Partial     | Neon and Upstash in use via Render env; Redis TLS URL dropped (H13); no PR branching                                                               | CLN-010                     |
-| INF-011  | Done        | Pages project `power-budget` builds `master`; SPA deep links and CORS to the Frankfurt API checked (26 Oct 2026)                                   | -                           |
-| INF-012  | Not started | no pino context, no `/metrics`, no OpenTelemetry                                                                                                   | SYNC-009                    |
-| INF-013  | Not started | skipped; superseded by the VPS and domain tasks                                                                                                    | HOST-002, HOST-003          |
-| INF-014  | Partial     | Sentry filter exists but turns domain errors into 500; web and mobile not verified                                                                 | CLN-002                     |
-| BE-001   | Done        | NestJS skeleton boots                                                                                                                              | -                           |
-| BE-002   | Done        | core package is pure; import ban works                                                                                                             | -                           |
-| BE-003   | Done        | branded ids and Money are real                                                                                                                     | -                           |
-| BE-004   | Done        | core entity types are real                                                                                                                         | -                           |
-| BE-005   | Done        | Drizzle schema covers the tables                                                                                                                   | -                           |
-| BE-006   | Partial     | real in core, dead in prod: `DrizzlePlanActualsReader` reimplements it with no FX                                                                  | CLN-012                     |
-| BE-007   | Partial     | float rate x1e6, truncation, broken EUR pivot, no spec                                                                                             | CLN-013                     |
-| BE-008   | Partial     | ignores the viewer, defaults to `full_detail`                                                                                                      | CLN-012                     |
-| BE-009   | Stub        | `BankModule` passes `STUB_SUGGESTION`                                                                                                              | AI-003                      |
-| BE-010   | Done        | formatters exist; `Number(bigint)` in `format.ts` is minor (L6)                                                                                    | CLN-002                     |
-| BE-011   | Done        | auth domain and ports are real                                                                                                                     | -                           |
-| BE-012   | Partial     | TOTP bypassed on magic-link and Google login                                                                                                       | CLN-004                     |
-| BE-013   | Partial     | Google client is a stub with empty email; TOTP secret stored in plaintext                                                                          | CLN-001, CLN-004            |
-| BE-014   | Broken      | `inviteUrl` dropped and every register creates a household, so accept always throws; the second person can never join                              | CLN-006                     |
-| BE-015   | Partial     | no ValidationPipe; domain errors become 500; `requires_totp` code lost                                                                             | CLN-002                     |
-| BE-016   | Partial     | domain exists; consent expiry never applied; float money                                                                                           | BNK-002, BNK-004            |
-| BE-017   | Broken      | web calls a route that does not exist; provider enum mismatch (`wise` vs `wise_personal`)                                                          | BNK-005                     |
-| BE-018   | Partial     | GoCardless adapter exists with float money and quota burn; being replaced by Enable Banking                                                        | BNK-004, BNK-008            |
-| BE-019   | Partial     | legacy Wise statement adapter, shared `wise-pending` ref (hijack), float money                                                                     | CLN-001, BNK-004, WISE-005  |
-| BE-020   | Done        | transactions domain and ports are real                                                                                                             | -                           |
-| BE-021   | Partial     | hash fallback drops identical same-day purchases; bulk map is a no-op, cross-tenant writes                                                         | BNK-002, SYNC-006, CLN-005  |
-| BE-022   | Partial     | wrong cursor, filters ignored, no validators, `bigint` not serialised                                                                              | CLN-002, CLN-008r           |
-| BE-023   | Partial     | crons and processors registered twice; Redis TLS dropped; no DLQ                                                                                   | CLN-010, SYNC-003           |
-| BE-024   | Partial     | runs twice; 'since' always 90 days; no DLQ                                                                                                         | SYNC-003                    |
-| BE-025   | Partial     | domain real; no Drizzle PlannedItem repository                                                                                                     | CLN-011                     |
-| BE-026   | Stub        | use cases exist but only 2 GET endpoints are wired                                                                                                 | CLN-011                     |
-| BE-027   | Stub        | domain and seed only; no repository, use cases or endpoints                                                                                        | CLN-011                     |
-| BE-028   | Stub        | dead code: the worker imports no FX module; no repository, cron or endpoint                                                                        | CLN-013                     |
-| BE-029   | Partial     | real Resend channel, but only the oldest pending row is sent; no API key; `.mjml` not in `dist`                                                    | CLN-009                     |
-| BE-030   | Broken      | materialised view never refreshed; `bigint` response; dashboard IDOR                                                                               | CLN-012, CLN-002, CLN-001   |
-| BE-031   | Broken      | household dashboard IDOR; privacy per category not owner                                                                                           | CLN-001, CLN-012            |
-| BE-032   | Stub        | k6 script is a fake gate                                                                                                                           | CLN-017                     |
-| BE-033   | Broken      | period close uses v4 uuid where v7 is required and swallows the error; relay has no producer                                                       | CLN-009                     |
-| BE-034   | Stub        | export only enqueues; delete only sets a flag; nothing consumes                                                                                    | CLN-022                     |
-| BE-035   | Partial     | only `DisconnectBankUseCase` audits; no REVOKE migration                                                                                           | CLN-005                     |
-| BE-036   | Stub        | RLS migration is excluded from the journal and no GUC is set: RLS is not applied                                                                   | CLN-005                     |
-| BE-037   | Stub        | lint rule skips `this.repo.x()` calls, never fires                                                                                                 | CLN-005                     |
-| BE-038   | Partial     | 91 of 92 `@ApiResponse` have no type                                                                                                               | CLN-011                     |
-| WEB-001  | Done        | Vite app builds                                                                                                                                    | -                           |
-| WEB-002  | Broken      | `RequireAuth` reads `access_token`, the store writes `pb_access_token`: every login bounces to /login                                              | CLN-014                     |
-| WEB-003  | Done        | MobX stores and ReactiveView are in use                                                                                                            | -                           |
-| WEB-004  | Stub        | `api-types.ts` is never used; DTOs hand-written                                                                                                    | UI-007, CLN-011             |
-| WEB-005  | Partial     | screens exist; no 2FA step at login; Google callback depends on a stub                                                                             | CLN-014, CLN-004            |
-| WEB-006  | Broken      | field names differ from backend; enrolment deadlock and secret rotates on visit                                                                    | CLN-004                     |
-| WEB-007  | Partial     | wizard exists; needs plans and categories endpoints that do not exist (not run)                                                                    | CLN-011                     |
-| WEB-008  | Stub        | backend has no `/plans*` endpoints                                                                                                                 | CLN-011                     |
-| WEB-009  | Stub        | backend has no history endpoint                                                                                                                    | CLN-011                     |
-| WEB-010  | Partial     | bank list renders raw i18n keys; contract with backend broken                                                                                      | BNK-005, UI-012             |
-| WEB-011  | Broken      | consent callback route and provider enum do not match the backend                                                                                  | BNK-005                     |
-| WEB-012  | Broken      | amounts show `undefined NaN`; 500 on `bigint`                                                                                                      | CLN-002, UI-007, UI-014     |
-| WEB-013  | Broken      | calls missing `GET /plans`; view shape differs from backend                                                                                        | CLN-011, CLN-012, UI-013    |
-| WEB-014  | Broken      | sends `{action, ids}` but DTO is `{op, ids, payload}`; spec asserts the wrong body                                                                 | CLN-014                     |
-| WEB-015  | Stub        | backend has no `/categories*`                                                                                                                      | CLN-011                     |
-| WEB-016  | Stub        | no `/fx-rates` endpoint                                                                                                                            | CLN-013                     |
-| WEB-017  | Partial     | dynamic JSON import without `.default` (not run); uk/ru/pl incomplete                                                                              | CLN-014, UI-012             |
-| WEB-018  | Partial     | tabs render; saving needs missing `PATCH /users/me`                                                                                                | CLN-011                     |
-| WEB-019  | Done        | audit drawer is real                                                                                                                               | -                           |
-| WEB-020  | Partial     | works but parses money with `Math.round(parseFloat*100)`                                                                                           | CLN-014                     |
-| WEB-021  | Stub        | no household-category endpoints                                                                                                                    | CLN-012, UI-013             |
-| WEB-022  | Partial     | states exist on some screens; others crash or show raw keys (not fully checked)                                                                    | UI-013, UI-012              |
-| MOB-001  | Partial     | scaffold exists; Expo 51 mixed with expo-* 55 modules, EAS build very likely fails                                                                 | CLN-015                     |
-| MOB-002  | Broken      | `RootNavigator` returns `false` with a TODO: no app screen is reachable                                                                            | CLN-015                     |
-| MOB-003  | Stub        | depends on empty shared-app                                                                                                                        | CLN-016, CLN-015            |
-| MOB-004  | Broken      | sync getters always return null; base URL hard-coded to localhost                                                                                  | CLN-015                     |
-| MOB-005  | Broken      | cannot be reached past the navigator                                                                                                               | CLN-015                     |
-| MOB-006  | Stub        | depends on the TOTP deadlock and mobile navigator                                                                                                  | CLN-004, CLN-015            |
-| MOB-007  | Stub        | Apple association file has `TEAMID`                                                                                                                | CLN-015                     |
-| MOB-008  | Stub        | not reachable; not verified on device                                                                                                              | CLN-015, UI-016             |
-| MOB-009  | Partial     | mobile uk/ru/pl bundles are `{}`                                                                                                                   | UI-012, CLN-015             |
-| MOB-010  | Stub        | title-only screen                                                                                                                                  | UI-016                      |
-| MOB-011  | Stub        | title-only screen                                                                                                                                  | UI-016                      |
-| MOB-012  | Stub        | title-only screen; plan editor parses money with `parseFloat`                                                                                      | UI-016, CLN-014             |
-| MOB-013  | Stub        | no notification channel                                                                                                                            | AI-009                      |
-| MOB-014  | Stub        | `eas.json` has `*_PLACEHOLDER` ids; `eas-build.yml` never ran                                                                                      | CLN-015                     |
-| DES-001  | Done        | tokens exist                                                                                                                                       | -                           |
-| DES-002  | Done        | component library scaffold exists                                                                                                                  | -                           |
-| DES-003  | Done        | visual assets exist under docs/design-arctic (the app does not follow them yet)                                                                    | UI-009                      |
-| DES-004  | Done        | visual assets exist (the app does not follow them yet)                                                                                             | UI-009                      |
-| DES-005  | Done        | visual assets exist (the app does not follow them yet)                                                                                             | UI-013                      |
-| DES-006  | Done        | visual assets exist (the app does not follow them yet)                                                                                             | UI-013                      |
-| DES-007  | Done        | visual assets exist (the app does not follow them yet)                                                                                             | UI-011                      |
-| DES-008  | Stub        | `ThemeContext` hard-codes dark; no toggle                                                                                                          | UI-010                      |
-| I18N-001 | Done        | extraction pipeline works                                                                                                                          | -                           |
-| I18N-002 | Done        | react-intl provider and lint rule exist                                                                                                            | -                           |
-| I18N-003 | Partial     | `en.json` is missing 44 keys used in code                                                                                                          | UI-012                      |
-| I18N-004 | Stub        | web uk/ru/pl have 138 of 290 keys, about 92 copied from English; mobile are `{}`                                                                   | UI-012                      |
-| I18N-005 | Partial     | MJML files exist but no magic-link template and not copied to `dist`                                                                               | CLN-009                     |
-| I18N-006 | Partial     | core formatters exist; not applied across the UI                                                                                                   | UI-012                      |
-| I18N-007 | Not started | skipped; no v1.1 task, decide under CLN-011 (categories)                                                                                           | CLN-011                     |
-| QA-001   | Done        | Vitest runs; 443 unit tests pass (many mock the code under test)                                                                                   | -                           |
-| QA-002   | Broken      | `@testcontainers/postgresql` missing; both suites cannot load; not in CI                                                                           | CLN-003                     |
-| QA-003   | Stub        | no server in CI so every test skips; selectors do not match the UI                                                                                 | CLN-017                     |
-| QA-004   | Done        | ADR written                                                                                                                                        | -                           |
-| QA-005   | Stub        | 38 mock-only tests; the real IDORs are not covered                                                                                                 | CLN-005                     |
-| QA-006   | Stub        | 40 identical 1x1 PNG baselines                                                                                                                     | CLN-017                     |
-| QA-007   | Stub        | uses in-memory doubles and never runs a processor                                                                                                  | CLN-009, CLN-017            |
-| QA-008   | Stub        | k6 has a placeholder token, starts no backend, no failure threshold                                                                                | CLN-017                     |
-| QA-009   | Partial     | test plan document exists; partner onboarding cannot work (invite broken)                                                                          | CLN-006                     |
-| SEC-001  | Partial     | AES-GCM with one KEK, no per-user DEK; TOTP secret plaintext                                                                                       | CLN-004                     |
-| SEC-002  | Stub        | `RotateUserDekUseCase` is used only by its spec; runbook still says `fly`                                                                          | CLN-004                     |
-| SEC-003  | Broken      | enable needs a recent verify and verify needs a secret: enrolment is impossible                                                                    | CLN-004                     |
-| SEC-004  | Partial     | helmet is set; the headers spec is tautological; no production CSP on web                                                                          | CLN-014, CLN-017            |
-| SEC-005  | Stub        | GDPR export and delete do not execute; policy text only                                                                                            | CLN-022                     |
-| SEC-006  | Not started | no throttler anywhere (the pentest checklist wrongly claimed one)                                                                                  | CLN-004                     |
-| SEC-007  | Broken      | gate requires TOTP, which cannot be enrolled                                                                                                       | CLN-004, BNK-005            |
-| SEC-008  | Stub        | `REDACTING_AUDIT_LOGGER` is never injected                                                                                                         | CLN-005                     |
-| SEC-009  | Partial     | checklist corrected in CLN-020; the pentest itself is still to do                                                                                  | CLN-001, CLN-005            |
+| ID       | Real status | Reason                                                                                                                                             | Finished by                |
+| -------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| INF-001  | Done        | repo and branch protection exist                                                                                                                   | -                          |
+| INF-002  | Done        | monorepo installs, builds and lints                                                                                                                | -                          |
+| INF-003  | Done        | lint passes in 6 packages; dead web/mobile `.eslintrc.cjs` remain (L8)                                                                             | CLN-020 follow-up          |
+| INF-004  | Done        | docker-compose works                                                                                                                               | -                          |
+| INF-005  | Partial     | CI is green but runs no integration tests, Playwright skips, visual baselines are 1x1                                                              | CLN-003, CLN-017           |
+| INF-006  | Done        | `build.yml` green and triggers the Render deploy hook                                                                                              | -                          |
+| INF-007  | Done        | dependabot and secret scanning on; 20+ PRs await triage                                                                                            | CLN-019                    |
+| INF-015  | Partial     | scaffold exists but every module is `export {}`; Metro resolution fails                                                                            | CLN-016, CLN-015           |
+| INF-008  | Partial     | journal has 7 entries; snapshots only for 0000-0002; three files share prefix 0004                                                                 | CLN-018                    |
+| INF-009  | Partial     | `render.yaml` is real, but `JWT_SECRET`, `RESEND_API_KEY`, `APP_BASE_URL` and Google env are missing and the free plan sleeps; replaced by ADR-003 | HOST-001, CLN-001          |
+| INF-010  | Partial     | Neon and Upstash in use via Render env; Redis TLS URL dropped (H13); no PR branching                                                               | CLN-010                    |
+| INF-011  | Done        | Pages project `power-budget` builds `master`; SPA deep links and CORS to the Frankfurt API checked (26 Oct 2026)                                   | -                          |
+| INF-012  | Not started | no pino context, no `/metrics`, no OpenTelemetry                                                                                                   | SYNC-009                   |
+| INF-013  | Not started | skipped; superseded by the domain task (HOST-002 was superseded by ADR-003)                                                                        | HOST-003                   |
+| INF-014  | Partial     | Sentry filter exists but turns domain errors into 500; web and mobile not verified                                                                 | CLN-002                    |
+| BE-001   | Done        | NestJS skeleton boots                                                                                                                              | -                          |
+| BE-002   | Done        | core package is pure; import ban works                                                                                                             | -                          |
+| BE-003   | Done        | branded ids and Money are real                                                                                                                     | -                          |
+| BE-004   | Done        | core entity types are real                                                                                                                         | -                          |
+| BE-005   | Done        | Drizzle schema covers the tables                                                                                                                   | -                          |
+| BE-006   | Partial     | real in core, dead in prod: `DrizzlePlanActualsReader` reimplements it with no FX                                                                  | CLN-012                    |
+| BE-007   | Partial     | float rate x1e6, truncation, broken EUR pivot, no spec                                                                                             | CLN-013                    |
+| BE-008   | Partial     | ignores the viewer, defaults to `full_detail`                                                                                                      | CLN-012                    |
+| BE-009   | Stub        | `BankModule` passes `STUB_SUGGESTION`                                                                                                              | AI-003                     |
+| BE-010   | Done        | formatters exist; `Number(bigint)` in `format.ts` is minor (L6)                                                                                    | CLN-002                    |
+| BE-011   | Done        | auth domain and ports are real                                                                                                                     | -                          |
+| BE-012   | Partial     | TOTP bypassed on magic-link and Google login                                                                                                       | CLN-004                    |
+| BE-013   | Partial     | Google client is a stub with empty email; TOTP secret stored in plaintext                                                                          | CLN-001, CLN-004           |
+| BE-014   | Broken      | `inviteUrl` dropped and every register creates a household, so accept always throws; the second person can never join                              | CLN-006                    |
+| BE-015   | Partial     | no ValidationPipe; domain errors become 500; `requires_totp` code lost                                                                             | CLN-002                    |
+| BE-016   | Partial     | domain exists; consent expiry never applied; float money                                                                                           | BNK-002, BNK-004           |
+| BE-017   | Broken      | web calls a route that does not exist; provider enum mismatch (`wise` vs `wise_personal`)                                                          | BNK-005                    |
+| BE-018   | Partial     | GoCardless adapter exists with float money and quota burn; being replaced by Enable Banking                                                        | BNK-004, BNK-008           |
+| BE-019   | Partial     | legacy Wise statement adapter, shared `wise-pending` ref (hijack), float money                                                                     | CLN-001, BNK-004, WISE-005 |
+| BE-020   | Done        | transactions domain and ports are real                                                                                                             | -                          |
+| BE-021   | Partial     | hash fallback drops identical same-day purchases; bulk map is a no-op, cross-tenant writes                                                         | BNK-002, SYNC-006, CLN-005 |
+| BE-022   | Partial     | wrong cursor, filters ignored, no validators, `bigint` not serialised                                                                              | CLN-002, CLN-008r          |
+| BE-023   | Partial     | crons and processors registered twice; Redis TLS dropped; no DLQ                                                                                   | CLN-010, SYNC-003          |
+| BE-024   | Partial     | runs twice; 'since' always 90 days; no DLQ                                                                                                         | SYNC-003                   |
+| BE-025   | Partial     | domain real; no Drizzle PlannedItem repository                                                                                                     | CLN-011                    |
+| BE-026   | Stub        | use cases exist but only 2 GET endpoints are wired                                                                                                 | CLN-011                    |
+| BE-027   | Stub        | domain and seed only; no repository, use cases or endpoints                                                                                        | CLN-011                    |
+| BE-028   | Stub        | dead code: the worker imports no FX module; no repository, cron or endpoint                                                                        | CLN-013                    |
+| BE-029   | Partial     | real Resend channel, but only the oldest pending row is sent; no API key; `.mjml` not in `dist`                                                    | CLN-009                    |
+| BE-030   | Broken      | materialised view never refreshed; `bigint` response; dashboard IDOR                                                                               | CLN-012, CLN-002, CLN-001  |
+| BE-031   | Broken      | household dashboard IDOR; privacy per category not owner                                                                                           | CLN-001, CLN-012           |
+| BE-032   | Stub        | k6 script is a fake gate                                                                                                                           | CLN-017                    |
+| BE-033   | Broken      | period close uses v4 uuid where v7 is required and swallows the error; relay has no producer                                                       | CLN-009                    |
+| BE-034   | Stub        | export only enqueues; delete only sets a flag; nothing consumes                                                                                    | CLN-022                    |
+| BE-035   | Partial     | only `DisconnectBankUseCase` audits; no REVOKE migration                                                                                           | CLN-005                    |
+| BE-036   | Stub        | RLS migration is excluded from the journal and no GUC is set: RLS is not applied                                                                   | CLN-005                    |
+| BE-037   | Stub        | lint rule skips `this.repo.x()` calls, never fires                                                                                                 | CLN-005                    |
+| BE-038   | Partial     | 91 of 92 `@ApiResponse` have no type                                                                                                               | CLN-011                    |
+| WEB-001  | Done        | Vite app builds                                                                                                                                    | -                          |
+| WEB-002  | Broken      | `RequireAuth` reads `access_token`, the store writes `pb_access_token`: every login bounces to /login                                              | CLN-014                    |
+| WEB-003  | Done        | MobX stores and ReactiveView are in use                                                                                                            | -                          |
+| WEB-004  | Stub        | `api-types.ts` is never used; DTOs hand-written                                                                                                    | UI-007, CLN-011            |
+| WEB-005  | Partial     | screens exist; no 2FA step at login; Google callback depends on a stub                                                                             | CLN-014, CLN-004           |
+| WEB-006  | Broken      | field names differ from backend; enrolment deadlock and secret rotates on visit                                                                    | CLN-004                    |
+| WEB-007  | Partial     | wizard exists; needs plans and categories endpoints that do not exist (not run)                                                                    | CLN-011                    |
+| WEB-008  | Stub        | backend has no `/plans*` endpoints                                                                                                                 | CLN-011                    |
+| WEB-009  | Stub        | backend has no history endpoint                                                                                                                    | CLN-011                    |
+| WEB-010  | Partial     | bank list renders raw i18n keys; contract with backend broken                                                                                      | BNK-005, UI-012            |
+| WEB-011  | Broken      | consent callback route and provider enum do not match the backend                                                                                  | BNK-005                    |
+| WEB-012  | Broken      | amounts show `undefined NaN`; 500 on `bigint`                                                                                                      | CLN-002, UI-007, UI-014    |
+| WEB-013  | Broken      | calls missing `GET /plans`; view shape differs from backend                                                                                        | CLN-011, CLN-012, UI-013   |
+| WEB-014  | Broken      | sends `{action, ids}` but DTO is `{op, ids, payload}`; spec asserts the wrong body                                                                 | CLN-014                    |
+| WEB-015  | Stub        | backend has no `/categories*`                                                                                                                      | CLN-011                    |
+| WEB-016  | Stub        | no `/fx-rates` endpoint                                                                                                                            | CLN-013                    |
+| WEB-017  | Partial     | dynamic JSON import without `.default` (not run); uk/ru/pl incomplete                                                                              | CLN-014, UI-012            |
+| WEB-018  | Partial     | tabs render; saving needs missing `PATCH /users/me`                                                                                                | CLN-011                    |
+| WEB-019  | Done        | audit drawer is real                                                                                                                               | -                          |
+| WEB-020  | Partial     | works but parses money with `Math.round(parseFloat*100)`                                                                                           | CLN-014                    |
+| WEB-021  | Stub        | no household-category endpoints                                                                                                                    | CLN-012, UI-013            |
+| WEB-022  | Partial     | states exist on some screens; others crash or show raw keys (not fully checked)                                                                    | UI-013, UI-012             |
+| MOB-001  | Partial     | scaffold exists; Expo 51 mixed with expo-* 55 modules, EAS build very likely fails                                                                 | CLN-015                    |
+| MOB-002  | Broken      | `RootNavigator` returns `false` with a TODO: no app screen is reachable                                                                            | CLN-015                    |
+| MOB-003  | Stub        | depends on empty shared-app                                                                                                                        | CLN-016, CLN-015           |
+| MOB-004  | Broken      | sync getters always return null; base URL hard-coded to localhost                                                                                  | CLN-015                    |
+| MOB-005  | Broken      | cannot be reached past the navigator                                                                                                               | CLN-015                    |
+| MOB-006  | Stub        | depends on the TOTP deadlock and mobile navigator                                                                                                  | CLN-004, CLN-015           |
+| MOB-007  | Stub        | Apple association file has `TEAMID`                                                                                                                | CLN-015                    |
+| MOB-008  | Stub        | not reachable; not verified on device                                                                                                              | CLN-015, UI-016            |
+| MOB-009  | Partial     | mobile uk/ru/pl bundles are `{}`                                                                                                                   | UI-012, CLN-015            |
+| MOB-010  | Stub        | title-only screen                                                                                                                                  | UI-016                     |
+| MOB-011  | Stub        | title-only screen                                                                                                                                  | UI-016                     |
+| MOB-012  | Stub        | title-only screen; plan editor parses money with `parseFloat`                                                                                      | UI-016, CLN-014            |
+| MOB-013  | Stub        | no notification channel                                                                                                                            | AI-009                     |
+| MOB-014  | Stub        | `eas.json` has `*_PLACEHOLDER` ids; `eas-build.yml` never ran                                                                                      | CLN-015                    |
+| DES-001  | Done        | tokens exist                                                                                                                                       | -                          |
+| DES-002  | Done        | component library scaffold exists                                                                                                                  | -                          |
+| DES-003  | Done        | visual assets exist under docs/design-arctic (the app does not follow them yet)                                                                    | UI-009                     |
+| DES-004  | Done        | visual assets exist (the app does not follow them yet)                                                                                             | UI-009                     |
+| DES-005  | Done        | visual assets exist (the app does not follow them yet)                                                                                             | UI-013                     |
+| DES-006  | Done        | visual assets exist (the app does not follow them yet)                                                                                             | UI-013                     |
+| DES-007  | Done        | visual assets exist (the app does not follow them yet)                                                                                             | UI-011                     |
+| DES-008  | Stub        | `ThemeContext` hard-codes dark; no toggle                                                                                                          | UI-010                     |
+| I18N-001 | Done        | extraction pipeline works                                                                                                                          | -                          |
+| I18N-002 | Done        | react-intl provider and lint rule exist                                                                                                            | -                          |
+| I18N-003 | Partial     | `en.json` is missing 44 keys used in code                                                                                                          | UI-012                     |
+| I18N-004 | Stub        | web uk/ru/pl have 138 of 290 keys, about 92 copied from English; mobile are `{}`                                                                   | UI-012                     |
+| I18N-005 | Partial     | MJML files exist but no magic-link template and not copied to `dist`                                                                               | CLN-009                    |
+| I18N-006 | Partial     | core formatters exist; not applied across the UI                                                                                                   | UI-012                     |
+| I18N-007 | Not started | skipped; no v1.1 task, decide under CLN-011 (categories)                                                                                           | CLN-011                    |
+| QA-001   | Done        | Vitest runs; 443 unit tests pass (many mock the code under test)                                                                                   | -                          |
+| QA-002   | Broken      | `@testcontainers/postgresql` missing; both suites cannot load; not in CI                                                                           | CLN-003                    |
+| QA-003   | Stub        | no server in CI so every test skips; selectors do not match the UI                                                                                 | CLN-017                    |
+| QA-004   | Done        | ADR written                                                                                                                                        | -                          |
+| QA-005   | Stub        | 38 mock-only tests; the real IDORs are not covered                                                                                                 | CLN-005                    |
+| QA-006   | Stub        | 40 identical 1x1 PNG baselines                                                                                                                     | CLN-017                    |
+| QA-007   | Stub        | uses in-memory doubles and never runs a processor                                                                                                  | CLN-009, CLN-017           |
+| QA-008   | Stub        | k6 has a placeholder token, starts no backend, no failure threshold                                                                                | CLN-017                    |
+| QA-009   | Partial     | test plan document exists; partner onboarding cannot work (invite broken)                                                                          | CLN-006                    |
+| SEC-001  | Partial     | AES-GCM with one KEK, no per-user DEK; TOTP secret plaintext                                                                                       | CLN-004                    |
+| SEC-002  | Stub        | `RotateUserDekUseCase` is used only by its spec; runbook still says `fly`                                                                          | CLN-004                    |
+| SEC-003  | Broken      | enable needs a recent verify and verify needs a secret: enrolment is impossible                                                                    | CLN-004                    |
+| SEC-004  | Partial     | helmet is set; the headers spec is tautological; no production CSP on web                                                                          | CLN-014, CLN-017           |
+| SEC-005  | Stub        | GDPR export and delete do not execute; policy text only                                                                                            | CLN-022                    |
+| SEC-006  | Not started | no throttler anywhere (the pentest checklist wrongly claimed one)                                                                                  | CLN-004                    |
+| SEC-007  | Broken      | gate requires TOTP, which cannot be enrolled                                                                                                       | CLN-004, BNK-005           |
+| SEC-008  | Stub        | `REDACTING_AUDIT_LOGGER` is never injected                                                                                                         | CLN-005                    |
+| SEC-009  | Partial     | checklist corrected in CLN-020; the pentest itself is still to do                                                                                  | CLN-001, CLN-005           |
 
 ---
 
@@ -613,7 +615,7 @@ These eight together unblock ~70% of the rest of the backlog within the first tw
 
 - **Area**: Infra
 - **Effort**: M (~2d)
-- **Status**: Partial (audit 21 Oct 2026) — `render.yaml` is real, but `JWT_SECRET`, `RESEND_API_KEY`, `APP_BASE_URL` and Google env are missing and the free plan sleeps; replaced by ADR-003. Finished by: HOST-001, HOST-002, CLN-001.
+- **Status**: Partial (audit 21 Oct 2026) — `render.yaml` is real, but `JWT_SECRET`, `RESEND_API_KEY`, `APP_BASE_URL` and Google env are missing and the free plan sleeps; replaced by ADR-003. Finished by: HOST-001, CLN-001.
 - **Description**: Fly.io free tier no longer exists; per **ADR-002** the test deployment targets Render's free tier instead. One Docker image (`packages/backend/Dockerfile`), one free web service running API + embedded BullMQ worker (`START_WORKER=true`). Standalone worker topology (`dist/src/worker.main.js`) is preserved for a future paid setup. Secrets are set only in the Render dashboard.
 - **Blocked by**: INF-006
 - **Blocks**: INF-010, INF-011, INF-013, SEC-002
@@ -665,7 +667,7 @@ These eight together unblock ~70% of the rest of the backlog within the first tw
 
 - **Area**: Infra
 - **Effort**: S (~1d)
-- **Status**: Not started (audit 21 Oct 2026) — skipped; superseded by the VPS and domain tasks. Finished by: HOST-002, HOST-003.
+- **Status**: Not started (audit 21 Oct 2026) — skipped; superseded by the domain task (HOST-002 was superseded by ADR-003). Finished by: HOST-003.
 - **Description**: Provision staging Fly apps + a staging Neon branch + a `staging.<domain>` DNS record fronted by Cloudflare. HSTS preload, strict CSP per ARCHITECTURE.md §6 (Security headers). Web staging on Cloudflare Pages preview alias.
 - **Blocked by**: INF-009, INF-010, INF-011
 - **Blocks**: QA-009, every E2E test against staging
@@ -2116,7 +2118,7 @@ This section replaces the v1.0 execution plan. It comes from the 21 Oct 2026 aud
 
 Conventions: the same task format as §4. `Needs the owner or partner` marks tasks that need a person (accounts, tokens, phone, partner). Effort bands follow §2. Tasks are grouped by phase; the phase order is the intended execution order, and M0, UI, MOB and OPT run beside the main chain.
 
-Total: 78 tasks, about 167.1 person-days (including optional work).
+Total: 78 tasks, about 167.1 person-days (including optional work), plus the 7 post-audit tasks of 2 Dec 2026 in the CLN-D section at the end (3 cleanup tasks in progress, 4 requirements that need a PO decision).
 
 | Phase | Name                    | Tasks | Days  |
 | ----- | ----------------------- | ----- | ----- |
@@ -2143,7 +2145,7 @@ Close the live API and patch the holes that let anyone forge tokens.
 - **Area**: Security
 - **Phase**: P0
 - **Effort**: XS (~0.1d)
-- **Status**: Pending (owner action on Render)
+- **Status**: Obsolete (the Render service is live; STATUS.md Security; audit 2026-12-02 D6)
 - **Needs the owner or partner**: yes
 - **Description**: The deployed API accepts forged JWTs and has public stub OAuth routes. Until the hot-fix lands, take the Render service down (Suspend) or make it private. Needs the owner's Render login.
 - **Blocked by**: none
@@ -2161,7 +2163,7 @@ Close the live API and patch the holes that let anyone forge tokens.
 - **Status**: Done (#159, 2026-10-21)
 - **Description**: One PR that closes the exploitable holes: (1) fail at boot if `JWT_SECRET` is missing or under 32 bytes, pin HS256, set the env var in Render and rotate it (C1); (2) remove the public Google OAuth stub routes until a real client exists (C2); (3) household delete and household dashboard use `user.householdId`, check the owner role (C3, H1); (4) per-connection Wise consent ref, lookup scoped by `(connectionId, user, household)` (C4); (5) verify the Svix signature on the Resend bounce webhook (H2); (6) gate `/docs` and tighten CORS: no `localhost:5173`, no `credentials:true` (L1, L2).
 - **Blocked by**: NEW-001
-- **Blocks**: HOST-002
+- **Blocks**: none
 - **Acceptance criteria**:
   - Boot fails without a valid `JWT_SECRET`; a token signed with the old fallback `dev-secret-change-me` is rejected (HTTP-level test).
   - `/auth/oauth/google/*` returns 404; no code path issues tokens for an empty email.
@@ -2304,7 +2306,7 @@ Mostly owner and partner actions, in parallel with P1 and P2: Enable Banking, Wi
 
 **Exit criteria**: EB facts file exists; the VPS answers over HTTPS; the Wise token question is answered; PKO emails arrive.
 
-#### HOST-001: ADR-003 — always-on EU VPS replaces Render free
+#### HOST-001: ADR-003 — Render Starter always-on (the VPS idea was dropped)
 
 - **Area**: Hosting
 - **Phase**: M0
@@ -2313,42 +2315,38 @@ Mostly owner and partner actions, in parallel with P1 and P2: Enable Banking, Wi
 - **Needs the owner or partner**: yes
 - **Description**: Write the ADR (§2): it supersedes ADR-002's runtime choice and keeps Neon and Cloudflare Pages. Update `docs/mvp/ARCHITECTURE.md` §9/§10 and `CLAUDE.md` (all three agent-instruction files must stay in sync).
 - **Blocked by**: none
-- **Blocks**: CLN-010, HOST-002
+- **Blocks**: CLN-010
 - **Acceptance criteria**:
   - ADR merged with a cost table and the rejected alternatives; user sign-off recorded 👤.
 - **Source**: plan-banking.md
 
-#### HOST-002: Provision VPS + Docker Compose deploy
+#### HOST-002: Provision VPS + Docker Compose deploy (superseded)
 
 - **Area**: Hosting
 - **Phase**: M0
-- **Effort**: M (~2.5d)
-- **Status**: Planned
-- **Needs the owner or partner**: yes
-- **Description**: The user buys the VPS. Set it up: firewall, non-root deploy user, unattended upgrades. Compose services `api`, `worker`, `redis` (AOF on) and `caddy`. A GitHub Actions job builds the image to GHCR and deploys over SSH (`docker compose pull && up -d`, then migrations). Secrets go in a root-only `.env` with mode 600, including the EB private key PEM. Nightly `pg_dump` of Neon to object storage.
-- **Blocked by**: HOST-001, CLN-001
-- **Blocks**: HOST-003, SYNC-003, WISE-001, PKOE-002, HOST-004
-- **Acceptance criteria**:
-  - `https://api.<domain>/health` is green; a deploy from main runs without manual steps.
-  - The worker runs as a separate container; `START_WORKER` no longer needed.
-  - Restore from backup rehearsed once.
-  - `render.yaml` either removed or kept documented as a fallback.
-- **Source**: plan-banking.md
+- **Effort**: none
+- **Status**: Superseded (2026-12-02): ADR-003 chose Render Starter for the API (service `power-budget-api-eu`, Frankfurt) and Cloudflare Pages for the web. There is no VPS, no Docker Compose, no caddy and no GHCR deploy. `render.yaml` is the deploy definition. The EB private key is a Render secret file (`/etc/secrets/eb-private.pem`), not a root-only `.env`.
+- **Description**: Closed without work. No task depends on it any more; the dependency lines of HOST-003, SYNC-003, WISE-001, PKOE-002 and HOST-004 were rewritten. The nightly `pg_dump` idea is not tracked here.
+- **Blocked by**: none
+- **Blocks**: none
+- **Source**: plan-banking.md; audit 2026-12-02 (D3, D4)
 
 #### HOST-003: Domain, Cloudflare DNS, TLS, Email Routing
 
 - **Area**: Hosting
 - **Phase**: M0
 - **Effort**: XS (~0.5d)
-- **Status**: Planned
+- **Status**: Partly done (2026-12-02): `power-budget.com` bought on Cloudflare Registrar. Live: `app.power-budget.com` to Cloudflare Pages (CNAME, proxied) and `api.power-budget.com` to Render (CNAME, DNS only, verified). Left: Resend domain verification, Email Routing for `in.` (SPK-004 Worker), and the Enable Banking redirect URL `https://app.power-budget.com/bank/consent/callback`.
 - **Needs the owner or partner**: yes
-- **Description**: The user buys the domain. DNS on Cloudflare; `api.` → VPS (proxied off, or Full-strict TLS); `in.` MX via Email Routing.
-- **Blocked by**: HOST-002
+- **Description**: Hosting is Render (API) plus Cloudflare Pages (web); there is no VPS. The domain and the two DNS records are done. The owner still verifies the sending domain in Resend, sets up Email Routing so that `in.` mail reaches the SPK-004 Worker, and registers the EB redirect URL in the EB app. The config PR that moves the code to the new domain is CLN-090.
+- **Blocked by**: none
 - **Blocks**: SPK-004, BNK-005, PKOE-001
 - **Acceptance criteria**:
-  - The Wise URL rules are met: HTTPS on 443, a domain, a trusted CA, no redirects.
-  - EB redirect URL `https://app.<domain>/bank/callback` (or `power-budget.pages.dev`) registered in the EB app 👤.
-- **Source**: plan-banking.md
+  - The Wise URL rules are met: HTTPS on 443, a domain, a trusted CA, no redirects (`https://api.power-budget.com`).
+  - Resend shows `power-budget.com` as verified.
+  - Email Routing for `in.power-budget.com` delivers a test mail to the SPK-004 Worker.
+  - EB redirect URL `https://app.power-budget.com/bank/consent/callback` (the real web route, not `/bank/callback`) is registered in the EB app 👤.
+- **Source**: plan-banking.md; audit 2026-12-02
 
 #### SPK-001: Enable Banking restricted-mode end-to-end with real PKO BP + Wise
 
@@ -2374,7 +2372,7 @@ Mostly owner and partner actions, in parallel with P1 and P2: Enable Banking, Wi
 - **Effort**: S (~1d)
 - **Status**: Planned
 - **Needs the owner or partner**: yes
-- **Description**: Both partners check `wise.com → Settings → API tokens` on their personal profiles. With a temporary Full token, create a `balances#update` subscription to a test HTTPS endpoint (on the VPS from HOST-002, or a temporary tunnel). Make a card payment and capture the payload. Revoke the Full token and check that the subscription still delivers. With a read-only token, call `/v1/profiles`, `/v4/profiles/{id}/balances?types=STANDARD` ⚠ and `/v1/profiles/{id}/activities`.
+- **Description**: Both partners check `wise.com → Settings → API tokens` on their personal profiles. With a temporary Full token, create a `balances#update` subscription to a test HTTPS endpoint (on `api.power-budget.com` on Render, or a temporary tunnel). Make a card payment and capture the payload. Revoke the Full token and check that the subscription still delivers. With a read-only token, call `/v1/profiles`, `/v4/profiles/{id}/balances?types=STANDARD` ⚠ and `/v1/profiles/{id}/activities`.
 - **Blocked by**: none
 - **Blocks**: WISE-001, WISE-002, WISE-004
 - **Acceptance criteria**:
@@ -2662,6 +2660,7 @@ First real milestone: Enable Banking, sync, freshness. About 30 days of critical
   - a `continuation_key` pagination loop;
   - PSU header injection (all-or-none per `required_psu_headers`);
   - mapping of EB `error` codes to domain errors (§1.9).
+  - Config: reads exactly `EB_APP_ID` (the JWT `kid`) and `EB_PRIVATE_KEY_PATH` (on Render `/etc/secrets/eb-private.pem`, a secret file). Both are declared in `AppConfig.ts` and `render.yaml` (`sync: false`) and validated at boot. The key file is read at runtime and never logged.
 - **Blocked by**: SPK-001
 - **Blocks**: BNK-004
 - **Acceptance criteria**:
@@ -2699,7 +2698,7 @@ First real milestone: Enable Banking, sync, freshness. About 30 days of critical
 - **Effort**: M (~2d)
 - **Status**: Planned
 - **Needs the owner or partner**: yes
-- **Description**: The bank redirect lands on the SPA route `/bank/callback?code=&state=`. The existing `BankConsentCallbackScreen` calls `POST /bank-connections/complete {code, state}` with the session JWT. The current `GET :id/complete` is replaced; the server validates the state nonce and the caller's ownership. Mobile opens consent in the system browser (`expo-web-browser` auth session); the https callback page hands off to `powerbudget://bank/callback`. The initial import (BNK-006) is triggered with the PSU context of this request.
+- **Description**: The bank redirect lands on the SPA route `/bank/consent/callback?code=&state=`. The existing `BankConsentCallbackScreen` calls `POST /bank-connections/complete {code, state}` with the session JWT. The current `GET :id/complete` is replaced; the server validates the state nonce and the caller's ownership. Mobile opens consent in the system browser (`expo-web-browser` auth session); the https callback page hands off to `powerbudget://bank/callback`. The initial import (BNK-006) is triggered with the PSU context of this request.
 - **Blocked by**: BNK-004, HOST-003, CLN-004
 - **Blocks**: BNK-006
 - **Acceptance criteria**:
@@ -2714,12 +2713,13 @@ First real milestone: Enable Banking, sync, freshness. About 30 days of critical
 - **Phase**: M1
 - **Effort**: M (~2d)
 - **Status**: Planned
-- **Description**: The §1.8 ledger repository and the pure policy (day boundary Europe/Warsaw, 3 unattended units plus 1 reserve, 6 h cooldown on 429, the skip-if-recent rule).
+- **Description**: The §1.8 ledger repository and the pure policy (day boundary Europe/Warsaw, 3 unattended units plus 1 reserve, 6 h cooldown on 429, the skip-if-recent rule). Idempotency key: Wise `entry_reference` is not unique (132 duplicates in 7,784 rows, `docs/research/eb-aspsp-facts.md`), so `(account_id, external_id)` alone would drop real rows. The key is reference + direction + amount + booking date + occurrence index (audit 2026-12-02, F10).
 - **Blocked by**: BNK-003, SPK-001
 - **Blocks**: SYNC-003
 - **Acceptance criteria**:
   - Table-driven tests for the DST days, a 429 at 23:50, attended vs unattended, and the reserve.
   - Units used today exposed in `GET /bank-connections/:id/sync-runs`.
+  - A fixture with the 132 duplicate Wise references ingests every row once and loses none; a second run adds nothing.
 - **Source**: plan-banking.md
 
 #### SYNC-003: SyncOrchestrator + processor v2 (triggers, locking)
@@ -2733,7 +2733,7 @@ First real milestone: Enable Banking, sync, freshness. About 30 days of critical
   - Job types for every trigger in §1.3; `jobId = sync:{connectionId}` (dedupe); per-account fetch → ingest v2 in a single DB transaction; freshness columns; the `sync_runs` extension.
   - PSU context only in the job payload, with a 2-minute TTL.
   - The retry policy from §1.9.
-- **Blocked by**: BNK-002, BNK-004, SYNC-002, HOST-002, CLN-010
+- **Blocked by**: BNK-002, BNK-004, SYNC-002, CLN-010
 - **Blocks**: BNK-006, SYNC-004, SYNC-007, SYNC-009
 - **Acceptance criteria**:
   - An integration test with the in-memory connector runs 3 scheduled slots and 5 attended refreshes in one day and records exactly 3 unattended units.
@@ -2887,7 +2887,7 @@ Wise webhook and PKO emails give a provisional row within a minute; the Reconcil
   - `X-Delivery-Id` stored;
   - insert into `live_signals`, reply 200 within 1 s;
   - IP allow-list as defence in depth (`45.129.54.0/24`, `45.129.55.0/24`, plus the 3 listed hosts ✅ per research).
-- **Blocked by**: SYNC-008, HOST-002, SPK-002
+- **Blocked by**: SYNC-008, SPK-002
 - **Blocks**: WISE-003, WISE-004
 - **Acceptance criteria**:
   - The fixture from SPK-002 verifies; a tampered body returns 400.
@@ -2967,7 +2967,7 @@ Wise webhook and PKO emails give a provisional row within a minute; the Reconcil
 - **Effort**: S (~1d)
 - **Status**: Planned
 - **Description**: `POST /ingest/email`: verify the HMAC and timestamp (±5 min), dedupe on Message-ID, store the encrypted raw email in `live_signals (source = pko_email)`, enqueue the parse. Raw emails are purged after 30 days.
-- **Blocked by**: SYNC-008, HOST-002
+- **Blocked by**: SYNC-008
 - **Blocks**: PKOE-003, PKOE-007
 - **Acceptance criteria**:
   - A bad HMAC or stale timestamp returns 401.
@@ -3225,7 +3225,7 @@ Consent lifecycle, alerts, uptime, the GDPR decision.
 - **Effort**: S (~1d)
 - **Status**: Partly done (CLN-089, 2026-10-30): Better Stack free monitors on `/health` and the web (3-minute checks, email), Sentry EU projects `backend`, `web`, `mobile` with default high-priority email alerts; see `docs/runbooks/monitoring.md`. Left: webhook-route check and the SYNC-009 alert rules, after SYNC-005 and HOST-003.
 - **Description**: An external uptime check (a free monitor) on `/health` and on the webhook route. Sentry alerts for the conditions in SYNC-009.
-- **Blocked by**: HOST-002
+- **Blocked by**: none
 - **Blocks**: none
 - **Acceptance criteria**:
   - Downtime longer than 5 min pages the user (email or Telegram).
@@ -3257,7 +3257,7 @@ App shell per design-arctic, theme, responsive layout, translations, accessibili
 - **Area**: Web
 - **Phase**: UI
 - **Effort**: L (~4d)
-- **Status**: Planned
+- **Status**: Done (DSN-010 to DSN-050, STATUS.md; audit 2026-12-02 D6)
 - **Description**: Sidebar, topbar, navigation, language switcher, global typography and background as in design-arctic. Today the web app has no shell and leaks browser defaults (serif, white background).
 - **Blocked by**: CLN-014
 - **Blocks**: UI-010, UI-011, UI-017
@@ -3271,7 +3271,7 @@ App shell per design-arctic, theme, responsive layout, translations, accessibili
 - **Area**: Web
 - **Phase**: UI
 - **Effort**: M (~1.5d)
-- **Status**: Planned
+- **Status**: Done (DSN-010 to DSN-050, STATUS.md; audit 2026-12-02 D6)
 - **Description**: Wire `lightTheme` from design tokens, add the toggle and persist it without a flash on load (DES-008).
 - **Blocked by**: UI-009
 - **Blocks**: none
@@ -3285,7 +3285,7 @@ App shell per design-arctic, theme, responsive layout, translations, accessibili
 - **Area**: Web
 - **Phase**: UI
 - **Effort**: M (~2d)
-- **Status**: Planned
+- **Status**: Done (DSN-010 to DSN-050, STATUS.md; audit 2026-12-02 D6)
 - **Description**: Tables become cards on phones, filters collapse, the bulk bar fits.
 - **Blocked by**: UI-009
 - **Blocks**: none
@@ -3298,7 +3298,7 @@ App shell per design-arctic, theme, responsive layout, translations, accessibili
 - **Area**: Web
 - **Phase**: UI
 - **Effort**: M (~2d)
-- **Status**: Planned
+- **Status**: Done (DSN-010 to DSN-050, STATUS.md; audit 2026-12-02 D6)
 - **Description**: Add the 44 missing `en` keys (all `bankConnections.*`, `addBank.*`), translate uk, ru and pl (about 190 keys each, I18N-004), make `<html lang>` dynamic.
 - **Blocked by**: none
 - **Blocks**: none
@@ -3312,7 +3312,7 @@ App shell per design-arctic, theme, responsive layout, translations, accessibili
 - **Area**: Web
 - **Phase**: UI
 - **Effort**: M (~1.5d)
-- **Status**: Planned
+- **Status**: Done (DSN-010 to DSN-050, STATUS.md; audit 2026-12-02 D6)
 - **Description**: Run axe, fix contrast, add landmarks and focus handling.
 - **Blocked by**: UI-009
 - **Blocks**: none
@@ -3331,7 +3331,7 @@ After M1: one Expo SDK upgrade, then device verification and the mobile parts of
 - **Area**: Mobile
 - **Phase**: MOB
 - **Effort**: M (~2d)
-- **Status**: Planned
+- **Status**: Obsolete (decided in CLN-068, PO decision D2 of 29 Oct 2026; STATUS.md)
 - **Description**: `shared-app` is empty `export {}` scaffolding. Either move the web stores and API adapters into it for real, or delete it; align react and mobx peers (M22).
 - **Blocked by**: CLN-014
 - **Blocks**: CLN-015
@@ -3416,3 +3416,84 @@ IKO push (Android only), IMAP fallback, Expo push. Only if the spikes show a nee
 - **Acceptance criteria**:
   - A question push arrives on the user's phone and opens the inbox item 👤.
 - **Source**: plan-banking.md
+
+### CLN-D — Post-audit cleanup and untracked requirements (Dec 2026)
+
+Added after the 2 Dec 2026 audit (`docs/handoff/power-budget-audit-2026-12-02.md`). Three cleanup tasks are in flight. Four PRODUCT.md requirements have code gaps and no earlier task; each waits for a PO decision (MVP or v1.1).
+
+#### CLN-090: Move config to the new domain and declare the new env names
+
+- **Area**: Hosting
+- **Phase**: M0
+- **Effort**: S (~1d)
+- **Status**: In progress (2026-12-02)
+- **Description**: Config PR for `power-budget.com`: CORS origins, `APP_BASE_URL`, default sender, mobile API base URL and `eas.json`; declare `EB_APP_ID`, `EB_PRIVATE_KEY_PATH` and `ANTHROPIC_API_KEY` in `AppConfig.ts` and `render.yaml` with boot validation (audit F5, F6, D20).
+- **Blocked by**: none
+- **Blocks**: BNK-001
+- **Source**: audit 2026-12-02
+
+#### CLN-091: Refresh project docs after the 2 Dec audit
+
+- **Area**: Repo and docs
+- **Phase**: P1
+- **Effort**: S (~1d)
+- **Status**: In progress (2026-12-02)
+- **Description**: Docs only. HOST-002 superseded, HOST-003 rewritten, EB redirect path `/bank/consent/callback`, BNK-001 env names, Wise idempotency note, stale §7 statuses, STATUS.md 2 Dec section, the three agent-instruction files, privacy policy and release checklist name Enable Banking.
+- **Blocked by**: none
+- **Blocks**: none
+- **Source**: audit 2026-12-02 (D1 to D13, F4, F21)
+
+#### CLN-092: Gate the mock bank connector and map bank errors
+
+- **Area**: Banks
+- **Phase**: M1
+- **Effort**: S (~1d)
+- **Status**: In progress (2026-12-02)
+- **Description**: Register the in-memory connector only in test and development (F1) and map the six typed bank errors to HTTP statuses with a table-driven test (F2). Production runs with `NODE_ENV=staging` (F20), so the gate must not test for `production`.
+- **Blocked by**: none
+- **Blocks**: BNK-004
+- **Source**: audit 2026-12-02 (F1, F2)
+
+#### REQ-001: Google sign-in
+
+- **Area**: Auth
+- **Phase**: P2
+- **Effort**: M (~2d)
+- **Status**: Needs PO decision (MVP or v1.1)
+- **Description**: PRODUCT §4.1 and story 1 promise Google sign-up. `LoginWithGoogleUseCase` exists, but the routes were removed in CLN-001 and the mobile Google screen is dead (audit D16, F16). Either restore the routes with a real OAuth client or change PRODUCT.md.
+- **Blocked by**: none
+- **Blocks**: none
+- **Source**: audit 2026-12-02 (D16)
+
+#### REQ-002: Email verification
+
+- **Area**: Auth
+- **Phase**: P2
+- **Effort**: S (~1d)
+- **Status**: Needs PO decision (MVP or v1.1)
+- **Description**: PRODUCT §4.1 requires email verification. `RegisterUserUseCase` issues tokens at once (audit D17, F8). Password reset is also absent; magic link exists, so that may be deliberate.
+- **Blocked by**: none
+- **Blocks**: none
+- **Source**: audit 2026-12-02 (D17)
+
+#### REQ-003: Over-budget emails at 80% and 100%
+
+- **Area**: Notifications
+- **Phase**: P2
+- **Effort**: S (~1d)
+- **Status**: Needs PO decision (MVP or v1.1)
+- **Description**: PRODUCT §4.10 and story 12 promise emails at 80% and 100% of a budget. `OverBudgetDetectorUseCase` is never instantiated, so none is sent (audit D18, F7). Wire it, or drop the story.
+- **Blocked by**: none
+- **Blocks**: none
+- **Source**: audit 2026-12-02 (D18)
+
+#### REQ-004: History-depth choice at bank connect
+
+- **Area**: Banks
+- **Phase**: M1
+- **Effort**: S (~1d)
+- **Status**: Needs PO decision (MVP or v1.1)
+- **Description**: PRODUCT §4.2 lets the user pick 30, 90 or 365 days of history. The depth is hard-coded to 90 in `InitiateBankConnectionUseCase` and `BankSyncProcessor` (audit D19). Best done with BNK-005 and BNK-006.
+- **Blocked by**: none
+- **Blocks**: none
+- **Source**: audit 2026-12-02 (D19)
