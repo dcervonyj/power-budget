@@ -89,6 +89,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/auth/google/config': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Is Google sign-in configured, and its public client id */
+    get: operations['AuthController_googleConfig'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/auth/google/nonce': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Get a one-time nonce to start a Google sign-in */
+    post: operations['AuthController_googleNonce'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/auth/google': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Sign in or sign up with a Google ID token */
+    post: operations['AuthController_google'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/auth/totp/enable': {
     parameters: {
       query?: never;
@@ -914,6 +965,25 @@ export interface components {
       token: string;
       /**
        * @description TOTP code, required once 2FA is enabled (the link stays valid until then)
+       * @example 123456
+       */
+      totp?: string;
+    };
+    GoogleSigninConfigDto: {
+      /** @description False until GOOGLE_OAUTH_CLIENT_ID is set */
+      enabled: boolean;
+      /** @description Public OAuth client id, or null */
+      clientId: string | null;
+    };
+    GoogleNonceDto: {
+      /** @description One-time nonce to pass to Google (valid 10 minutes) */
+      nonce: string;
+    };
+    GoogleLoginDto: {
+      /** @description Google ID token (`credential`) from Google Identity Services */
+      idToken: string;
+      /**
+       * @description TOTP code if 2FA is enabled
        * @example 123456
        */
       totp?: string;
@@ -1866,6 +1936,119 @@ export interface operations {
       };
       /** @description TOTP is enabled: resend the token with `totp` (code requires_totp) */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Too many attempts */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  AuthController_googleConfig: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Google sign-in settings */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GoogleSigninConfigDto'];
+        };
+      };
+    };
+  };
+  AuthController_googleNonce: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Nonce */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GoogleNonceDto'];
+        };
+      };
+      /** @description Google sign-in is off (code google_signin_not_configured) */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Too many attempts */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  AuthController_google: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GoogleLoginDto'];
+      };
+    };
+    responses: {
+      /** @description Tokens issued */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AuthTokensDto'];
+        };
+      };
+      /** @description Invalid Google token, nonce or TOTP code */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description TOTP is enabled: resend with `totp` (code requires_totp) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Google sign-in is off (code google_signin_not_configured) */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unverified password account with this email (code google_account_link_unverified) */
+      409: {
         headers: {
           [name: string]: unknown;
         };

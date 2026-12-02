@@ -75,6 +75,8 @@
   "screen.login.createAccount": "Create account",
   "screen.login.error.invalidCredentials": "Invalid email or password.",
   "screen.login.error.serverError": "Something went wrong. Please try again.",
+  "screen.login.google.divider": "or",
+  "screen.login.error.googleLinkUnverified": "An account with this email already exists. Log in with your password.",
   "screen.register.title": "Create account",
   "screen.register.email.label": "Email",
   "screen.register.password.label": "Password",

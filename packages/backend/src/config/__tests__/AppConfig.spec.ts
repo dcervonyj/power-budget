@@ -35,6 +35,7 @@ describe('parseAppConfig', () => {
       auditRedactionThresholdMinor: 1000000n,
       jwtSecret: JWT,
       gocardlessSecretId: '',
+      googleClientId: null,
       sentryDsn: null,
     });
   });
@@ -234,5 +235,19 @@ describe('parseAppConfig', () => {
 
   it('rejects a KEK of the wrong length', () => {
     expect(problemsOf({ ...VALID, KEK_BASE64: 'AAAA' }, 'api')).toContain('KEK_BASE64 must be 32');
+  });
+
+  it('reads an optional Google client id and rejects a malformed one', () => {
+    const id = '123-abc.apps.googleusercontent.com';
+
+    expect(
+      parseAppConfig({ ...VALID, GOOGLE_OAUTH_CLIENT_ID: ` ${id} ` }, 'api').googleClientId,
+    ).toBe(id);
+    expect(
+      parseAppConfig({ ...VALID, GOOGLE_OAUTH_CLIENT_ID: '  ' }, 'api').googleClientId,
+    ).toBeNull();
+    expect(problemsOf({ ...VALID, GOOGLE_OAUTH_CLIENT_ID: 'not-a-client-id' }, 'api')).toContain(
+      'GOOGLE_OAUTH_CLIENT_ID must look like',
+    );
   });
 });

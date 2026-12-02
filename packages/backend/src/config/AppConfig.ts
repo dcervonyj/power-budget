@@ -42,6 +42,8 @@ export interface AppConfig {
   readonly enableBankingAppId: string | null;
   /** Path of the Enable Banking private key (`EB_PRIVATE_KEY_PATH`); the file is read only by the client factory. */
   readonly enableBankingPrivateKeyPath: string | null;
+  /** OAuth client id of the Google sign-in; null = Google sign-in is switched off. */
+  readonly googleClientId: string | null;
   readonly sentryDsn: string | null;
   readonly sentryRelease: string | null;
 }
@@ -113,6 +115,7 @@ export function parseAppConfig(env: AppEnv, role: AppRole): AppConfig {
     problems,
   );
   const bankMockEnabled = parseBankMockEnabled(env['BANK_MOCK_ENABLED'], nodeEnv, problems);
+  const googleClientId = parseGoogleClientId(env['GOOGLE_OAUTH_CLIENT_ID'], problems);
   const threshold = parseThreshold(env['AUDIT_REDACTION_THRESHOLD_MINOR'], problems);
   attempt(() => parseCorsOrigins(env['CORS_ORIGINS']), null, problems);
   const email =
@@ -156,6 +159,7 @@ export function parseAppConfig(env: AppEnv, role: AppRole): AppConfig {
     gocardlessSecretKey: secret(env['GOCARDLESS_SECRET_KEY']) ?? '',
     enableBankingAppId: text(env['EB_APP_ID']),
     enableBankingPrivateKeyPath: text(env['EB_PRIVATE_KEY_PATH']),
+    googleClientId,
     sentryDsn: text(env['SENTRY_DSN']),
     sentryRelease: text(env['SENTRY_RELEASE']),
   };
@@ -282,4 +286,23 @@ function parseThreshold(raw: string | undefined, problems: string[]): bigint {
   }
 
   return BigInt(value);
+}
+
+const GOOGLE_CLIENT_ID = /^[\w-]+\.apps\.googleusercontent\.com$/;
+
+/** Optional. A set but malformed id is a typo that would silently break every sign-in. */
+function parseGoogleClientId(raw: string | undefined, problems: string[]): string | null {
+  const value = text(raw);
+  if (value === null) {
+    return null;
+  }
+  if (!GOOGLE_CLIENT_ID.test(value)) {
+    problems.push(
+      'GOOGLE_OAUTH_CLIENT_ID must look like <number>-<id>.apps.googleusercontent.com (unset it to switch Google sign-in off).',
+    );
+
+    return null;
+  }
+
+  return value;
 }

@@ -28,6 +28,8 @@ export interface NewUser {
   readonly displayName: string;
   readonly defaultLocale: LocaleCode;
   readonly passwordHash?: string | null;
+  /** Set when the address is already proven (Google sign-up); otherwise null. */
+  readonly emailVerifiedAt?: Date | null;
 }
 
 export interface Household {
@@ -47,6 +49,8 @@ export interface NewHousehold {
 export interface NewUserRegistration {
   readonly user: NewUser;
   readonly household: NewHousehold;
+  /** Google `sub` to link in the same transaction (Google sign-up). */
+  readonly googleSubject?: string;
 }
 
 export interface HouseholdMembership {

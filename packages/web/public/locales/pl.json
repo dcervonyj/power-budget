@@ -190,6 +190,8 @@
   "screen.login.createAccount": "Utwórz konto",
   "screen.login.error.invalidCredentials": "Nieprawidłowy e-mail lub hasło.",
   "screen.login.error.serverError": "Coś poszło nie tak. Spróbuj ponownie.",
+  "screen.login.google.divider": "lub",
+  "screen.login.error.googleLinkUnverified": "Konto z tym adresem e-mail już istnieje. Zaloguj się hasłem.",
   "screen.register.title": "Utwórz konto",
   "screen.register.email.label": "E-mail",
   "screen.register.password.label": "Hasło",

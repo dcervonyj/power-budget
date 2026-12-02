@@ -190,6 +190,8 @@
   "screen.login.createAccount": "Створити обліковий запис",
   "screen.login.error.invalidCredentials": "Неправильна пошта або пароль.",
   "screen.login.error.serverError": "Щось пішло не так. Спробуйте ще раз.",
+  "screen.login.google.divider": "або",
+  "screen.login.error.googleLinkUnverified": "Обліковий запис з цією електронною поштою вже існує. Увійдіть за допомогою пароля.",
   "screen.register.title": "Створення облікового запису",
   "screen.register.email.label": "Ел. пошта",
   "screen.register.password.label": "Пароль",

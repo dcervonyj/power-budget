@@ -96,12 +96,33 @@ export interface TotpVerifier {
   verify(secret: string, code: string, afterTimeStep: number | null): number | null;
 }
 
-export interface OAuthProvider {
-  buildAuthorizeUrl(state: string, redirectUri: string): string;
-  exchange(
-    code: string,
-    redirectUri: string,
-  ): Promise<{ email: string; subject: string; emailVerified: boolean }>;
+/** The claims of a Google ID token whose signature, issuer, audience and expiry were checked. */
+export interface GoogleIdentity {
+  /** Stable Google account id (`sub`). */
+  readonly subject: string;
+  readonly email: string;
+  readonly emailVerified: boolean;
+  /** The `nonce` claim; null when the token carries none. */
+  readonly nonce: string | null;
+}
+
+export interface GoogleIdentityVerifier {
+  /** Throws InvalidCredentialsError for any token that is not a valid Google ID token for us. */
+  verify(idToken: string): Promise<GoogleIdentity>;
+}
+
+/** One-time nonces the API hands out before a Google sign-in (replay protection). */
+export interface GoogleNonceStore {
+  issue(): Promise<string>;
+  exists(nonce: string): Promise<boolean>;
+  /** Atomic: of two concurrent calls with the same nonce only one gets true. */
+  consume(nonce: string): Promise<boolean>;
+}
+
+export interface AuthMethodRepository {
+  findUserIdByGoogleSubject(subject: string): Promise<UserId | null>;
+  findGoogleSubjectOfUser(userId: UserId): Promise<string | null>;
+  linkGoogle(userId: UserId, subject: string): Promise<void>;
 }
 
 export interface RefreshTokenStore {

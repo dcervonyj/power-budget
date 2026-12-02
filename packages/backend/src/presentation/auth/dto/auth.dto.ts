@@ -1,4 +1,12 @@
-import { IsEmail, IsString, IsOptional, IsIn, IsNotEmpty, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsString,
+  IsOptional,
+  IsIn,
+  IsNotEmpty,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { LocaleCode } from '../../../domain/auth/entities.js';
 
@@ -79,4 +87,24 @@ export class LogoutDto {
   @IsString()
   @IsNotEmpty()
   refreshToken!: string;
+}
+
+export class GoogleLoginDto {
+  @ApiProperty({
+    type: String,
+    description: 'Google ID token (`credential`) from Google Identity Services',
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(8192)
+  idToken!: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    description: 'TOTP code if 2FA is enabled',
+    example: '123456',
+  })
+  @IsOptional()
+  @IsString()
+  totp?: string;
 }

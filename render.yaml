@@ -38,6 +38,10 @@ services:
       # Resend webhook signing secret (whsec_...). Unset = bounce webhook rejects everything.
       - key: RESEND_WEBHOOK_SECRET
         sync: false
+      # Google sign-in (REQ-001): OAuth client id (<n>-<id>.apps.googleusercontent.com).
+      # Unset = Google sign-in off (button hidden, /auth/google answers 404). No client secret is needed.
+      - key: GOOGLE_OAUTH_CLIENT_ID
+        sync: false
       # Proxies trusted for X-Forwarded-For (hop counts are unsupported by Fastify >= 5.12.2) (client IP for the auth rate limits).
       - key: TRUST_PROXY
         value: 'loopback,linklocal,uniquelocal'
