@@ -1,0 +1,63 @@
+{
+  "session_id": "00000000-0000-4000-8000-0000000000b2",
+  "accounts": [
+    {
+      "account_id": {
+        "iban": null,
+        "other": {
+          "identification": "ANON-d1",
+          "scheme_name": "BBAN",
+          "issuer": null
+        }
+      },
+      "all_account_ids": null,
+      "account_servicer": null,
+      "name": "Anon THB",
+      "details": null,
+      "usage": "PRIV",
+      "cash_account_type": "CACC",
+      "product": null,
+      "currency": "THB",
+      "psu_status": null,
+      "credit_limit": null,
+      "legal_age": null,
+      "postal_address": null,
+      "uid": "00000000-0000-4000-8000-0000000000d1",
+      "identification_hash": "hash-wise-thb",
+      "identification_hashes": ["hash-wise-thb"]
+    },
+    {
+      "account_id": {
+        "iban": "PL00000000000000000000000001",
+        "other": null
+      },
+      "all_account_ids": null,
+      "account_servicer": null,
+      "name": "Anon PLN",
+      "details": null,
+      "usage": "PRIV",
+      "cash_account_type": "CACC",
+      "product": null,
+      "currency": "PLN",
+      "psu_status": null,
+      "credit_limit": null,
+      "legal_age": null,
+      "postal_address": null,
+      "uid": "00000000-0000-4000-8000-0000000000d2",
+      "identification_hash": "hash-wise-pln",
+      "identification_hashes": ["hash-wise-pln"]
+    }
+  ],
+  "aspsp": {
+    "name": "Wise",
+    "country": "PL"
+  },
+  "psu_type": "personal",
+  "access": {
+    "accounts": null,
+    "balances": true,
+    "transactions": true,
+    "valid_until": "2027-04-28T10:00:00Z"
+  },
+  "status": "AUTHORIZED"
+}

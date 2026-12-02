@@ -120,6 +120,11 @@ export interface RawBankAccount {
   readonly iban: string | null;
   readonly currency: string;
   readonly balanceMinor: bigint;
+  /**
+   * The bank's stable account key (Enable Banking `identification_hash`): the same account keeps it
+   * across consents while `externalId` changes with each session. Absent for the legacy connectors.
+   */
+  readonly identificationHash?: string | null;
 }
 
 /**

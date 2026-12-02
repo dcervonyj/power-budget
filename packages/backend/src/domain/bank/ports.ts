@@ -30,6 +30,8 @@ export interface BankConnector {
   readonly provider: BankProvider;
   listSupportedBanks(country: CountryCode): Promise<BankCatalogEntry[]>;
   initiateConsent(input: {
+    /** The id the connection will be stored under; a provider may bind its callback state to it. */
+    connectionId: BankConnectionId;
     userId: UserId;
     bankId: BankId;
     redirectUri: string;
@@ -39,7 +41,12 @@ export interface BankConnector {
     externalConsentRef: string;
     callbackPayload: Record<string, string>;
   }): Promise<{ consentToken: EncryptedString; expiresAt: Date | null }>;
-  listAccounts(connectionId: BankConnectionId, consent: EncryptedString): Promise<RawBankAccount[]>;
+  /** `psu`: the present user's context when the call is attended (some banks require PSU headers). */
+  listAccounts(
+    connectionId: BankConnectionId,
+    consent: EncryptedString,
+    psu?: PsuContext | null,
+  ): Promise<RawBankAccount[]>;
   /**
    * Booked, pending and cancelled transactions of one account. `psu` is the present user's
    * context for an attended fetch, null for an unattended one. Failures are the typed

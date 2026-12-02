@@ -1,6 +1,6 @@
 import { BankAccountId } from '@power-budget/core';
 import { Inject } from '@nestjs/common';
-import { eq, and } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { BankConnectionId, UserId } from '@power-budget/core';
@@ -13,41 +13,27 @@ import * as schema from '../../../drizzle/schema.js';
 export class DrizzleBankAccountRepository implements BankAccountRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: NodePgDatabase<typeof schema>) {}
 
+  /**
+   * An account with an `identificationHash` is the same account across consents, so it is keyed
+   * by `(household_id, identification_hash)`: a new session updates its uid and connection and keeps
+   * its id. It is rewritten only for the owner who first connected it, never moved to another
+   * member's connection. Accounts without a hash (legacy connectors) keep the
+   * `(connection, external id)` identity.
+   */
   async upsertAll(
     accounts: RawBankAccount[],
     connectionId: BankConnectionId,
     ownerUserId: UserId,
     scope: HouseholdScope,
   ): Promise<void> {
-    if (accounts.length === 0) {
-      return;
+    const hashed = accounts.filter((a) => this.hashOf(a) !== null);
+    const legacy = accounts.filter((a) => this.hashOf(a) === null);
+    if (hashed.length > 0) {
+      await this.upsertHashed(hashed, connectionId, ownerUserId, scope);
     }
-
-    await this.db
-      .insert(schema.bankAccounts)
-      .values(
-        accounts.map((a) => ({
-          id: BankAccountId.of(uuidv7()),
-          householdId: scope.householdId,
-          kind: 'bank',
-          ownerUserId,
-          connectionId,
-          externalId: a.externalId,
-          name: a.name,
-          iban: a.iban,
-          currency: a.currency,
-          balanceMinor: a.balanceMinor,
-        })),
-      )
-      .onConflictDoUpdate({
-        target: [schema.bankAccounts.connectionId, schema.bankAccounts.externalId],
-        set: {
-          name: sql`excluded.name`,
-          iban: sql`excluded.iban`,
-          balanceMinor: sql`excluded.balance_minor`,
-          lastSyncedAt: new Date(),
-        },
-      });
+    for (const account of legacy) {
+      await this.upsertLegacy(account, connectionId, ownerUserId, scope);
+    }
   }
 
   async listByConnection(
@@ -65,6 +51,80 @@ export class DrizzleBankAccountRepository implements BankAccountRepository {
       );
 
     return rows.flatMap((r) => this.toBankAccount(r));
+  }
+
+  private async upsertHashed(
+    accounts: RawBankAccount[],
+    connectionId: BankConnectionId,
+    ownerUserId: UserId,
+    scope: HouseholdScope,
+  ): Promise<void> {
+    await this.db
+      .insert(schema.bankAccounts)
+      .values(accounts.map((a) => this.toRow(a, connectionId, ownerUserId, scope)))
+      .onConflictDoUpdate({
+        target: [schema.bankAccounts.householdId, schema.bankAccounts.identificationHash],
+        set: {
+          connectionId,
+          externalId: sql`excluded.external_id`,
+          providerAccountUid: sql`excluded.provider_account_uid`,
+          name: sql`excluded.name`,
+          iban: sql`excluded.iban`,
+          balanceMinor: sql`excluded.balance_minor`,
+          lastSyncedAt: new Date(),
+        },
+        setWhere: eq(schema.bankAccounts.ownerUserId, ownerUserId),
+      });
+  }
+
+  private async upsertLegacy(
+    account: RawBankAccount,
+    connectionId: BankConnectionId,
+    ownerUserId: UserId,
+    scope: HouseholdScope,
+  ): Promise<void> {
+    // Atomic against the partial unique index on (connection_id, external_id) for legacy rows.
+    await this.db
+      .insert(schema.bankAccounts)
+      .values(this.toRow(account, connectionId, ownerUserId, scope))
+      .onConflictDoUpdate({
+        target: [schema.bankAccounts.connectionId, schema.bankAccounts.externalId],
+        targetWhere: isNull(schema.bankAccounts.identificationHash),
+        set: {
+          name: account.name,
+          iban: account.iban,
+          balanceMinor: account.balanceMinor,
+          lastSyncedAt: new Date(),
+        },
+      });
+  }
+
+  private toRow(
+    a: RawBankAccount,
+    connectionId: BankConnectionId,
+    ownerUserId: UserId,
+    scope: HouseholdScope,
+  ): typeof schema.bankAccounts.$inferInsert {
+    const hash = this.hashOf(a);
+
+    return {
+      id: BankAccountId.of(uuidv7()),
+      householdId: scope.householdId,
+      kind: 'bank',
+      ownerUserId,
+      connectionId,
+      externalId: a.externalId,
+      name: a.name,
+      iban: a.iban,
+      currency: a.currency,
+      balanceMinor: a.balanceMinor,
+      identificationHash: hash,
+      providerAccountUid: hash === null ? null : a.externalId,
+    };
+  }
+
+  private hashOf(a: RawBankAccount): string | null {
+    return a.identificationHash ?? null;
   }
 
   /** Rows of a connection are `bank` rows; the kind check guarantees both keys are set. */

@@ -293,8 +293,10 @@ export const bankAccounts = pgTable(
   (t) => [
     index('bank_accounts_connection_idx').on(t.connectionId),
     index('bank_accounts_household_owner_idx').on(t.householdId, t.ownerUserId),
-    // Kept until BNK-004 supplies identification hashes to upsertAll (its conflict target).
-    uniqueIndex('bank_accounts_external_unique').on(t.connectionId, t.externalId),
+    // Legacy rows (no identification hash) keep the (connection, external id) identity, atomically.
+    uniqueIndex('bank_accounts_legacy_external_unique')
+      .on(t.connectionId, t.externalId)
+      .where(sql`${t.identificationHash} IS NULL`),
     uniqueIndex('bank_accounts_identification_hash_unique').on(t.householdId, t.identificationHash),
     check(
       'bank_accounts_kind_check',

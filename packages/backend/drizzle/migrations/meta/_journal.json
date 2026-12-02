@@ -183,6 +183,13 @@
       "when": 1796218758088,
       "tag": "0025_req-001_google_one_per_user",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796222848918,
+      "tag": "0026_bnk-004_legacy_external_unique_and_currencies",
+      "breakpoints": true
     }
   ]
 }

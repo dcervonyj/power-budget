@@ -46,14 +46,15 @@ export class InitiateBankConnectionUseCase {
     }
 
     const connector = this.registry.resolve(input.provider);
+    const connectionId = BankConnectionId.of(this.ids.next());
     const { consentUrl, externalConsentRef } = await connector.initiateConsent({
+      connectionId,
       userId: input.userId,
       bankId: input.bankId,
       redirectUri: input.redirectUri,
       historyDays: 90,
     });
 
-    const connectionId = BankConnectionId.of(this.ids.next());
     await this.connectionRepo.create({
       id: connectionId,
       householdId: input.householdId,
