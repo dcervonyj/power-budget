@@ -18,6 +18,7 @@ import {
 import type { DispatchNotificationJobPayload } from '../BullMQNotificationDispatchQueue.js';
 
 export const SUBJECT_BY_KIND: Record<NotificationOutboxRow['kind'], string> = {
+  over_budget_warning: 'Budget almost used — Power Budget',
   over_budget: 'Over Budget Alert — Power Budget',
   weekly_digest: 'Your Weekly Budget Summary — Power Budget',
   reconnect_reminder: 'Bank Connection Expiring — Power Budget',

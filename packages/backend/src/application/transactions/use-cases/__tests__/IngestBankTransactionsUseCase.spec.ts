@@ -1,3 +1,4 @@
+import type { OverBudgetEvaluator } from '../../../../domain/notifications/ports.js';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import { IngestBankTransactionsUseCase } from '../IngestBankTransactionsUseCase.js';
@@ -51,6 +52,7 @@ describe('IngestBankTransactionsUseCase', () => {
   let txRepo: ReturnType<typeof createMock<TransactionRepository>>;
   let merchantRules: ReturnType<typeof createMock<SuggestFromMerchantRulesUseCase>>;
   let plannedHints: ReturnType<typeof createMock<SuggestFromPlannedHintsUseCase>>;
+  let overBudget: ReturnType<typeof createMock<OverBudgetEvaluator>>;
   let useCase: IngestBankTransactionsUseCase;
 
   beforeEach(() => {
@@ -60,7 +62,34 @@ describe('IngestBankTransactionsUseCase', () => {
     merchantRules.suggest.mockImplementation((rows) => Promise.resolve([...rows]));
     plannedHints = createMock<SuggestFromPlannedHintsUseCase>();
     plannedHints.suggest.mockImplementation((rows) => Promise.resolve([...rows]));
-    useCase = new IngestBankTransactionsUseCase(txRepo, makeId, merchantRules, plannedHints);
+    overBudget = createMock<OverBudgetEvaluator>();
+    useCase = new IngestBankTransactionsUseCase(
+      txRepo,
+      makeId,
+      merchantRules,
+      plannedHints,
+      overBudget,
+    );
+  });
+
+  it('re-checks the owner’s active plans after a batch was stored', async () => {
+    await useCase.execute({
+      accountId,
+      householdId,
+      ownerUserId,
+      rawTransactions: [makeRawTx({ entryReference: 'ext-1' })],
+    });
+
+    expect(overBudget.evaluateActivePlans).toHaveBeenCalledWith({
+      householdId,
+      userId: ownerUserId,
+    });
+  });
+
+  it('does not re-check plans when nothing was stored', async () => {
+    await useCase.execute({ accountId, householdId, ownerUserId, rawTransactions: [] });
+
+    expect(overBudget.evaluateActivePlans).not.toHaveBeenCalled();
   });
 
   it('writes all booked rows of an account with one insertBankBatch call', async () => {

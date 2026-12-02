@@ -5,6 +5,7 @@ import type {
   PlannedItemRepository,
   AuditLogPort,
 } from '../../../domain/plans/ports.js';
+import type { OverBudgetEvaluator } from '../../../domain/notifications/ports.js';
 import { PlanAccess } from '../../../domain/plans/plan-access.js';
 import { findPlannedItemOfPlan, findVisiblePlan } from '../plan-lookup.js';
 
@@ -22,6 +23,7 @@ export class UpdatePlannedItemUseCase {
     private readonly planRepo: PlanRepository,
     private readonly plannedItemRepo: PlannedItemRepository,
     private readonly auditLog: AuditLogPort,
+    private readonly overBudget: OverBudgetEvaluator,
   ) {}
 
   async execute(input: UpdatePlannedItemInput): Promise<PlannedItem> {
@@ -44,6 +46,8 @@ export class UpdatePlannedItemUseCase {
       subjectType: 'PlannedItem',
       subjectId: input.itemId,
     });
+
+    await this.overBudget.evaluatePlan({ planId: plan.id, householdId: input.householdId });
 
     return updated;
   }

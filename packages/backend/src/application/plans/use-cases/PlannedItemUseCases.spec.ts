@@ -8,6 +8,7 @@ import type {
   PlannedItemVersionRepository,
 } from '../../../domain/plans/ports.js';
 import type { PlannedItemVersion } from '../../../domain/plans/entities.js';
+import type { OverBudgetEvaluator } from '../../../domain/notifications/ports.js';
 import type { CategoryRepository } from '../../../domain/categories/ports.js';
 import {
   CATEGORY,
@@ -127,8 +128,10 @@ describe('AddPlannedItemUseCase', () => {
 });
 
 describe('UpdatePlannedItemUseCase', () => {
+  const overBudget = createMock<OverBudgetEvaluator>();
+
   function useCase(): UpdatePlannedItemUseCase {
-    return new UpdatePlannedItemUseCase(planRepo, itemRepo, auditLog);
+    return new UpdatePlannedItemUseCase(planRepo, itemRepo, auditLog, overBudget);
   }
 
   const input = {
@@ -163,6 +166,16 @@ describe('UpdatePlannedItemUseCase', () => {
       subjectType: 'PlannedItem',
       subjectId: ITEM,
     });
+  });
+
+  it('re-checks the over-budget thresholds of the plan after the amount changed', async () => {
+    planRepo.findById.mockResolvedValue(makePlan());
+    itemRepo.findById.mockResolvedValue(makeItem());
+    itemRepo.update.mockResolvedValue(makeItem({ amount: AMOUNT }));
+
+    await useCase().execute(input);
+
+    expect(overBudget.evaluatePlan).toHaveBeenCalledWith({ planId: PLAN, householdId: HH });
   });
 
   it('rejects an item of another plan', async () => {

@@ -1,3 +1,4 @@
+import { noopOverBudgetEvaluator } from '../doubles/NoopOverBudgetEvaluator.js';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import { uuidv7 } from 'uuidv7';
@@ -90,6 +91,7 @@ describe('Integration: bank ingest edge cases (CLN-039)', () => {
         new DrizzlePlannedItemResolver(db),
       ),
       new SuggestFromPlannedHintsUseCase(new DrizzlePlannedHintReader(db)),
+      noopOverBudgetEvaluator,
     );
   });
 

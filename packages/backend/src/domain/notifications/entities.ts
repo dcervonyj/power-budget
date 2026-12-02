@@ -9,7 +9,12 @@ import type {
 import type { LocaleCode } from '../auth/entities.js';
 
 export type NotificationKind =
-  'over_budget' | 'weekly_digest' | 'reconnect_reminder' | 'magic_link' | 'household_invite';
+  | 'over_budget_warning'
+  | 'over_budget'
+  | 'weekly_digest'
+  | 'reconnect_reminder'
+  | 'magic_link'
+  | 'household_invite';
 
 /**
  * Payload keys that carry a secret (a sign-in link or its raw token). They are
@@ -56,10 +61,18 @@ export interface NewAddressNotification {
   readonly payload: Record<string, unknown>;
 }
 
+/** Percent of a planned item's amount at which an over-budget email is sent (PRODUCT §4.10). */
+export const OVER_BUDGET_WARNING_PERCENT = 80;
+export const OVER_BUDGET_EXCEEDED_PERCENT = 100;
+
+/** `over_budget_warning` is sent at 80 %, `over_budget` at 100 % (the email text says "exceeded"). */
 export interface OverBudgetPayload {
   readonly name: string;
   readonly category: string;
+  /** Spent so far, major units ("1234.50"). */
   readonly amount: string;
+  readonly planned: string;
+  readonly percent: number;
   readonly planName: string;
   readonly currency: string;
 }

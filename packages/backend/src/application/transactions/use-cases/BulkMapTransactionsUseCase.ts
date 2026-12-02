@@ -9,6 +9,7 @@ import type {
   MappingRepository,
   TransactionRepository,
 } from '../../../domain/transactions/ports.js';
+import type { OverBudgetEvaluator } from '../../../domain/notifications/ports.js';
 import type { LearnMerchantRuleUseCase } from '../../categorisation/LearnMerchantRuleUseCase.js';
 import {
   PlannedItemNotFoundError,
@@ -28,6 +29,7 @@ export class BulkMapTransactionsUseCase {
     private readonly transactionRepo: TransactionRepository,
     private readonly mappingRepo: MappingRepository,
     private readonly merchantMemory: LearnMerchantRuleUseCase,
+    private readonly overBudget: OverBudgetEvaluator,
   ) {}
 
   /**
@@ -55,6 +57,7 @@ export class BulkMapTransactionsUseCase {
     for (const mapping of mappings) {
       await this.learn(mapping, input, scope);
     }
+    await this.overBudget.evaluatePlan({ planId: input.planId, householdId: input.householdId });
   }
 
   private plannedItemIdOf(raw: string): PlannedItemId {

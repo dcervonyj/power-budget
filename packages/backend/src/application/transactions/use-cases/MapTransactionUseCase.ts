@@ -4,6 +4,7 @@ import type {
   MappingRepository,
   TransferRepository,
 } from '../../../domain/transactions/ports.js';
+import type { OverBudgetEvaluator } from '../../../domain/notifications/ports.js';
 import type { LearnMerchantRuleUseCase } from '../../categorisation/LearnMerchantRuleUseCase.js';
 import {
   TransactionNotFoundError,
@@ -24,6 +25,7 @@ export class MapTransactionUseCase {
     private readonly mappingRepo: MappingRepository,
     private readonly transferRepo: TransferRepository,
     private readonly merchantMemory: LearnMerchantRuleUseCase,
+    private readonly overBudget: OverBudgetEvaluator,
   ) {}
 
   async execute(input: MapTransactionInput): Promise<void> {
@@ -49,6 +51,7 @@ export class MapTransactionUseCase {
         by: input.by,
         householdId: input.householdId,
       });
+      await this.overBudget.evaluatePlan({ planId: input.planId, householdId: input.householdId });
     }
   }
 }

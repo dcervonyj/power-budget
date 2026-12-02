@@ -1,3 +1,4 @@
+import type { OverBudgetEvaluator } from '../../../../domain/notifications/ports.js';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import { MapTransactionUseCase } from '../MapTransactionUseCase.js';
@@ -36,6 +37,7 @@ describe('MapTransactionUseCase', () => {
   let mappingRepo: ReturnType<typeof createMock<MappingRepository>>;
   let transferRepo: ReturnType<typeof createMock<TransferRepository>>;
   let merchantMemory: ReturnType<typeof createMock<LearnMerchantRuleUseCase>>;
+  let overBudget: ReturnType<typeof createMock<OverBudgetEvaluator>>;
   let useCase: MapTransactionUseCase;
 
   beforeEach(() => {
@@ -43,7 +45,14 @@ describe('MapTransactionUseCase', () => {
     mappingRepo = createMock<MappingRepository>();
     transferRepo = createMock<TransferRepository>();
     merchantMemory = createMock<LearnMerchantRuleUseCase>();
-    useCase = new MapTransactionUseCase(txRepo, mappingRepo, transferRepo, merchantMemory);
+    overBudget = createMock<OverBudgetEvaluator>();
+    useCase = new MapTransactionUseCase(
+      txRepo,
+      mappingRepo,
+      transferRepo,
+      merchantMemory,
+      overBudget,
+    );
   });
 
   it('throws TransactionNotFoundError when transaction does not exist', async () => {
@@ -67,6 +76,15 @@ describe('MapTransactionUseCase', () => {
     await useCase.execute(baseInput);
 
     expect(mappingRepo.set).toHaveBeenCalledWith(txId, plannedItemId, userId, { householdId });
+  });
+
+  it('re-checks the over-budget thresholds of the plan after mapping to a planned item', async () => {
+    txRepo.findOwnedById.mockResolvedValue(fakeTx);
+    transferRepo.findByTransaction.mockResolvedValue(null);
+
+    await useCase.execute(baseInput);
+
+    expect(overBudget.evaluatePlan).toHaveBeenCalledWith({ planId, householdId });
   });
 
   it('teaches merchant memory when it maps to a planned item', async () => {

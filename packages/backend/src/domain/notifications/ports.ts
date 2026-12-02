@@ -1,4 +1,4 @@
-import type { NotificationEventId, HouseholdId, UserId } from '@power-budget/core';
+import type { NotificationEventId, HouseholdId, PlanId, UserId } from '@power-budget/core';
 import type {
   ExpiringConnectionRow,
   HouseholdMemberRow,
@@ -51,6 +51,7 @@ export interface NotificationRepository {
    */
   claimForDispatch(id: NotificationEventId): Promise<NotificationClaim | null>;
   listAllHouseholdMembers(): Promise<HouseholdMemberRow[]>;
+  listMembersOfHousehold(householdId: HouseholdId): Promise<HouseholdMemberRow[]>;
   findExpiringConnections(thresholdDate: Date): Promise<ExpiringConnectionRow[]>;
   setEmailBouncing(email: string): Promise<void>;
   findUserById(
@@ -94,4 +95,21 @@ export interface WeeklyDigestRun {
     readonly householdId: HouseholdId;
     readonly userId: UserId;
   }): Promise<WeeklyDigestSummary | null>;
+}
+
+/**
+ * Re-checks planned items against the 80 % and 100 % over-budget thresholds after
+ * their actuals changed, and queues the emails. Never throws: a failed check must
+ * not fail the change that triggered it.
+ */
+export interface OverBudgetEvaluator {
+  evaluatePlan(input: {
+    readonly planId: PlanId;
+    readonly householdId: HouseholdId;
+  }): Promise<void>;
+  /** The user's active plans (household plans and their own personal plans) covering today. */
+  evaluateActivePlans(input: {
+    readonly householdId: HouseholdId;
+    readonly userId: UserId;
+  }): Promise<void>;
 }

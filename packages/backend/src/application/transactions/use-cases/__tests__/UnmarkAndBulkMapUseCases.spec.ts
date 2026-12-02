@@ -1,3 +1,4 @@
+import type { OverBudgetEvaluator } from '../../../../domain/notifications/ports.js';
 import { describe, it, expect } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import { HouseholdId, PlanId, PlannedItemId, TransactionId, UserId } from '@power-budget/core';
@@ -73,6 +74,7 @@ describe('BulkMapTransactionsUseCase', () => {
       txRepo,
       mappingRepo,
       createMock<LearnMerchantRuleUseCase>(),
+      createMock<OverBudgetEvaluator>(),
     ).execute(input);
 
     expect(txRepo.findOwnedIds).toHaveBeenCalledWith([TX_1, TX_2], USER, scope);
@@ -88,7 +90,12 @@ describe('BulkMapTransactionsUseCase', () => {
     txRepo.findOwnedIds.mockResolvedValue([TX_1, TX_2]);
     txRepo.findById.mockImplementation(async (id) => (id === TX_1 ? tx1 : tx2));
 
-    await new BulkMapTransactionsUseCase(txRepo, mappingRepo, memory).execute({
+    await new BulkMapTransactionsUseCase(
+      txRepo,
+      mappingRepo,
+      memory,
+      createMock<OverBudgetEvaluator>(),
+    ).execute({
       ...input,
       mappings: input.mappings.slice(0, 2),
     });
@@ -115,7 +122,12 @@ describe('BulkMapTransactionsUseCase', () => {
     txRepo.findOwnedIds.mockResolvedValue([TX_1, TX_2]);
     txRepo.findById.mockRejectedValue(new Error('boom'));
 
-    await new BulkMapTransactionsUseCase(txRepo, mappingRepo, memory).execute(input);
+    await new BulkMapTransactionsUseCase(
+      txRepo,
+      mappingRepo,
+      memory,
+      createMock<OverBudgetEvaluator>(),
+    ).execute(input);
 
     expect(mappingRepo.bulkSet).toHaveBeenCalledWith(input.mappings, USER, scope);
     expect(memory.learnFromMapping).not.toHaveBeenCalled();
@@ -131,6 +143,7 @@ describe('BulkMapTransactionsUseCase', () => {
         txRepo,
         mappingRepo,
         createMock<LearnMerchantRuleUseCase>(),
+        createMock<OverBudgetEvaluator>(),
       ).execute(input),
     ).rejects.toThrow(TransactionNotFoundError);
     expect(mappingRepo.bulkSet).not.toHaveBeenCalled();
@@ -144,6 +157,7 @@ describe('BulkMapTransactionsUseCase', () => {
       txRepo,
       mappingRepo,
       createMock<LearnMerchantRuleUseCase>(),
+      createMock<OverBudgetEvaluator>(),
     ).execute({ ...input, mappings: [] });
 
     expect(txRepo.findOwnedIds).not.toHaveBeenCalled();
