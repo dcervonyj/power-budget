@@ -30,7 +30,7 @@ services:
         value: 'true'
       # Exact origins only; localhost is for local .env files, never a deployment.
       - key: CORS_ORIGINS
-        value: 'https://power-budget.pages.dev,*.power-budget.pages.dev'
+        value: 'https://app.power-budget.com,https://power-budget.pages.dev,*.power-budget.pages.dev'
       # Required: the API refuses to boot without a JWT_SECRET of >= 32 bytes.
       # Render generates a random 256-bit base64 value (44 bytes) once.
       - key: JWT_SECRET
@@ -61,12 +61,19 @@ services:
       - key: RESEND_API_KEY
         sync: false
       # Optional sender, e.g. "Power Budget <noreply@your-verified-domain>". The domain
-      # must be verified in Resend. Default: Power Budget <noreply@powerbudget.app>.
+      # must be verified in Resend. Default: Power Budget <noreply@power-budget.com>.
       - key: EMAIL_FROM
         sync: false
       # Web app origin used in email links (magic-link sign-in, invites).
       - key: APP_BASE_URL
-        value: 'https://power-budget.pages.dev'
+        value: 'https://app.power-budget.com'
+      # Enable Banking: application id, and the path of the private key mounted as a Render secret file.
+      - key: EB_APP_ID
+        sync: false
+      - key: EB_PRIVATE_KEY_PATH
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
       - key: SENTRY_DSN
         sync: false
       - key: GOCARDLESS_SECRET_ID

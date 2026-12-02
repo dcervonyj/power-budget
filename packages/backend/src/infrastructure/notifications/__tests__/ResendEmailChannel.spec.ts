@@ -66,6 +66,10 @@ describe('resolveEmailConfig (worker boot check)', () => {
     });
   });
 
+  it('defaults the sender to the power-budget.com domain', () => {
+    expect(DEFAULT_EMAIL_FROM).toBe('Power Budget <noreply@power-budget.com>');
+  });
+
   it('uses RESEND_API_KEY and EMAIL_FROM when set', () => {
     expect(
       resolveEmailConfig({

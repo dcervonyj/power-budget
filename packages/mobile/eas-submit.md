@@ -37,4 +37,4 @@ IDs; they are deliberately not invented here.
 ## API URL
 
 Builds read `EXPO_PUBLIC_API_URL` (set per profile in `eas.json`; `.env` locally). Unset, dev
-builds use `http://localhost:3000` and all others `https://power-budget-api-eu.onrender.com`.
+builds use `http://localhost:3000` and all others `https://api.power-budget.com`.

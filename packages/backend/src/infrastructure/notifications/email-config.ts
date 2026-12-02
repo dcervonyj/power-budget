@@ -1,4 +1,4 @@
-export const DEFAULT_EMAIL_FROM = 'Power Budget <noreply@powerbudget.app>';
+export const DEFAULT_EMAIL_FROM = 'Power Budget <noreply@power-budget.com>';
 
 /** Deployed environments, where a worker without an email key would drop every notification. */
 const ENVIRONMENTS_THAT_SEND_EMAIL: readonly string[] = ['production', 'staging'];

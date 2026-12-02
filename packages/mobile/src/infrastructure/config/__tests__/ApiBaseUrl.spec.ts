@@ -14,7 +14,7 @@ describe('resolveApiBaseUrl', () => {
 
   it('defaults to the hosted EU API for non-development builds', () => {
     expect(resolveApiBaseUrl(undefined, false)).toBe(PRODUCTION_API_BASE_URL);
-    expect(PRODUCTION_API_BASE_URL).toBe('https://power-budget-api-eu.onrender.com');
+    expect(PRODUCTION_API_BASE_URL).toBe('https://api.power-budget.com');
   });
 
   it('defaults to the local API in development', () => {
