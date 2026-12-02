@@ -1,0 +1,60 @@
+{
+  "aspsps": [
+    {
+      "name": "Example Bank One",
+      "country": "PL",
+      "logo": "https://example.test/one.png",
+      "psu_types": ["business", "personal"],
+      "auth_methods": [
+        {
+          "psu_type": "business",
+          "approach": "REDIRECT",
+          "hidden_method": false
+        },
+        {
+          "psu_type": "personal",
+          "approach": "REDIRECT",
+          "hidden_method": false
+        }
+      ],
+      "maximum_consent_validity": 15552000,
+      "beta": true
+    },
+    {
+      "name": "Example Wallet",
+      "country": "PL",
+      "logo": "https://example.test/two.png",
+      "psu_types": ["personal", "business"],
+      "auth_methods": [
+        {
+          "psu_type": "personal",
+          "approach": "REDIRECT",
+          "hidden_method": false
+        },
+        {
+          "psu_type": "business",
+          "approach": "REDIRECT",
+          "hidden_method": false
+        }
+      ],
+      "maximum_consent_validity": 15552000,
+      "beta": false
+    },
+    {
+      "name": "Example Bank Headers",
+      "country": "PL",
+      "logo": "https://example.test/three.png",
+      "psu_types": ["personal"],
+      "auth_methods": [
+        {
+          "psu_type": "personal",
+          "approach": "REDIRECT",
+          "hidden_method": false
+        }
+      ],
+      "maximum_consent_validity": 7776000,
+      "beta": false,
+      "required_psu_headers": ["Psu-Ip-Address", "Psu-User-Agent"]
+    }
+  ]
+}

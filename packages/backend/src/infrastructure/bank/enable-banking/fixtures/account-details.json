@@ -1,0 +1,35 @@
+{
+  "account_id": {
+    "iban": "PL00000000000000000000000001",
+    "other": null
+  },
+  "all_account_ids": [
+    {
+      "identification": "PL00000000000000000000000001",
+      "scheme_name": "IBAN",
+      "issuer": null
+    }
+  ],
+  "account_servicer": {
+    "bic_fi": "EXAMPLEXXX",
+    "clearing_system_member_id": null,
+    "name": "Example Bank One"
+  },
+  "name": "Anon Account",
+  "details": null,
+  "usage": "PRIV",
+  "cash_account_type": "CACC",
+  "product": null,
+  "currency": "PLN",
+  "psu_status": null,
+  "credit_limit": null,
+  "legal_age": null,
+  "postal_address": null,
+  "uid": "00000000-0000-4000-8000-0000000000c1",
+  "identification_hash": "hash-00000000-0000-4000-8000-0000000000c1",
+  "identification_hashes": [
+    "hash-00000000-0000-4000-8000-0000000000c1",
+    "alt-1-00000000-0000-4000-8000-0000000000c1",
+    "alt-2-00000000-0000-4000-8000-0000000000c1"
+  ]
+}

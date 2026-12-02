@@ -33,6 +33,10 @@ export interface AppConfig {
   readonly gocardlessSecretId: string;
   /** @deprecated GoCardless is legacy; removed with BNK-008. */
   readonly gocardlessSecretKey: string;
+  /** Enable Banking application id (`EB_APP_ID`, the JWT `kid`); null when unset. */
+  readonly enableBankingAppId: string | null;
+  /** Path of the Enable Banking private key (`EB_PRIVATE_KEY_PATH`); the file is read only by the client factory. */
+  readonly enableBankingPrivateKeyPath: string | null;
   readonly sentryDsn: string | null;
   readonly sentryRelease: string | null;
 }
@@ -143,6 +147,8 @@ export function parseAppConfig(env: AppEnv, role: AppRole): AppConfig {
     wiseApiBaseUrl,
     gocardlessSecretId: secret(env['GOCARDLESS_SECRET_ID']) ?? '',
     gocardlessSecretKey: secret(env['GOCARDLESS_SECRET_KEY']) ?? '',
+    enableBankingAppId: text(env['EB_APP_ID']),
+    enableBankingPrivateKeyPath: text(env['EB_PRIVATE_KEY_PATH']),
     sentryDsn: text(env['SENTRY_DSN']),
     sentryRelease: text(env['SENTRY_RELEASE']),
   };
