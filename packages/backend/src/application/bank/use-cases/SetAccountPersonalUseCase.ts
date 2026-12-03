@@ -2,7 +2,10 @@ import type { BankAccountId, HouseholdId, UserId } from '@power-budget/core';
 import type { Account } from '../../../domain/bank/entities.js';
 import { AccountNotFoundError } from '../../../domain/bank/errors.js';
 import type { AccountRepository } from '../../../domain/bank/ports.js';
-import type { OverBudgetEvaluator } from '../../../domain/notifications/ports.js';
+import type {
+  OverBudgetEvaluator,
+  PendingOverBudgetEmails,
+} from '../../../domain/notifications/ports.js';
 
 export interface SetAccountPersonalInput {
   readonly userId: UserId;
@@ -14,12 +17,14 @@ export interface SetAccountPersonalInput {
 /**
  * ACC-001: the owner marks one of their accounts personal, or shares it again. Totals are
  * computed on read, so the change applies to every period at once (past ones included).
- * The household's plans are then re-checked: sharing an account again can push a shared
+ * Over-budget emails still queued are dropped (their amounts predate the change) and the
+ * household's plans are then re-checked: sharing an account again can push a shared
  * plan over a threshold. A partner's account answers "not found".
  */
 export class SetAccountPersonalUseCase {
   constructor(
     private readonly accountRepo: AccountRepository,
+    private readonly pendingEmails: PendingOverBudgetEmails,
     private readonly overBudget: OverBudgetEvaluator,
   ) {}
 
@@ -33,6 +38,8 @@ export class SetAccountPersonalUseCase {
     if (account === null) {
       throw new AccountNotFoundError();
     }
+    // Emails queued before the change carry the old amounts: drop them, the re-check queues fresh ones.
+    await this.pendingEmails.discardForHousehold(input.householdId);
     await this.overBudget.evaluateHousehold({ householdId: input.householdId });
 
     return account;

@@ -49,6 +49,18 @@ export class DrizzleNotificationRepository implements NotificationRepository {
     return rows.map((r) => this.toEntity(r));
   }
 
+  async discardForHousehold(householdId: HouseholdId): Promise<void> {
+    await this.db
+      .delete(schema.notificationsOutbox)
+      .where(
+        and(
+          eq(schema.notificationsOutbox.householdId, householdId),
+          inArray(schema.notificationsOutbox.kind, ['over_budget_warning', 'over_budget']),
+          this.isPending(),
+        ),
+      );
+  }
+
   async claimForDispatch(id: string): Promise<NotificationClaim | null> {
     // The row lock only spans this short transaction (attempt count plus the
     // recipient read); the send runs after the commit and holds no connection.

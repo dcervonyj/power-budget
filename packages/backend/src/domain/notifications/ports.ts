@@ -66,6 +66,15 @@ export interface NotificationRepository {
   ): Promise<{ email: string; displayName: string; locale: string; emailBouncing: boolean } | null>;
 }
 
+/**
+ * Drops the over-budget emails of a household that are queued but not sent. Their text
+ * carries amounts computed before the change that triggered the drop (ACC-001: marking an
+ * account personal), so they must not reach the other members; the re-check queues new ones.
+ */
+export interface PendingOverBudgetEmails {
+  discardForHousehold(householdId: HouseholdId): Promise<void>;
+}
+
 /** Schedules the delivery of one outbox row (BullMQ in production). */
 export interface NotificationDispatchQueue {
   schedule(outboxId: NotificationEventId): Promise<void>;

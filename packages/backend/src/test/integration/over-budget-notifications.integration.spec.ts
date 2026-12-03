@@ -305,7 +305,11 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
       },
     );
     saveSettings = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, evaluator);
-    setAccountPersonal = new SetAccountPersonalUseCase(new DrizzleAccountRepository(db), evaluator);
+    setAccountPersonal = new SetAccountPersonalUseCase(
+      new DrizzleAccountRepository(db),
+      notificationRepo,
+      evaluator,
+    );
     saveWithFailingCheck = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, {
       ...evaluator,
       evaluateHousehold: async () => false,
@@ -706,6 +710,24 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     expect(sent.map((mail) => mail.to).sort()).toEqual(
       [`ann-${F.ann}@example.com`, `ann-${F.ann}@example.com`, `bob-${F.bob}@example.com`].sort(),
     );
+  });
+
+  it('ACC-001: marking the account personal drops household emails queued earlier, so the partner never gets its amounts', async () => {
+    await bulkMapAs(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent);
+    // Control: the email for the household plan is queued (not sent yet) before the toggle.
+    expect((await outboxKinds()).length).toBeGreaterThan(0);
+
+    await asHousehold(() =>
+      setAccountPersonal.execute({
+        userId: F.ann,
+        householdId: F.householdId,
+        accountId: F.accountId,
+        isPersonal: true,
+      }),
+    );
+
+    expect(await outboxKinds()).toEqual([]);
+    expect(await dispatchPending()).toHaveLength(0);
   });
 
   it('positive control: without the evaluator wiring no email is queued', async () => {
