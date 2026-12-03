@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Logger } from '@nestjs/common';
 import { createRootLogger, PinoNestLogger, requestContext } from '../app-logger.js';
+import { resolve } from 'node:path';
 import { errorStackFrames, scrubLogText } from '../log-fields.js';
 
 const JWT_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIwMTkwMDAwMCJ9.c2lnbmF0dXJlLXNpZ25hdHVyZQ';
@@ -19,6 +20,8 @@ function capture(level: 'info' | 'trace' = 'info') {
 
   return { lines, logger: new PinoNestLogger(root) };
 }
+
+const SRC = resolve(__dirname, '../../..');
 
 describe('PinoNestLogger', () => {
   it('writes one JSON line with service, level, time, context and message', () => {
@@ -109,7 +112,7 @@ describe('PinoNestLogger', () => {
     expect(JSON.stringify(lines)).not.toMatch(/Kowalski|BLIK|flat rent/);
     expect(lines[0]).toMatchObject({ msg: 'Error', err: { errType: 'Error' } });
     expect(JSON.stringify(lines[0]?.['err'])).not.toContain(description);
-    expect(lines[1]?.['stack']).toBe('    at handler (file.js:1:1)');
+    expect(lines[1]).not.toHaveProperty('stack');
     expect(lines[2]).not.toHaveProperty('reason');
     expect(lines[2]).toMatchObject({ errType: 'Error' });
     expect(lines[3]).toMatchObject({ reason: 'recipient_not_found' });
@@ -121,19 +124,15 @@ describe('PinoNestLogger', () => {
       'Error: payment failed',
       'at BLIK payment to Jan Kowalski',
       '    at BLIK payment to Jan Kowalski for flat rent',
-      '    at handler (/app/dist/file.js:10:5)',
-      '    at async run (file:///app/dist/run.js:3:9)',
-      '    at /app/dist/main.js:1:1',
+      `    at handler (${SRC}/file.js:10:5)`,
+      `    at async run (file://${SRC}/run.js:3:9)`,
+      `    at ${SRC}/main.js:1:1`,
     ].join('\n');
 
     logger.error('failed', stack, 'Ctx');
 
     expect(lines[0]?.['stack']).toBe(
-      [
-        '    at handler (/app/dist/file.js:10:5)',
-        '    at async run (file:///app/dist/run.js:3:9)',
-        '    at /app/dist/main.js:1:1',
-      ].join('\n'),
+      ['    at app/file.js:10:5', '    at app/run.js:3:9', '    at app/main.js:1:1'].join('\n'),
     );
     expect(JSON.stringify(lines)).not.toMatch(/Kowalski|BLIK/);
   });
@@ -156,10 +155,10 @@ describe('PinoNestLogger', () => {
   it('never takes a stack for the context when the caller passes no context', () => {
     const { lines, logger } = capture();
 
-    logger.error('failed', 'Error: BLIK to Jan Kowalski\n    at handler (/app/file.js:1:2)');
+    logger.error('failed', `Error: BLIK to Jan Kowalski\n    at handler (${SRC}/file.js:1:2)`);
 
     expect(lines[0]).not.toHaveProperty('context');
-    expect(lines[0]?.['stack']).toBe('    at handler (/app/file.js:1:2)');
+    expect(lines[0]?.['stack']).toBe('    at app/file.js:1:2');
     expect(JSON.stringify(lines)).not.toMatch(/Kowalski|BLIK/);
   });
 

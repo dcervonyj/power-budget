@@ -2,6 +2,7 @@ import { FX_PIVOT_CURRENCY } from '@power-budget/core';
 import type { CurrencyCode, IsoDate } from '@power-budget/core';
 import type { FxRateProvider, FxRateRepository, NewFxRate } from '../../../domain/fx/index.js';
 import { FX_REQUIRED_QUOTES } from '../../../domain/fx/index.js';
+import { errorType } from '../../../domain/observability/error-types.js';
 
 export interface FxIngestResult {
   readonly date: IsoDate;
@@ -71,7 +72,7 @@ export class IngestDailyFxRatesUseCase {
     try {
       return { rates: await provider.fetchForDate(date), warnings: [] };
     } catch (err) {
-      const reason = err instanceof Error ? err.name : typeof err;
+      const reason = errorType(err);
 
       return { rates: [], warnings: [`${role} FX provider failed for ${date}: ${reason}`] };
     }

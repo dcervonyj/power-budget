@@ -5,6 +5,7 @@ import type {
 } from '../../domain/categorisation/ports.js';
 import { merchantRuleKeysOf } from '../../domain/categorisation/merchant-rule-keys.js';
 import type { Transaction } from '../../domain/transactions/entities.js';
+import { errorType } from '../../domain/observability/error-types.js';
 
 export interface LearnFromMappingInput {
   readonly transaction: Transaction;
@@ -33,9 +34,7 @@ export class LearnMerchantRuleUseCase {
     try {
       await this.learn(input);
     } catch (error) {
-      this.warn(
-        `Merchant memory skipped for ${input.transaction.id}: ${error instanceof Error ? error.name : typeof error}`,
-      );
+      this.warn(`Merchant memory skipped for ${input.transaction.id}: ${errorType(error)}`);
     }
   }
 

@@ -3,11 +3,16 @@ import type { LoggerService } from '@nestjs/common';
 import { pino, type DestinationStream, type Logger as PinoLogger } from 'pino';
 import {
   allowedLogFields,
+  errorCode,
   errorStackFrames,
+  errorType,
   isLogContext,
   scrubLogText,
   stackFrames,
 } from './log-fields.js';
+
+/** The line text when a stack accompanies the message: the message is then an error's free text. */
+const UNHANDLED_ERROR_TEXT = 'unhandled_error';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -53,7 +58,8 @@ export function createRootLogger(options: RootLoggerOptions): PinoLogger {
  * message keeps its allow-listed fields only, and its `event` is the line's message.
  */
 export class PinoNestLogger implements LoggerService {
-  constructor(private readonly root: PinoLogger) {}
+  /** `root` is public so the HTTP adapter shares the same pino instance. */
+  constructor(readonly root: PinoLogger) {}
 
   log(message: unknown, ...optionalParams: unknown[]): void {
     this.write('info', message, optionalParams);
@@ -90,12 +96,13 @@ export class PinoNestLogger implements LoggerService {
     const context = last !== undefined && isLogContext(last) ? last : undefined;
     const stackText = level === 'error' || level === 'fatal' ? texts.find(isNotContext) : undefined;
     const stack = stackText === undefined ? '' : stackFrames(stackText);
+    const text = stackText === undefined ? this.textOf(message) : UNHANDLED_ERROR_TEXT;
     const fields = {
       ...(context === undefined ? {} : { context }),
       ...(stack === '' ? {} : { stack }),
       ...this.fieldsOf(message),
     };
-    this.root[level](fields, this.textOf(message));
+    this.root[level](fields, text);
   }
 
   private fieldsOf(message: unknown): Record<string, unknown> {
@@ -111,7 +118,7 @@ export class PinoNestLogger implements LoggerService {
 
   private textOf(message: unknown): string {
     if (message instanceof Error) {
-      return message.name;
+      return errorType(message);
     }
     if (isRecord(message)) {
       const event = message['event'];
@@ -138,8 +145,11 @@ function serializeError(err: unknown): Record<string, string> {
     return { errType: typeof err };
   }
 
+  const code = errorCode(err);
+
   return {
-    errType: err.name,
+    errType: errorType(err),
+    ...(code === undefined ? {} : { errCode: code }),
     ...(err.stack === undefined ? {} : { stack: errorStackFrames(err) }),
   };
 }

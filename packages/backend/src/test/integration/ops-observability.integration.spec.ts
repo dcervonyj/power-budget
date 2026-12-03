@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
+import { createMock } from '@golevelup/ts-vitest';
+import type { LoggerService } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { OpsMetrics } from '../../domain/observability/ports.js';
 import { OPS_METRICS } from '../../infrastructure/observability/ObservabilityModule.js';
 import { setEmbeddedWorkerState } from '../../infrastructure/observability/worker-status.js';
-import { startApiServer } from '../../bootstrap/embedded-worker.js';
+import { bootstrapApi } from '../../bootstrap/api-bootstrap.js';
 import { createTestApp } from './app.js';
 import { ISO_UTC_PATTERN } from './test-helpers.js';
 import { resetState, startContainers, stopContainers } from './setup.js';
@@ -42,23 +44,26 @@ describe('Ops observability (real app, Postgres, Redis)', () => {
       'boot sequence, START_WORKER=%s: the probe the moment the port opens answers %s (worker check %s: starting)',
       async (startWorker, status, worker) => {
         const atListen: { statusCode?: number; worker?: unknown } = {};
-        const listening = {
-          listen: async () => {
-            const res = await app.inject({ method: 'GET', url: '/health/ready' });
-            atListen.statusCode = res.statusCode;
-            atListen.worker = res.json().checks.worker;
-          },
-        };
-        const deps = {
-          boot: () => Promise.reject(new Error('worker boot is not under test')),
-          log: () => undefined,
-          workersRunning: () => true,
-          report: setEmbeddedWorkerState,
-        };
+        const logger = createMock<LoggerService>();
+        const config = { port: 4100, startWorker };
 
-        await startApiServer(listening, 0, { startWorker }, deps, { log: () => undefined }).catch(
-          () => false,
-        );
+        await bootstrapApi({
+          loadConfig: () => config,
+          initObservability: () => logger,
+          createApp: async () => ({
+            listen: async () => {
+              const res = await app.inject({ method: 'GET', url: '/health/ready' });
+              atListen.statusCode = res.statusCode;
+              atListen.worker = res.json().checks.worker;
+            },
+          }),
+          workerDeps: () => ({
+            boot: () => Promise.reject(new Error('worker boot is not under test')),
+            log: () => undefined,
+            workersRunning: () => true,
+            report: setEmbeddedWorkerState,
+          }),
+        }).catch(() => false);
 
         expect(atListen).toEqual({ statusCode: status, worker });
       },

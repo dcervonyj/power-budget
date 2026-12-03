@@ -246,7 +246,7 @@ describe('SentryExceptionFilter', () => {
     filter.catch('Coffee at Dr Smith 12.50', host);
 
     expect(logged).toHaveBeenCalledExactlyOnceWith(
-      { event: 'unhandled_exception', errType: 'string' },
+      { event: 'unhandled_exception', errType: 'Error' },
       undefined,
     );
   });

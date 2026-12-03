@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { LOGGABLE_ERROR_TYPES } from '../../domain/observability/error-types.js';
 /**
  * The only structured fields a log line may carry (OPS-001). Anything else is dropped, so a
  * new field needs a deliberate entry here. No user data: no email, name, IBAN, amount, token
@@ -26,6 +28,7 @@ export const ALLOWED_LOG_FIELDS: ReadonlySet<string> = new Set([
   'windowHours',
   'count',
   'errType',
+  'errCode',
 ]);
 
 const MAX_STRING_LENGTH = 1000;
@@ -69,37 +72,66 @@ export function scrubLogText(text: string): string {
     : scrubbed;
 }
 
-/** One V8 frame: `    at fn (file:1:2)`, `    at async fn (file:1:2)` or `    at file:1:2`. No other text fits. */
-const STACK_FRAME =
-  /^\s+at (?:(async )?([\w$.<>[\]]+(?: \[as [\w$]+\])?) \((\S+:\d+:\d+)\)|(\S+:\d+:\d+))$/;
+/** Where a stack frame may point: the app's own `src`/`dist/src` tree, `node_modules`, `node:` builtins. */
+const APP_ROOT = resolve(__dirname, '../..');
+const PATH_TAIL = /^[\w@.+/-]+$/;
+const FRAME_LOCATION = /^\s+at\s.*?([^\s()]+):(\d+):(\d+)\)?$/;
 
 /**
- * Only well-formed frames, rebuilt from their parts. A stack starts with the error message
- * (free text, possibly many lines, any of which may begin with `at `); a line that is not
- * exactly one frame is dropped, and the message is never copied.
+ * A path a frame may carry: under a known root, only safe characters (no space, so no sentence),
+ * no `..`. Anything else is not logged. The result is relative to its root.
+ */
+export function safeFramePath(raw: string): string | undefined {
+  const path = raw.replace(/^file:\/\//, '');
+  const modules = path.lastIndexOf('/node_modules/');
+  const tail = tailUnderRoot(path, modules);
+  const safe = tail !== undefined && PATH_TAIL.test(tail) && !tail.includes('..');
+
+  return safe ? tail : undefined;
+}
+
+function tailUnderRoot(path: string, modulesAt: number): string | undefined {
+  if (path.startsWith('node:')) {
+    return path;
+  }
+  if (modulesAt >= 0) {
+    return `node_modules/${path.slice(modulesAt + '/node_modules/'.length)}`;
+  }
+
+  return path.startsWith(`${APP_ROOT}/`) ? `app/${path.slice(APP_ROOT.length + 1)}` : undefined;
+}
+
+/**
+ * Frames rebuilt from nothing but a known-root path and line:col. A line that is not a frame, or
+ * whose path is outside the known roots, is dropped, so no message text (frame-shaped or not)
+ * can come through: the function name is never copied.
  */
 export function stackFrames(stack: string): string {
   const frames: string[] = [];
   for (const line of stack.split('\n')) {
-    const frame = STACK_FRAME.exec(line);
-    if (frame !== null) {
-      frames.push(rebuildFrame(frame));
+    const location = FRAME_LOCATION.exec(line);
+    const path = location?.[1] === undefined ? undefined : safeFramePath(location[1]);
+    if (path !== undefined) {
+      frames.push(`    at ${path}:${location?.[2] ?? ''}:${location?.[3] ?? ''}`);
     }
   }
 
-  return scrubLogText(frames.join('\n'));
+  return frames.join('\n');
 }
 
 /**
- * The frames of an error's own stack. The message (free text, possibly multi-line and
- * frame-shaped: `    at Jan Kowalski (flat:1:1)`) is cut off first, so only what follows it is parsed.
+ * The frames of an error's own stack. The current message is located in the stack and cut off
+ * first; when it cannot be found (the message changed after the stack was captured, so the
+ * stack header holds another, unknown text) the stack is dropped altogether.
  */
 export function errorStackFrames(err: Error): string {
   const stack = err.stack ?? '';
-  const messageAt = err.message === '' ? -1 : stack.indexOf(err.message);
-  const afterMessage = messageAt < 0 ? stack : stack.slice(messageAt + err.message.length);
+  if (err.message === '') {
+    return stackFrames(stack);
+  }
+  const messageAt = stack.indexOf(err.message);
 
-  return stackFrames(afterMessage);
+  return messageAt < 0 ? '' : stackFrames(stack.slice(messageAt + err.message.length));
 }
 
 /** A logger context (`BankSyncProcessor`): a short identifier, which a stack or a message never is. */
@@ -107,18 +139,8 @@ export function isLogContext(text: string): boolean {
   return /^[\w.$-]{1,64}$/.test(text);
 }
 
-function rebuildFrame(frame: RegExpExecArray): string {
-  const [, asyncPrefix, fn, location, bareLocation] = frame;
-
-  return bareLocation === undefined
-    ? `    at ${asyncPrefix ?? ''}${fn ?? ''} (${location ?? ''})`
-    : `    at ${bareLocation}`;
-}
-
-/** The kind of a thrown value (`TypeError`), never its message. */
-export function errorKind(err: unknown): string {
-  return err instanceof Error ? err.name : typeof err;
-}
+export { errorType, errorCode } from '../../domain/observability/error-types.js';
+export { errorType as errorKind } from '../../domain/observability/error-types.js';
 
 /** Keeps the allow-listed keys with scalar values; strings are scrubbed, `reason` must be a code. */
 export function allowedLogFields(
@@ -138,6 +160,10 @@ export function allowedLogFields(
 function isLoggable(key: string, value: unknown): boolean {
   if (!ALLOWED_LOG_FIELDS.has(key)) {
     return false;
+  }
+
+  if (key === 'errType') {
+    return typeof value === 'string' && LOGGABLE_ERROR_TYPES.has(value);
   }
 
   return key !== 'reason' || (typeof value === 'string' && REASON_CODE.test(value));

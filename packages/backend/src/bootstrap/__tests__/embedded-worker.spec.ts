@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import type { INestApplicationContext } from '@nestjs/common';
-import { listenThenStartWorker, startApiServer, startEmbeddedWorker } from '../embedded-worker.js';
+import { startEmbeddedWorker } from '../embedded-worker.js';
 import type { EmbeddedWorkerState } from '../../infrastructure/observability/worker-status.js';
 
 function makeDeps(boot: () => Promise<INestApplicationContext>) {
@@ -71,61 +71,5 @@ describe('startEmbeddedWorker', () => {
 
     expect(reported).toEqual([{ status: 'starting' }, { status: 'failed' }]);
     expect(deps.log).not.toHaveBeenCalled();
-  });
-});
-
-describe('listenThenStartWorker (the API start sequence)', () => {
-  it.each([
-    [true, 'starting'],
-    [false, 'disabled'],
-  ] as const)(
-    'with START_WORKER=%s readiness already reads %s when the port opens, before the worker boots',
-    async (startWorker, expected) => {
-      const events: string[] = [];
-      const { deps } = makeDeps(async () => {
-        events.push('worker-boot');
-
-        return createMock<INestApplicationContext>();
-      });
-      let atListen: string | undefined;
-      const reported: EmbeddedWorkerState[] = [];
-      const recording = {
-        ...deps,
-        report: (state: EmbeddedWorkerState) => {
-          reported.push(state);
-        },
-      };
-
-      await listenThenStartWorker({ startWorker }, recording, async () => {
-        atListen = reported.at(-1)?.status;
-        events.push('listen');
-      });
-
-      expect(atListen).toBe(expected);
-      expect(events).toEqual(startWorker ? ['listen', 'worker-boot'] : ['listen']);
-    },
-  );
-});
-
-describe('startApiServer (the only place main.ts opens the port)', () => {
-  it('opens the port on 0.0.0.0 after readiness reads starting, then boots the worker', async () => {
-    const events: string[] = [];
-    const { deps, reported } = makeDeps(async () => {
-      events.push('worker-boot');
-
-      return createMock<INestApplicationContext>();
-    });
-    const logger = { log: vi.fn(), error: vi.fn(), warn: vi.fn() };
-    const app = {
-      listen: vi.fn(async () => {
-        events.push(`listen:${reported.at(-1)?.status}`);
-      }),
-    };
-
-    await startApiServer(app, 4100, { startWorker: true }, deps, logger);
-
-    expect(app.listen).toHaveBeenCalledExactlyOnceWith(4100, '0.0.0.0');
-    expect(events).toEqual(['listen:starting', 'worker-boot']);
-    expect(logger.log).toHaveBeenCalledWith({ event: 'api_listening', port: 4100 }, 'Bootstrap');
   });
 });

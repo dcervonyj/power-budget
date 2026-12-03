@@ -2,6 +2,7 @@ import { createMock } from '@golevelup/ts-vitest';
 import { sentryScrubOptions } from '@power-budget/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../../config/AppConfig.js';
+import { sanitizeSentryEvent } from './sanitizeSentryEvent.js';
 import { initSentry } from './initSentry.js';
 
 vi.mock('@sentry/node', () => ({ init: vi.fn() }));
@@ -17,6 +18,7 @@ describe('initSentry', () => {
       environment: 'production',
       release: 'v1',
       ...sentryScrubOptions,
+      beforeSend: sanitizeSentryEvent,
     });
   });
 });
