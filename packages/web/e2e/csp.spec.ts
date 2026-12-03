@@ -230,8 +230,21 @@ test.describe('journeys under the production policy', () => {
     page,
     request,
   }) => {
-    const tokens = await signInForBank(page, request);
+    await signInForBank(page, request);
     await page.route(`${MOCK_BANK_ORIGIN}/**`, answerAsMockBank);
+    // The page leaves for the bank right after this answer, which drops the body: keep a copy.
+    const created = { connectionId: '' };
+    await page.route(`${STACK.apiUrl}/bank-connections`, async (route) => {
+      if (route.request().method() !== 'POST') {
+        await route.fallback();
+
+        return;
+      }
+      const response = await route.fetch();
+      const body: { connectionId?: string; id?: string } = await response.json();
+      created.connectionId = body.connectionId ?? body.id ?? '';
+      await route.fulfill({ response });
+    });
 
     await page.goto('/bank-connections/new');
     await page.getByRole('button', { name: 'PKO BP' }).click();
@@ -247,12 +260,8 @@ test.describe('journeys under the production policy', () => {
       `${STACK.webUrl}/bank/consent/callback`,
     );
 
-    const listed = await request.get(`${STACK.apiUrl}/bank-connections`, {
-      headers: { authorization: `Bearer ${tokens.accessToken}` },
-    });
-    const connections: Array<{ id: string }> = await listed.json();
-    expect(connections).toHaveLength(1);
-    const connection = { connectionId: connections[0]?.id ?? '' };
+    expect(created.connectionId).toBeTruthy();
+    const connection = created;
 
     // The bank sends the user back with `code` and `state`; the callback page completes the
     // consent on the API (GET /bank-connections/:id/complete) and opens the connections list.
@@ -267,7 +276,10 @@ test.describe('journeys under the production policy', () => {
 
     expect((await completed).status()).toBe(200);
     await expect(page).toHaveURL(/\/bank-connections\?connected=1$/);
-    await expect(page.getByRole('main').getByText('PKO BP')).toBeVisible();
+    const listItem = page.getByRole('list', { name: 'Bank connections' }).getByRole('listitem');
+    await expect(listItem).toHaveCount(1);
+    await expect(listItem.getByRole('heading', { name: /^PKO/ })).toBeVisible();
+    await expect(listItem.getByText('Connected', { exact: true })).toBeVisible();
   });
 
   test('returns to the connections list with an error when the bank reports a refusal', async ({
