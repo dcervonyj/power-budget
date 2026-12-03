@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import type { INestApplicationContext } from '@nestjs/common';
-import { listenThenStartWorker, startEmbeddedWorker } from '../embedded-worker.js';
+import { listenThenStartWorker, startApiServer, startEmbeddedWorker } from '../embedded-worker.js';
 import type { EmbeddedWorkerState } from '../../infrastructure/observability/worker-status.js';
 
 function makeDeps(boot: () => Promise<INestApplicationContext>) {
@@ -105,4 +105,27 @@ describe('listenThenStartWorker (the API start sequence)', () => {
       expect(events).toEqual(startWorker ? ['listen', 'worker-boot'] : ['listen']);
     },
   );
+});
+
+describe('startApiServer (the only place main.ts opens the port)', () => {
+  it('opens the port on 0.0.0.0 after readiness reads starting, then boots the worker', async () => {
+    const events: string[] = [];
+    const { deps, reported } = makeDeps(async () => {
+      events.push('worker-boot');
+
+      return createMock<INestApplicationContext>();
+    });
+    const logger = { log: vi.fn(), error: vi.fn(), warn: vi.fn() };
+    const app = {
+      listen: vi.fn(async () => {
+        events.push(`listen:${reported.at(-1)?.status}`);
+      }),
+    };
+
+    await startApiServer(app, 4100, { startWorker: true }, deps, logger);
+
+    expect(app.listen).toHaveBeenCalledExactlyOnceWith(4100, '0.0.0.0');
+    expect(events).toEqual(['listen:starting', 'worker-boot']);
+    expect(logger.log).toHaveBeenCalledWith({ event: 'api_listening', port: 4100 }, 'Bootstrap');
+  });
 });

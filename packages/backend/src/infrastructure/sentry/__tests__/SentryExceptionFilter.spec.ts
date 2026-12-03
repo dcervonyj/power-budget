@@ -10,6 +10,7 @@ import type { HttpArgumentsHost } from '@nestjs/common/interfaces';
 import type { FastifyReply } from 'fastify';
 import { createMock } from '@golevelup/ts-vitest';
 import * as Sentry from '@sentry/node';
+import { errorStackFrames } from '../../observability/log-fields.js';
 import { SentryExceptionFilter, resolveError } from '../SentryExceptionFilter.js';
 import {
   InvalidCredentialsError,
@@ -235,7 +236,7 @@ describe('SentryExceptionFilter', () => {
 
     expect(logged).toHaveBeenCalledExactlyOnceWith(
       { event: 'unhandled_exception', errType: 'TypeError' },
-      error.stack,
+      errorStackFrames(error),
     );
   });
 

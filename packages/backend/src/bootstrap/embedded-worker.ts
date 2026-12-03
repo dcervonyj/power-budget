@@ -78,3 +78,25 @@ export async function listenThenStartWorker(
 
   return startEmbeddedWorker(config, deps);
 }
+
+/** The part of the Nest app the start sequence needs: the only way main.ts opens the port. */
+export interface ListeningApp {
+  listen(port: number, host: string): Promise<unknown>;
+}
+
+/**
+ * The one place the API opens its port (main.ts has no other `listen`), so readiness reads
+ * `starting`/`disabled` before the first request can arrive, whatever main.ts does.
+ */
+export async function startApiServer(
+  app: ListeningApp,
+  port: number,
+  config: Pick<AppConfig, 'startWorker'>,
+  deps: EmbeddedWorkerDeps,
+  logger: LoggerService,
+): Promise<boolean> {
+  return listenThenStartWorker(config, deps, async () => {
+    await app.listen(port, '0.0.0.0');
+    logger.log({ event: 'api_listening', port }, 'Bootstrap');
+  });
+}

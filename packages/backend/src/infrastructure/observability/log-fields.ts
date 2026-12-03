@@ -90,6 +90,18 @@ export function stackFrames(stack: string): string {
   return scrubLogText(frames.join('\n'));
 }
 
+/**
+ * The frames of an error's own stack. The message (free text, possibly multi-line and
+ * frame-shaped: `    at Jan Kowalski (flat:1:1)`) is cut off first, so only what follows it is parsed.
+ */
+export function errorStackFrames(err: Error): string {
+  const stack = err.stack ?? '';
+  const messageAt = err.message === '' ? -1 : stack.indexOf(err.message);
+  const afterMessage = messageAt < 0 ? stack : stack.slice(messageAt + err.message.length);
+
+  return stackFrames(afterMessage);
+}
+
 /** A logger context (`BankSyncProcessor`): a short identifier, which a stack or a message never is. */
 export function isLogContext(text: string): boolean {
   return /^[\w.$-]{1,64}$/.test(text);

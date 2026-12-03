@@ -1,7 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { LoggerService } from '@nestjs/common';
 import { pino, type DestinationStream, type Logger as PinoLogger } from 'pino';
-import { allowedLogFields, isLogContext, scrubLogText, stackFrames } from './log-fields.js';
+import {
+  allowedLogFields,
+  errorStackFrames,
+  isLogContext,
+  scrubLogText,
+  stackFrames,
+} from './log-fields.js';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -134,7 +140,7 @@ function serializeError(err: unknown): Record<string, string> {
 
   return {
     errType: err.name,
-    ...(err.stack === undefined ? {} : { stack: stackFrames(err.stack) }),
+    ...(err.stack === undefined ? {} : { stack: errorStackFrames(err) }),
   };
 }
 

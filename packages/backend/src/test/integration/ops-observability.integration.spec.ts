@@ -3,6 +3,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { OpsMetrics } from '../../domain/observability/ports.js';
 import { OPS_METRICS } from '../../infrastructure/observability/ObservabilityModule.js';
 import { setEmbeddedWorkerState } from '../../infrastructure/observability/worker-status.js';
+import { startApiServer } from '../../bootstrap/embedded-worker.js';
 import { createTestApp } from './app.js';
 import { ISO_UTC_PATTERN } from './test-helpers.js';
 import { resetState, startContainers, stopContainers } from './setup.js';
@@ -34,6 +35,35 @@ describe('Ops observability (real app, Postgres, Redis)', () => {
   });
 
   describe('GET /health/ready', () => {
+    it.each([
+      [true, 503, 'starting'],
+      [false, 200, 'disabled'],
+    ] as const)(
+      'boot sequence, START_WORKER=%s: the probe the moment the port opens answers %s (worker %s)',
+      async (startWorker, status, worker) => {
+        const atListen: { statusCode?: number; worker?: unknown } = {};
+        const listening = {
+          listen: async () => {
+            const res = await app.inject({ method: 'GET', url: '/health/ready' });
+            atListen.statusCode = res.statusCode;
+            atListen.worker = res.json().checks.worker;
+          },
+        };
+        const deps = {
+          boot: () => Promise.reject(new Error('worker boot is not under test')),
+          log: () => undefined,
+          workersRunning: () => true,
+          report: setEmbeddedWorkerState,
+        };
+
+        await startApiServer(listening, 0, { startWorker }, deps, { log: () => undefined }).catch(
+          () => false,
+        );
+
+        expect(atListen).toEqual({ statusCode: status, worker });
+      },
+    );
+
     it('answers 200 with every check when Postgres and Redis answer', async () => {
       const res = await app.inject({ method: 'GET', url: '/health/ready' });
 

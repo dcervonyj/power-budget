@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Logger } from '@nestjs/common';
 import { createRootLogger, PinoNestLogger, requestContext } from '../app-logger.js';
-import { scrubLogText } from '../log-fields.js';
+import { errorStackFrames, scrubLogText } from '../log-fields.js';
 
 const JWT_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIwMTkwMDAwMCJ9.c2lnbmF0dXJlLXNpZ25hdHVyZQ';
 
@@ -136,6 +136,21 @@ describe('PinoNestLogger', () => {
       ].join('\n'),
     );
     expect(JSON.stringify(lines)).not.toMatch(/Kowalski|BLIK/);
+  });
+
+  it('cuts a frame-shaped message off an error stack before parsing it (error object and Nest facade)', () => {
+    const { lines, logger } = capture();
+    const message = 'rent\n    at Kowalski (flat:1:1)\n    at /BLIK/payment:2:2';
+    const err = new Error(message);
+
+    logger.error(err, 'Ctx');
+    logger.error('failed', errorStackFrames(err), 'Ctx');
+
+    expect(JSON.stringify(lines)).not.toMatch(/Kowalski|BLIK|rent/);
+    expect(lines[0]?.['err']).toMatchObject({ errType: 'Error' });
+    expect(String(lines[0]?.['err'] && Reflect.get(lines[0]['err'], 'stack'))).toMatch(
+      /app-logger\.spec\.ts:\d+:\d+/,
+    );
   });
 
   it('never takes a stack for the context when the caller passes no context', () => {
