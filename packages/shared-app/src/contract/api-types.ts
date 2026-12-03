@@ -21,23 +21,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/health/ready': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Readiness check: 503 while the embedded worker is not running */
-    get: operations['HealthController_ready'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   '/auth/register': {
     parameters: {
       query?: never;
@@ -1016,21 +999,6 @@ export interface components {
       /** @example 2024-06-15T10:00:00.000Z */
       ts: string;
     };
-    ReadinessStatusDto: {
-      /**
-       * @example ready
-       * @enum {string}
-       */
-      status: 'ready' | 'not_ready';
-      /**
-       * @description Embedded worker: disabled means this process runs none (START_WORKER=false).
-       * @example running
-       * @enum {string}
-       */
-      worker: 'disabled' | 'starting' | 'running' | 'failed';
-      /** @example 2024-06-15T10:00:00.000Z */
-      ts: string;
-    };
     RegisterDto: {
       /** @example user@example.com */
       email: string;
@@ -1985,35 +1953,6 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['HealthStatusDto'];
-        };
-      };
-    };
-  };
-  HealthController_ready: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Ready */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ReadinessStatusDto'];
-        };
-      };
-      /** @description Not ready */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ReadinessStatusDto'];
         };
       };
     };

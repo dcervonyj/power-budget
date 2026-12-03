@@ -2,6 +2,11 @@ import type { INestApplicationContext, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { AppConfig } from '../config/AppConfig.js';
 import type { EmbeddedWorkerStatus } from '../health/EmbeddedWorkerStatus.js';
+import {
+  BootingContextModules,
+  disposeFailedContext,
+  withCapturedModules,
+} from './failed-context-disposal.js';
 
 export interface EmbeddedWorkerDeps {
   /** Loads and boots the worker context; only called when START_WORKER=true. */
@@ -28,15 +33,25 @@ export function workerStartRetryDelayMs(failedAttempts: number): number {
 /**
  * `abortOnError: false` is what keeps the API alive: with Nest's default a failed context
  * init calls process.exit(1) inside NestFactory, before the caller sees any error.
+ * A start that fails half-way is disposed before the error is rethrown: the queue workers,
+ * crons and connections it already opened are shut down, so retries do not pile them up.
  */
 export function createWorkerBoot(
   loadModule: () => Promise<Type<unknown>>,
+  logError: EmbeddedWorkerDeps['logError'] = console.error,
 ): () => Promise<INestApplicationContext> {
-  return async () =>
-    NestFactory.createApplicationContext(await loadModule(), {
-      logger: ['log', 'warn', 'error'],
-      abortOnError: false,
-    });
+  return async () => {
+    const booting = new BootingContextModules();
+    try {
+      return await NestFactory.createApplicationContext(
+        withCapturedModules(await loadModule(), booting),
+        { logger: ['log', 'warn', 'error'], abortOnError: false },
+      );
+    } catch (error) {
+      await disposeFailedContext(booting, logError);
+      throw error;
+    }
+  };
 }
 
 async function loadWorkerModule(): Promise<Type<unknown>> {
@@ -59,11 +74,27 @@ const DEFAULT_DEPS: EmbeddedWorkerDeps = {
   schedule: scheduleUnref,
 };
 
+async function takeIntoUse(
+  worker: INestApplicationContext,
+  deps: EmbeddedWorkerDeps,
+): Promise<void> {
+  try {
+    worker.enableShutdownHooks();
+  } catch (error) {
+    await worker
+      .close()
+      .catch((closeError: unknown) =>
+        deps.logError('Closing the embedded worker after a failed start failed', closeError),
+      );
+    throw error;
+  }
+}
+
 /**
  * One start attempt. A failure is logged and reported as not ready, and the next attempt
  * is scheduled with backoff. Never rejects: the API that is already listening keeps serving.
- * A context that failed half-way cannot be closed (Nest returns no handle), so whatever it
- * opened before the failure stays open until the process ends.
+ * `boot` disposes a context that failed half-way; a context that booted but could not be
+ * taken into use is closed here, so no attempt leaves workers or connections behind.
  */
 async function attemptStart(
   status: EmbeddedWorkerStatus,
@@ -72,7 +103,7 @@ async function attemptStart(
 ): Promise<boolean> {
   try {
     const worker = await deps.boot();
-    worker.enableShutdownHooks();
+    await takeIntoUse(worker, deps);
   } catch (error) {
     const delayMs = workerStartRetryDelayMs(attempt);
     status.set('failed');

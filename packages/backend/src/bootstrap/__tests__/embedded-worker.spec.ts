@@ -81,6 +81,60 @@ describe('startEmbeddedWorker', () => {
     expect(status.ready).toBe(true);
   });
 
+  it('closes a booted worker that cannot be taken into use, then retries (review F1)', async () => {
+    const failure = new Error('shutdown hooks could not be enabled');
+    const close = vi.fn<INestApplicationContext['close']>().mockResolvedValue(undefined);
+    const broken = createMock<INestApplicationContext>({
+      enableShutdownHooks: () => {
+        throw failure;
+      },
+      close,
+    });
+    const healthy = createMock<INestApplicationContext>();
+    const boot = vi
+      .fn<EmbeddedWorkerDeps['boot']>()
+      .mockResolvedValueOnce(broken)
+      .mockResolvedValue(healthy);
+    const status = new EmbeddedWorkerStatus();
+    const { deps, logError, scheduled } = depsWith(boot);
+
+    await expect(startEmbeddedWorker({ startWorker: true }, status, deps)).resolves.toBe(false);
+
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(status.state).toBe('failed');
+    expect(logError.mock.calls[0]?.[1]).toBe(failure);
+
+    await runRetry(scheduled);
+
+    expect(status.state).toBe('running');
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(healthy.close).not.toHaveBeenCalled();
+  });
+
+  it('still reports the start failure when closing the unusable worker fails too', async () => {
+    const failure = new Error('shutdown hooks could not be enabled');
+    const closeFailure = new Error('close failed');
+    const broken = createMock<INestApplicationContext>({
+      enableShutdownHooks: () => {
+        throw failure;
+      },
+      close: vi.fn<INestApplicationContext['close']>().mockRejectedValue(closeFailure),
+    });
+    const status = new EmbeddedWorkerStatus();
+    const { deps, logError, scheduled } = depsWith(async () => broken);
+
+    await expect(startEmbeddedWorker({ startWorker: true }, status, deps)).resolves.toBe(false);
+
+    expect(logError.mock.calls).toEqual([
+      ['Closing the embedded worker after a failed start failed', closeFailure],
+      [
+        'Embedded worker failed to start (attempt 1); the API keeps serving, next attempt in 5000 ms',
+        failure,
+      ],
+    ]);
+    expect(scheduled.map((entry) => entry.delayMs)).toEqual([5_000]);
+  });
+
   it('is not ready while the first start is still in flight', async () => {
     const status = new EmbeddedWorkerStatus();
     const { deps } = depsWith(() => new Promise<INestApplicationContext>(() => undefined));

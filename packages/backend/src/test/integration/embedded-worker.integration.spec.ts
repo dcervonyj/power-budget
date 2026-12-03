@@ -13,6 +13,7 @@ import { createTestApp } from './app.js';
 import {
   createWorkerBoot,
   startEmbeddedWorker,
+  workerStartRetryDelayMs,
   type EmbeddedWorkerDeps,
 } from '../../bootstrap/embedded-worker.js';
 import { EmbeddedWorkerStatus } from '../../health/EmbeddedWorkerStatus.js';
@@ -44,6 +45,82 @@ class FailsOnInit implements OnModuleInit {
 
 @Module({ providers: [FailsOnInit] })
 class FailsOnInitWorkerModule {}
+
+/** Stands in for a queue worker or connection: open from construction until a shutdown hook. */
+class TrackedResource {
+  static readonly open = new Set<TrackedResource>();
+  readonly hooks: string[] = [];
+
+  constructor(readonly name: string) {
+    TrackedResource.open.add(this);
+  }
+
+  onModuleDestroy(): void {
+    this.hooks.push('onModuleDestroy');
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    this.hooks.push('onApplicationShutdown');
+    TrackedResource.open.delete(this);
+  }
+}
+
+const built: TrackedResource[] = [];
+
+function openResource(name: string): TrackedResource {
+  const resource = new TrackedResource(name);
+  built.push(resource);
+
+  return resource;
+}
+
+/** The connection is built first, then the provider that depends on it fails. */
+@Module({
+  providers: [
+    { provide: 'CONNECTION', useFactory: () => openResource('connection') },
+    {
+      provide: 'QUEUE_WORKER',
+      useFactory: (): never => {
+        throw new Error('queue worker could not be built');
+      },
+      inject: ['CONNECTION'],
+    },
+    {
+      // Never built (its dependency failed): its hooks must not run on a bare prototype.
+      provide: 'DEPENDANT',
+      useFactory: () => openResource('dependant'),
+      inject: ['QUEUE_WORKER'],
+    },
+  ],
+})
+class LeakyProviderWorkerModule {}
+
+/** Everything is built, then a lifecycle hook fails after the resources were opened. */
+@Module({
+  providers: [
+    { provide: 'CONNECTION', useFactory: () => openResource('connection') },
+    { provide: 'QUEUE_WORKER', useFactory: () => openResource('queue worker') },
+    FailsOnInit,
+  ],
+})
+class LeakyInitWorkerModule {}
+
+/** One resource whose shutdown hook fails; the other one must still be closed. */
+@Module({
+  providers: [
+    { provide: 'CONNECTION', useFactory: () => openResource('connection') },
+    {
+      provide: 'STUCK',
+      useValue: {
+        onApplicationShutdown: (): never => {
+          throw new Error('close failed');
+        },
+      },
+    },
+    FailsOnInit,
+  ],
+})
+class StuckShutdownWorkerModule {}
 
 /** Stands in for process.exit: the test process must survive, and the call is recorded by the spy. */
 function refuseToExit(): never {
@@ -80,6 +157,71 @@ describe('embedded worker start failure with the API already listening', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     dependency.reachable = false;
+    TrackedResource.open.clear();
+    built.length = 0;
+  });
+
+  async function failStarts(module: new () => unknown, attempts: number): Promise<unknown[][]> {
+    const scheduled: (() => void)[] = [];
+    const logError = vi.fn<EmbeddedWorkerDeps['logError']>();
+    const status = app.get(EmbeddedWorkerStatus);
+    const deps: EmbeddedWorkerDeps = {
+      boot: createWorkerBoot(async () => module, logError),
+      log: () => undefined,
+      logError,
+      schedule: (run) => void scheduled.push(run),
+    };
+
+    await startEmbeddedWorker({ startWorker: true }, status, deps);
+    for (const attempt of Array.from({ length: attempts - 1 }, (_unused, index) => index + 2)) {
+      scheduled.shift()?.();
+      await vi.waitFor(() =>
+        expect(logError.mock.calls.map((call) => call[0])).toContain(
+          `Embedded worker failed to start (attempt ${attempt}); the API keeps serving, next attempt in ${workerStartRetryDelayMs(attempt)} ms`,
+        ),
+      );
+    }
+
+    return logError.mock.calls;
+  }
+
+  describe('a failed start is disposed before the retry (review F1)', () => {
+    it('closes what was built before a provider failed, on every attempt', async () => {
+      await failStarts(LeakyProviderWorkerModule, 3);
+
+      expect(built.map((resource) => resource.name)).toEqual([
+        'connection',
+        'connection',
+        'connection',
+      ]);
+      expect(built.map((resource) => resource.hooks)).toEqual([
+        ['onModuleDestroy', 'onApplicationShutdown'],
+        ['onModuleDestroy', 'onApplicationShutdown'],
+        ['onModuleDestroy', 'onApplicationShutdown'],
+      ]);
+      expect(TrackedResource.open.size).toBe(0);
+    });
+
+    it('closes what was started before a lifecycle hook failed, on every attempt', async () => {
+      await failStarts(LeakyInitWorkerModule, 3);
+
+      expect(built).toHaveLength(6);
+      expect(built.map((resource) => resource.hooks)).toEqual(
+        built.map(() => ['onModuleDestroy', 'onApplicationShutdown']),
+      );
+      expect(TrackedResource.open.size).toBe(0);
+    });
+
+    it('a shutdown hook that fails is logged and does not stop the other closes', async () => {
+      const logged = await failStarts(StuckShutdownWorkerModule, 1);
+
+      expect(logged.map((call) => call[0])).toEqual([
+        'onApplicationShutdown of Object failed while disposing a failed start',
+        'Embedded worker failed to start (attempt 1); the API keeps serving, next attempt in 5000 ms',
+      ]);
+      expect(TrackedResource.open.size).toBe(0);
+      expect(await probe('/health')).toMatchObject({ status: 200, body: { status: 'ok' } });
+    });
   });
 
   afterAll(async () => {
@@ -91,12 +233,13 @@ describe('embedded worker start failure with the API already listening', () => {
   });
 
   it('reports ready before any worker is requested (START_WORKER=false)', async () => {
-    await startEmbeddedWorker({ startWorker: false }, app.get(EmbeddedWorkerStatus));
+    const status = app.get(EmbeddedWorkerStatus);
 
-    expect(await probe('/health/ready')).toMatchObject({
-      status: 200,
-      body: { status: 'ready', worker: 'disabled' },
-    });
+    await startEmbeddedWorker({ startWorker: false }, status);
+
+    expect(status.state).toBe('disabled');
+    expect(status.ready).toBe(true);
+    expect(await probe('/health')).toMatchObject({ status: 200, body: { status: 'ok' } });
   });
 
   it('keeps the API answering, reports not ready, and recovers on the retry', async () => {
@@ -129,12 +272,10 @@ describe('embedded worker start failure with the API already listening', () => {
       message: 'connect ECONNREFUSED 127.0.0.1:6379',
     });
     expect(scheduled.map((entry) => entry.delayMs)).toEqual([5_000]);
-    // Liveness stays 200 (Render must not restart the API); readiness says why it is degraded.
+    // Liveness stays 200 (Render must not restart the API); the worker signal says not ready.
     expect(await probe('/health')).toMatchObject({ status: 200, body: { status: 'ok' } });
-    expect(await probe('/health/ready')).toMatchObject({
-      status: 503,
-      body: { status: 'not_ready', worker: 'failed' },
-    });
+    expect(status.state).toBe('failed');
+    expect(status.ready).toBe(false);
 
     // The dependency comes back; the scheduled retry starts the worker.
     dependency.reachable = true;
@@ -144,10 +285,7 @@ describe('embedded worker start failure with the API already listening', () => {
     expect(exit).not.toHaveBeenCalled();
     expect(scheduled).toEqual([]);
     expect(workers).toHaveLength(1);
-    expect(await probe('/health/ready')).toMatchObject({
-      status: 200,
-      body: { status: 'ready', worker: 'running' },
-    });
+    expect(status.ready).toBe(true);
     expect(await probe('/health')).toMatchObject({ status: 200, body: { status: 'ok' } });
   });
 
@@ -167,10 +305,8 @@ describe('embedded worker start failure with the API already listening', () => {
     expect(exit).not.toHaveBeenCalled();
     expect(scheduled).toEqual([5_000]);
     expect(await probe('/health')).toMatchObject({ status: 200 });
-    expect(await probe('/health/ready')).toMatchObject({
-      status: 503,
-      body: { status: 'not_ready', worker: 'failed' },
-    });
+    expect(status.state).toBe('failed');
+    expect(status.ready).toBe(false);
   });
 
   it("Nest's default (abortOnError) exits the process on the provider failure", async () => {

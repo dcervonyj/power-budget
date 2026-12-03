@@ -21,36 +21,6 @@
         "tags": ["health"]
       }
     },
-    "/health/ready": {
-      "get": {
-        "operationId": "HealthController_ready",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Ready",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReadinessStatusDto"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Not ready",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReadinessStatusDto"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Readiness check: 503 while the embedded worker is not running",
-        "tags": ["health"]
-      }
-    },
     "/auth/register": {
       "post": {
         "operationId": "AuthController_register",
@@ -3016,27 +2986,6 @@
           }
         },
         "required": ["status", "ts"]
-      },
-      "ReadinessStatusDto": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": ["ready", "not_ready"],
-            "example": "ready"
-          },
-          "worker": {
-            "type": "string",
-            "enum": ["disabled", "starting", "running", "failed"],
-            "example": "running",
-            "description": "Embedded worker: disabled means this process runs none (START_WORKER=false)."
-          },
-          "ts": {
-            "type": "string",
-            "example": "2024-06-15T10:00:00.000Z"
-          }
-        },
-        "required": ["status", "worker", "ts"]
       },
       "RegisterDto": {
         "type": "object",

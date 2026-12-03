@@ -6,7 +6,7 @@ import { Injectable } from '@nestjs/common';
  */
 export type EmbeddedWorkerState = 'disabled' | 'starting' | 'running' | 'failed';
 
-/** What the embedded worker (ADR-002: API + worker in one container) is doing; read by readiness. */
+/** What the embedded worker (ADR-002: API + worker in one container) is doing; the readiness check reads it. */
 @Injectable()
 export class EmbeddedWorkerStatus {
   private current: EmbeddedWorkerState = 'disabled';

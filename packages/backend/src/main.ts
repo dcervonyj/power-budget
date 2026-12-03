@@ -47,8 +47,8 @@ async function bootstrap() {
 
   // Free-tier topology (ADR-002): a single container runs API + worker.
   // Standalone worker deployments use dist/src/worker.main.js instead. A worker that fails
-  // to start never rejects here (OPS-002): the API stays up, GET /health/ready answers 503
-  // and the start is retried with backoff.
+  // to start never rejects here (OPS-002): the API stays up, EmbeddedWorkerStatus
+  // reports `failed` (not ready) and the start is retried with backoff.
   await startEmbeddedWorker(config, nestApp.get(EmbeddedWorkerStatus));
 }
 
