@@ -36,10 +36,10 @@ describe('Ops observability (real app, Postgres, Redis)', () => {
 
   describe('GET /health/ready', () => {
     it.each([
-      [true, 503, 'starting'],
+      [true, 503, 'down'],
       [false, 200, 'disabled'],
     ] as const)(
-      'boot sequence, START_WORKER=%s: the probe the moment the port opens answers %s (worker %s)',
+      'boot sequence, START_WORKER=%s: the probe the moment the port opens answers %s (worker check %s: starting)',
       async (startWorker, status, worker) => {
         const atListen: { statusCode?: number; worker?: unknown } = {};
         const listening = {
