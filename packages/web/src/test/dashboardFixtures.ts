@@ -38,6 +38,8 @@ export const DASHBOARD: PlanDashboardResponseDto = {
       actual: pln('1000000'),
       remaining: pln('0'),
       progressBand: 'over',
+      unconvertedActual: [],
+      unconvertedPlanned: null,
     },
   ],
   expenseLines: [
@@ -49,6 +51,8 @@ export const DASHBOARD: PlanDashboardResponseDto = {
       actual: pln('100000'),
       remaining: pln('50000'),
       progressBand: 'ok',
+      unconvertedActual: [],
+      unconvertedPlanned: null,
     },
     {
       plannedItemId: 'item-food-eur',
@@ -58,6 +62,8 @@ export const DASHBOARD: PlanDashboardResponseDto = {
       actual: pln('40000'),
       remaining: pln('3000'),
       progressBand: 'warning',
+      unconvertedActual: [],
+      unconvertedPlanned: null,
     },
     {
       plannedItemId: 'item-rent',
@@ -67,6 +73,8 @@ export const DASHBOARD: PlanDashboardResponseDto = {
       actual: pln('320000'),
       remaining: pln('-20000'),
       progressBand: 'over',
+      unconvertedActual: [],
+      unconvertedPlanned: null,
     },
   ],
   totalPlannedIncome: pln('1000000'),
@@ -76,6 +84,8 @@ export const DASHBOARD: PlanDashboardResponseDto = {
   unplannedExpenses: pln('12550'),
   unplannedIncome: pln('0'),
   net: pln('527450'),
+  unconvertedIncome: [],
+  unconvertedExpenses: [],
   asOf: '2026-10-21',
 };
 
@@ -139,6 +149,7 @@ export const UNPLANNED_PAGE: UnplannedTransactionPageDto = {
       occurredOn: '2026-10-12',
       accountId: 'acc-1',
       source: 'bank',
+      unconverted: false,
     },
   ],
   nextCursor: 'cursor-2',
@@ -154,6 +165,7 @@ export const UNPLANNED_LAST_PAGE: UnplannedTransactionPageDto = {
       occurredOn: '2026-10-14',
       accountId: 'acc-2',
       source: 'bank',
+      unconverted: false,
     },
   ],
   nextCursor: null,
@@ -184,6 +196,8 @@ function d7Line(
     actual: pln(String(actualMinor)),
     remaining: pln(String(plannedMinor - actualMinor)),
     progressBand,
+    unconvertedActual: [],
+    unconvertedPlanned: null,
   };
 }
 
@@ -221,6 +235,8 @@ export const D7_DASHBOARD: PlanDashboardResponseDto = {
   unplannedExpenses: pln('42500'),
   unplannedIncome: pln('0'),
   net: pln('597000'),
+  unconvertedIncome: [],
+  unconvertedExpenses: [],
   asOf: '2026-10-22',
 };
 
@@ -253,6 +269,7 @@ function d7Unplanned(
     occurredOn,
     accountId: 'acc-1',
     source: 'bank',
+    unconverted: false,
   };
 }
 

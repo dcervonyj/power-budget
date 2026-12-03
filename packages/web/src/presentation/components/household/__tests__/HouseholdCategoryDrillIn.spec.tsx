@@ -15,6 +15,7 @@ function category(
     totalAmountMinor: '150000',
     currency: 'PLN',
     transactionCount: 9,
+    unconverted: [],
   };
 }
 
