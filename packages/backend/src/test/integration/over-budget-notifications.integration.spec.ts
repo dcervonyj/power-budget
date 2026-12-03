@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import { uuidv7 } from 'uuidv7';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import type { Job } from 'bullmq';
 import {
@@ -64,13 +64,19 @@ import type { AuditLogPort } from '../../domain/plans/ports.js';
 import { SetAccountPersonalUseCase } from '../../application/bank/use-cases/SetAccountPersonalUseCase.js';
 import { sql } from 'drizzle-orm';
 import {
+  HouseholdLockClosedError,
   HouseholdLockLostError,
   HouseholdNotifyLock,
+  type LockFence,
 } from '../../infrastructure/database/HouseholdNotifyLock.js';
 import { DrizzleAccountRepository } from '../../infrastructure/bank/DrizzleAccountRepository.js';
 import type { RawTransaction } from '../../domain/bank/entities.js';
 import { InMemoryEmailChannel } from '../doubles/InMemoryEmailChannel.js';
-import type { EmailChannel, EmailMessage } from '../../domain/notifications/ports.js';
+import type {
+  EmailChannel,
+  EmailMessage,
+  TemplateRenderer,
+} from '../../domain/notifications/ports.js';
 import {
   getDb,
   getHouseholdLock,
@@ -149,9 +155,9 @@ class GatedEmailChannel implements EmailChannel {
 class UnlockedAccountRepository extends DrizzleAccountRepository {
   protected override lockHousehold<T>(
     _householdId: HouseholdId,
-    work: () => Promise<T>,
+    work: (fence: LockFence | null) => Promise<T>,
   ): Promise<T> {
-    return work();
+    return work(null);
   }
 }
 
@@ -164,6 +170,21 @@ class UnlockedNotificationRepository extends DrizzleNotificationRepository {
   }
 }
 
+/** Renders for real, then kills the lock session: the lock is gone between rendering and sending. */
+class LockDroppingRenderer implements TemplateRenderer {
+  constructor(
+    private readonly real: TemplateRenderer,
+    private readonly drop: () => Promise<void>,
+  ) {}
+
+  async render(...args: Parameters<TemplateRenderer['render']>): Promise<string> {
+    const html = await this.real.render(...args);
+    await this.drop();
+
+    return html;
+  }
+}
+
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -171,6 +192,7 @@ function pause(ms: number): Promise<void> {
 let fixtures: Pool;
 let appPool: Pool;
 let appDatabaseUrl: string;
+let adminDatabaseUrl: string;
 let F: Fixture;
 let email: InMemoryEmailChannel;
 let processor: DispatchNotificationProcessor;
@@ -373,6 +395,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     const containers = await startContainers();
     fixtures = getPool();
     appDatabaseUrl = containers.appDatabaseUrl;
+    adminDatabaseUrl = containers.databaseUrl;
     appPool = ScopedPool.create({ connectionString: containers.appDatabaseUrl, max: 1 }, null);
     const db = drizzle(appPool, { schema });
     const adminDb = getDb();
@@ -1088,11 +1111,172 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     }
   }
 
-  it('ACC-001 pool of one: concurrent toggle, dispatch and evaluation work on one household all finish, one at a time', async () => {
-    const result = await lockedWorkOnPoolOfOne([F.householdId]);
+  async function dropLockSessions(): Promise<void> {
+    await fixtures.query(
+      `SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid()`,
+    );
+    await pause(300);
+  }
 
-    expect(result.outcome).toBe('done');
-    expect(result.peaks).toEqual([1]);
+  it('ACC-001 pool of one: the real toggle, dispatch and evaluation run concurrently on pools of one, the toggle first, and no email goes out for the personal account', async () => {
+    await bulkMapAs(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent);
+    const job = await firstPendingJob();
+    const lock = new HouseholdNotifyLock(appDatabaseUrl);
+    const smallAdmin = ScopedPool.create({ connectionString: adminDatabaseUrl, max: 1 }, null);
+    const smallRepo = new DrizzleNotificationRepository(drizzle(smallAdmin, { schema }), lock);
+    const inLock = deferred();
+    const release = deferred();
+    class GatedToggleRepository extends DrizzleAccountRepository {
+      protected override lockHousehold<T>(
+        householdId: HouseholdId,
+        work: (fence: LockFence | null) => Promise<T>,
+      ): Promise<T> {
+        return super.lockHousehold(householdId, async (fence) => {
+          inLock.resolve();
+          await release.promise;
+
+          return work(fence);
+        });
+      }
+    }
+    const realEvaluator = buildEvaluator(smallRepo, new OverBudgetDetectorUseCase(realEnqueue));
+    const toggle = buildToggle(new GatedToggleRepository(drizzle(appPool, { schema }), lock));
+    const sent = new InMemoryEmailChannel();
+    const sender = new DispatchNotificationProcessor(
+      smallRepo,
+      sent,
+      new MjmlTemplateRenderer(TEMPLATE_DIR),
+    );
+    try {
+      const toggling = asHousehold(() =>
+        toggle.execute({
+          userId: F.ann,
+          householdId: F.householdId,
+          accountId: F.accountId,
+          isPersonal: true,
+        }),
+      );
+      await inLock.promise;
+      const dispatching = sender.process(job);
+      const evaluating = asHousehold(() =>
+        realEvaluator.evaluateHousehold({ householdId: F.householdId }),
+      );
+      await pause(300);
+      release.resolve();
+
+      const outcome = await withTimeout(
+        Promise.all([toggling, dispatching, evaluating]),
+        LOCK_TIMEOUT_MS,
+      );
+
+      expect(outcome).not.toBe('timeout');
+      expect(sent.sent).toEqual([]);
+      expect(await outboxKinds()).toEqual([]);
+      const { rows } = await fixtures.query<{ is_personal: boolean }>(
+        `SELECT is_personal FROM bank_accounts WHERE id = $1`,
+        [F.accountId],
+      );
+      expect(rows[0]?.is_personal).toBe(true);
+    } finally {
+      release.resolve();
+      await lock.close();
+      await smallAdmin.end();
+    }
+  });
+
+  it('ACC-001 lock dropped after rendering and before the send: nothing is sent', async () => {
+    await bulkMapAs(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent);
+    const job = await firstPendingJob();
+    const lock = new HouseholdNotifyLock(appDatabaseUrl);
+    const sent = new InMemoryEmailChannel();
+    const sender = new DispatchNotificationProcessor(
+      new DrizzleNotificationRepository(getDb(), lock),
+      sent,
+      new LockDroppingRenderer(new MjmlTemplateRenderer(TEMPLATE_DIR), dropLockSessions),
+    );
+    try {
+      await expect(sender.process(job)).rejects.toBeInstanceOf(HouseholdLockLostError);
+      expect(sent.sent).toEqual([]);
+    } finally {
+      await lock.close();
+    }
+  });
+
+  it('ACC-001 lock dropped before the toggle commits: the toggle rolls back, the account stays shared', async () => {
+    const lock = new HouseholdNotifyLock(appDatabaseUrl);
+    class DroppedToggleRepository extends DrizzleAccountRepository {
+      protected override lockHousehold<T>(
+        householdId: HouseholdId,
+        work: (fence: LockFence | null) => Promise<T>,
+      ): Promise<T> {
+        return super.lockHousehold(householdId, async (fence) => {
+          await dropLockSessions();
+
+          return work(fence);
+        });
+      }
+    }
+    try {
+      await expect(
+        asHousehold(() =>
+          buildToggle(new DroppedToggleRepository(drizzle(appPool, { schema }), lock)).execute({
+            userId: F.ann,
+            householdId: F.householdId,
+            accountId: F.accountId,
+            isPersonal: true,
+          }),
+        ),
+      ).rejects.toBeInstanceOf(HouseholdLockLostError);
+
+      const { rows } = await fixtures.query<{ is_personal: boolean }>(
+        `SELECT is_personal FROM bank_accounts WHERE id = $1`,
+        [F.accountId],
+      );
+      expect(rows[0]?.is_personal).toBe(false);
+    } finally {
+      await lock.close();
+    }
+  });
+
+  it('ACC-001 lock: close() rejects a polling and a queued waiter, leaves no timer, and later calls fail at once', async () => {
+    const holder = new HouseholdNotifyLock(appDatabaseUrl);
+    const waiter = new HouseholdNotifyLock(appDatabaseUrl);
+    const taken = deferred();
+    const leave = deferred();
+    const holding = holder.run(F.householdId, async () => {
+      taken.resolve();
+      await leave.promise;
+    });
+    try {
+      await taken.promise;
+      const pollTimers = vi.spyOn(globalThis, 'setTimeout');
+      const polling = waiter.run(F.householdId, () => Promise.resolve());
+      const queued = waiter.run(F.householdId, () => Promise.resolve());
+      const rejections = Promise.allSettled([polling, queued]);
+      await pause(200);
+      await waiter.close();
+
+      const settled = await withTimeout(rejections, 2000);
+      expect(settled).not.toBe('timeout');
+      expect(settled).toEqual([
+        { status: 'rejected', reason: expect.any(HouseholdLockClosedError) },
+        { status: 'rejected', reason: expect.any(HouseholdLockClosedError) },
+      ]);
+      await expect(waiter.run(F.householdId, () => Promise.resolve())).rejects.toBeInstanceOf(
+        HouseholdLockClosedError,
+      );
+      // No poll timer is left: after close() nothing schedules another 25 ms poll.
+      const polls = (): number => pollTimers.mock.calls.filter(([, ms]) => ms === 25).length;
+      const before = polls();
+      await pause(200);
+      expect(polls()).toBe(before);
+    } finally {
+      vi.restoreAllMocks();
+      leave.resolve();
+      await holding;
+      await holder.close();
+      await waiter.close();
+    }
   });
 
   it('ACC-001 pool of one: two households all finish, each serialized on its own', async () => {

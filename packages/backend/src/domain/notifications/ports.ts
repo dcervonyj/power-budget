@@ -55,6 +55,11 @@ export interface NotificationRepository {
     work: (assertHeld: () => void) => Promise<T>,
   ): Promise<T>;
   /**
+   * Final pre-send check for a household over-budget row: still pending (a personal toggle deletes
+   * the queued rows). Reads under FOR SHARE on the household row, one short pooled transaction.
+   */
+  isStillQueued(householdId: HouseholdId, id: NotificationEventId): Promise<boolean>;
+  /**
    * Claims a pending row (sent_at and failed_at unset) in one short transaction:
    * counts the attempt and reads the recipient, then commits. Returns null when
    * the row is no longer pending or another claim holds it at this instant. The

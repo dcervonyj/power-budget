@@ -149,6 +149,12 @@ export class InMemoryNotificationRepository implements NotificationRepository, N
     return work(() => undefined);
   }
 
+  async isStillQueued(_householdId: unknown, id: NotificationEventId): Promise<boolean> {
+    const row = this._outbox.find((n) => n.id === id);
+
+    return row !== undefined && this.isPending(row);
+  }
+
   async findPendingBatch(limit: number): Promise<NotificationOutboxRow[]> {
     return this._outbox.filter((n) => this.isPending(n)).slice(0, limit);
   }

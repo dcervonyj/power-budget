@@ -10,11 +10,20 @@ export class HouseholdLockLostError extends Error {
   }
 }
 
-const RETRY_MS = 25;
-
-function pause(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/** Thrown to waiters of a lock that was closed (shutdown): they stop waiting at once. */
+export class HouseholdLockClosedError extends Error {
+  constructor() {
+    super('household notification lock is closed');
+  }
 }
+
+/** Identifies the held advisory lock in `pg_locks`: the lock session's backend pid and the lock key. */
+export interface LockFence {
+  readonly pid: number;
+  readonly key: string;
+}
+
+const RETRY_MS = 25;
 
 class Turn {
   readonly done: Promise<void>;
@@ -34,6 +43,12 @@ class Turn {
 interface Lease {
   readonly client: pg.Client;
   readonly epoch: number;
+  readonly pid: number;
+}
+
+interface Sleeper {
+  readonly timer: NodeJS.Timeout;
+  readonly wake: () => void;
 }
 
 /**
@@ -50,19 +65,36 @@ interface Lease {
  */
 export class HouseholdNotifyLock {
   private client: pg.Client | null = null;
+  private pid = 0;
   private connecting: Promise<pg.Client> | null = null;
   private epoch = 0;
   private closed = false;
   private readonly tails = new Map<string, Promise<void>>();
+  private readonly sleepers = new Set<Sleeper>();
+  private readonly closedSignal: Promise<void>;
+  private readonly aborter = new AbortController();
 
-  constructor(private readonly connectionString: string) {}
+  constructor(private readonly connectionString: string) {
+    this.closedSignal = new Promise<void>((resolve) => {
+      this.aborter.signal.addEventListener('abort', () => resolve(), { once: true });
+    });
+  }
 
-  async run<T>(householdId: HouseholdId, work: (assertHeld: () => void) => Promise<T>): Promise<T> {
+  /**
+   * `fence` names the held lock so a transaction can check in `pg_locks`, right before it commits,
+   * that the lock is still held (see DrizzleAccountRepository.setPersonal).
+   */
+  async run<T>(
+    householdId: HouseholdId,
+    work: (assertHeld: () => void, fence: LockFence) => Promise<T>,
+  ): Promise<T> {
+    this.assertOpen();
     const leave = await this.enter(householdId);
     try {
       const lease = await this.acquire(householdId);
       try {
-        const value = await work(() => this.assertHeld(lease));
+        const fence = { pid: lease.pid, key: this.keyOf(householdId) };
+        const value = await work(() => this.assertHeld(lease), fence);
         this.assertHeld(lease);
 
         return value;
@@ -78,12 +110,42 @@ export class HouseholdNotifyLock {
     await this.close();
   }
 
+  async onModuleDestroy(): Promise<void> {
+    await this.close();
+  }
+
+  /** Stops every waiter (queued or polling) with a closed error, drops held locks and ends the client. */
   async close(): Promise<void> {
     this.closed = true;
+    this.aborter.abort();
+    this.sleepers.forEach((sleeper) => {
+      clearTimeout(sleeper.timer);
+      sleeper.wake();
+    });
+    this.sleepers.clear();
     const current = this.client;
     this.client = null;
     this.epoch += 1;
     await current?.end().catch(() => undefined);
+  }
+
+  private assertOpen(): void {
+    if (this.closed) {
+      throw new HouseholdLockClosedError();
+    }
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(() => this.wakeSleeper(sleeper), ms);
+      const sleeper: Sleeper = { timer, wake: resolve };
+      this.sleepers.add(sleeper);
+    });
+  }
+
+  private wakeSleeper(sleeper: Sleeper): void {
+    this.sleepers.delete(sleeper);
+    sleeper.wake();
   }
 
   private async enter(householdId: HouseholdId): Promise<() => void> {
@@ -91,7 +153,13 @@ export class HouseholdNotifyLock {
     const turn = new Turn();
     const tail = previous.then(() => turn.done);
     this.tails.set(householdId, tail);
-    await previous;
+    try {
+      await Promise.race([previous, this.closedSignal]);
+      this.assertOpen();
+    } catch (error) {
+      this.leave(householdId, turn, tail);
+      throw error;
+    }
 
     return () => this.leave(householdId, turn, tail);
   }
@@ -105,11 +173,14 @@ export class HouseholdNotifyLock {
 
   private async acquire(householdId: HouseholdId): Promise<Lease> {
     for (;;) {
+      this.assertOpen();
       const lease = await this.tryAcquire(householdId);
       if (lease !== null) {
+        this.assertOpen();
+
         return lease;
       }
-      await pause(RETRY_MS);
+      await this.sleep(RETRY_MS);
     }
   }
 
@@ -117,12 +188,13 @@ export class HouseholdNotifyLock {
     try {
       const client = await this.connected();
       const epoch = this.epoch;
+      const pid = this.pid;
       const result = await client.query<{ locked: boolean }>(
         'select pg_try_advisory_lock(hashtext($1)) as locked',
         [this.keyOf(householdId)],
       );
 
-      return result.rows[0]?.locked === true ? { client, epoch } : null;
+      return result.rows[0]?.locked === true ? { client, epoch, pid } : null;
     } catch {
       // Nothing is held yet: the next poll reconnects.
       return null;
@@ -163,6 +235,8 @@ export class HouseholdNotifyLock {
     client.on('error', () => this.drop(client));
     client.on('end', () => this.drop(client));
     await client.connect();
+    const backend = await client.query<{ pid: number }>('select pg_backend_pid() as pid');
+    this.pid = backend.rows[0]?.pid ?? 0;
     this.client = client;
 
     return client;

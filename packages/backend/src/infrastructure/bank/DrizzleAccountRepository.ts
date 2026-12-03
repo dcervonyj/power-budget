@@ -1,12 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { BankAccountId, HouseholdId, UserId } from '@power-budget/core';
 import type { Account, ManualAccount, NewManualAccount } from '../../domain/bank/entities.js';
 import type { AccountRepository, HouseholdScope } from '../../domain/bank/ports.js';
 import {
   HOUSEHOLD_NOTIFY_LOCK,
+  HouseholdLockLostError,
   type HouseholdNotifyLock,
+  type LockFence,
 } from '../database/HouseholdNotifyLock.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
 import { currencyOf, insertedRow } from '../database/row-values.js';
@@ -61,8 +63,16 @@ export class DrizzleAccountRepository implements AccountRepository {
   ): Promise<Account | null> {
     // One transaction under the household notification lock: the flag and the dropped emails
     // (their amounts predate the change) commit together or not at all.
-    return this.lockHousehold(scope.householdId, () =>
+    return this.lockHousehold(scope.householdId, (fence) =>
       this.db.transaction(async (tx) => {
+        // Fence: the row lock orders this commit against a send's FOR SHARE check, and the
+        // pg_locks check rolls the toggle back if the advisory lock was lost meanwhile.
+        await tx
+          .select({ id: schema.households.id })
+          .from(schema.households)
+          .where(eq(schema.households.id, scope.householdId))
+          .for('update');
+        await this.assertFenceHeld(tx, fence);
         const rows = await tx
           .update(schema.bankAccounts)
           .set({ isPersonal })
@@ -94,8 +104,27 @@ export class DrizzleAccountRepository implements AccountRepository {
     );
   }
 
-  protected lockHousehold<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T> {
-    return this.lock.run(householdId, work);
+  protected lockHousehold<T>(
+    householdId: HouseholdId,
+    work: (fence: LockFence | null) => Promise<T>,
+  ): Promise<T> {
+    return this.lock.run(householdId, (_assertHeld, fence) => work(fence));
+  }
+
+  private async assertFenceHeld(
+    tx: Pick<NodePgDatabase<typeof schema>, 'execute'>,
+    fence: LockFence | null,
+  ): Promise<void> {
+    if (fence === null) {
+      return;
+    }
+    const held = await tx.execute(sql`
+      select 1 as held from pg_locks
+      where locktype = 'advisory' and granted and objsubid = 1 and pid = ${fence.pid}
+        and ((classid::bigint << 32) | objid::bigint) = hashtext(${fence.key})::bigint`);
+    if (held.rows.length === 0) {
+      throw new HouseholdLockLostError();
+    }
   }
 
   private toAccount(row: schema.SelectBankAccount): Account {

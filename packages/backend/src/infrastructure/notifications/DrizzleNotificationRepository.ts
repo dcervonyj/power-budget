@@ -61,7 +61,25 @@ export class DrizzleNotificationRepository implements NotificationRepository {
     work: (assertHeld: () => void) => Promise<T>,
   ): Promise<T> {
     // The lock holds no pooled connection: `work` runs on the normal pool.
-    return this.lock.run(householdId, work);
+    return this.lock.run(householdId, (assertHeld) => work(assertHeld));
+  }
+
+  async isStillQueued(householdId: HouseholdId, id: NotificationEventId): Promise<boolean> {
+    // FOR SHARE on the household row serializes this read with a personal toggle's commit (which
+    // takes the row FOR UPDATE), so it holds even if the advisory lock was lost.
+    return this.db.transaction(async (tx) => {
+      await tx
+        .select({ id: schema.households.id })
+        .from(schema.households)
+        .where(eq(schema.households.id, householdId))
+        .for('share');
+      const rows = await tx
+        .select({ id: schema.notificationsOutbox.id })
+        .from(schema.notificationsOutbox)
+        .where(and(eq(schema.notificationsOutbox.id, id), this.isPending()));
+
+      return rows.length > 0;
+    });
   }
 
   async claimForDispatch(id: string): Promise<NotificationClaim | null> {
