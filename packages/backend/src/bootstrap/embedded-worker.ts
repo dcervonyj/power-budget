@@ -5,12 +5,18 @@ import type { EmbeddedWorkerStatus } from '../health/EmbeddedWorkerStatus.js';
 import {
   BootingContextModules,
   disposeFailedContext,
+  type FailedContextDisposal,
   withCapturedModules,
 } from './failed-context-disposal.js';
 
 export interface EmbeddedWorkerDeps {
   /** Loads and boots the worker context; only called when START_WORKER=true. */
   readonly boot: () => Promise<INestApplicationContext>;
+  /**
+   * Resolves when nothing of the previous failed attempt is still being built: a retry never
+   * starts before that, or two sets of workers and connections would overlap.
+   */
+  readonly whenQuiet?: () => Promise<void>;
   readonly log: (message: string) => void;
   readonly logError: (message: string, error: unknown) => void;
   /** Runs `run` once after `delayMs` (setTimeout in production). */
@@ -39,8 +45,9 @@ export function workerStartRetryDelayMs(failedAttempts: number): number {
 export function createWorkerBoot(
   loadModule: () => Promise<Type<unknown>>,
   logError: EmbeddedWorkerDeps['logError'] = console.error,
-): () => Promise<INestApplicationContext> {
-  return async () => {
+): Pick<EmbeddedWorkerDeps, 'boot' | 'whenQuiet'> {
+  const last: { disposal: FailedContextDisposal | null } = { disposal: null };
+  const boot = async (): Promise<INestApplicationContext> => {
     const booting = new BootingContextModules();
     try {
       return await NestFactory.createApplicationContext(
@@ -48,10 +55,16 @@ export function createWorkerBoot(
         { logger: ['log', 'warn', 'error'], abortOnError: false },
       );
     } catch (error) {
-      await disposeFailedContext(booting, logError);
+      last.disposal = await disposeFailedContext(booting, logError);
       throw error;
     }
   };
+
+  async function whenQuiet(): Promise<void> {
+    await last.disposal?.quiet();
+  }
+
+  return { boot, whenQuiet };
 }
 
 async function loadWorkerModule(): Promise<Type<unknown>> {
@@ -68,7 +81,7 @@ function scheduleUnref(run: () => void, delayMs: number): void {
 }
 
 const DEFAULT_DEPS: EmbeddedWorkerDeps = {
-  boot: createWorkerBoot(loadWorkerModule),
+  ...createWorkerBoot(loadWorkerModule),
   log: console.log,
   logError: console.error,
   schedule: scheduleUnref,
@@ -111,7 +124,7 @@ async function attemptStart(
       `Embedded worker failed to start (attempt ${attempt}); the API keeps serving, next attempt in ${delayMs} ms`,
       error,
     );
-    deps.schedule(() => void attemptStart(status, deps, attempt + 1), delayMs);
+    deps.schedule(() => void retryWhenQuiet(status, deps, attempt + 1), delayMs);
 
     return false;
   }
@@ -119,6 +132,16 @@ async function attemptStart(
   deps.log('Embedded worker started (single-process free-tier topology)');
 
   return true;
+}
+
+/** The backoff has passed; the retry also waits for every provider of the failed attempt to settle. */
+async function retryWhenQuiet(
+  status: EmbeddedWorkerStatus,
+  deps: EmbeddedWorkerDeps,
+  attempt: number,
+): Promise<void> {
+  await deps.whenQuiet?.();
+  await attemptStart(status, deps, attempt);
 }
 
 /**

@@ -59,7 +59,7 @@ async function failBoot(): Promise<void> {
     async () => LateProvidersModule,
     () => undefined,
   );
-  await expect(boot()).rejects.toThrow('queue worker could not be built');
+  await expect(boot.boot()).rejects.toThrow('queue worker could not be built');
 }
 
 describe('disposal of a failed start with providers still being built (review F3, F4)', () => {

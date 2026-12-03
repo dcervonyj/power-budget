@@ -74,6 +74,9 @@ async function callHook(
   }
 }
 
+/** How long a pending provider of a failed start may take before an error is logged (once). */
+export const STUCK_PROVIDER_WARNING_MS = 60_000;
+
 /**
  * Shuts down what a failed context start left behind (queue workers, queues, crons, their
  * connections), so a retry does not add a second set next to it. Never rejects: a failing
@@ -87,6 +90,9 @@ async function callHook(
 export class FailedContextDisposal {
   private readonly disposed = new WeakSet<object>();
   private readonly watched = new WeakSet<Promise<unknown>>();
+  private readonly idleWaiters: (() => void)[] = [];
+  private inFlight = 0;
+  private stuckWarning: NodeJS.Timeout | undefined;
 
   constructor(
     private readonly modules: ModulesContainer,
@@ -101,6 +107,15 @@ export class FailedContextDisposal {
         await callHook(instance, hook, this.logError);
       }
     }
+  }
+
+  /** Resolves when no provider of the failed start is pending any more and all are disposed. */
+  quiet(): Promise<void> {
+    if (this.inFlight === 0) {
+      return Promise.resolve();
+    }
+
+    return new Promise<void>((resolve) => this.idleWaiters.push(resolve));
   }
 
   /** Called when a watched provider settled: disposes it (and anything new that is pending). */
@@ -142,11 +157,40 @@ export class FailedContextDisposal {
       return;
     }
     this.watched.add(promise);
+    this.inFlight += 1;
+    this.armStuckWarning();
     promise
       .then(() => this.onSettled())
       .catch((error: unknown) =>
         this.logError('Disposing a late provider of a failed start failed', error),
+      )
+      .finally(() => this.finishOne());
+  }
+
+  private finishOne(): void {
+    this.inFlight -= 1;
+    if (this.inFlight > 0) {
+      return;
+    }
+    clearTimeout(this.stuckWarning);
+    this.stuckWarning = undefined;
+    for (const resolve of this.idleWaiters.splice(0)) {
+      resolve();
+    }
+  }
+
+  /** A provider that never settles blocks the retry (a second start would overlap it); say so once. */
+  private armStuckWarning(): void {
+    if (this.stuckWarning !== undefined) {
+      return;
+    }
+    this.stuckWarning = setTimeout(() => {
+      this.logError(
+        `A provider of the failed worker start is still not built after ${STUCK_PROVIDER_WARNING_MS} ms; no retry starts until it settles`,
+        new Error('provider still pending'),
       );
+    }, STUCK_PROVIDER_WARNING_MS);
+    this.stuckWarning.unref();
   }
 }
 
@@ -154,11 +198,14 @@ export class FailedContextDisposal {
 export async function disposeFailedContext(
   holder: BootingContextModules,
   logError: (message: string, error: unknown) => void,
-): Promise<void> {
+): Promise<FailedContextDisposal | null> {
   await turnOfEventLoop();
   const modules = holder.captured;
   if (modules === null) {
-    return;
+    return null;
   }
-  await new FailedContextDisposal(modules, logError).disposeBuilt();
+  const disposal = new FailedContextDisposal(modules, logError);
+  await disposal.disposeBuilt();
+
+  return disposal;
 }

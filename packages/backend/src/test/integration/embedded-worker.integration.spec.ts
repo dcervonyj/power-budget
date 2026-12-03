@@ -189,7 +189,7 @@ describe('embedded worker start failure with the API already listening', () => {
     const logError = vi.fn<EmbeddedWorkerDeps['logError']>();
     const status = app.get(EmbeddedWorkerStatus);
     const deps: EmbeddedWorkerDeps = {
-      boot: createWorkerBoot(async () => module, logError),
+      ...createWorkerBoot(async () => module, logError),
       log: () => undefined,
       logError,
       schedule: (run) => void scheduled.push(run),
@@ -290,10 +290,11 @@ describe('embedded worker start failure with the API already listening', () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation(refuseToExit);
     const scheduled: { run: () => void; delayMs: number }[] = [];
     const logError = vi.fn<EmbeddedWorkerDeps['logError']>();
-    const boot = createWorkerBoot(async () => FlakyWorkerModule);
+    const realBoot = createWorkerBoot(async () => FlakyWorkerModule);
     const deps: EmbeddedWorkerDeps = {
+      whenQuiet: realBoot.whenQuiet,
       boot: async () => {
-        const worker = await boot();
+        const worker = await realBoot.boot();
         workers.push(worker);
 
         return worker;
@@ -347,7 +348,7 @@ describe('embedded worker start failure with the API already listening', () => {
     const status = app.get(EmbeddedWorkerStatus);
 
     const started = await startEmbeddedWorker({ startWorker: true }, status, {
-      boot: createWorkerBoot(async () => FailsOnInitWorkerModule),
+      ...createWorkerBoot(async () => FailsOnInitWorkerModule),
       log: () => undefined,
       logError: () => undefined,
       schedule: (_run, delayMs) => void scheduled.push(delayMs),
