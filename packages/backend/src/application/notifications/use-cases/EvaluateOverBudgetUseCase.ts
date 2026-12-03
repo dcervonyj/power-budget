@@ -133,6 +133,13 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     if (plan.archivedAt !== null) {
       return;
     }
+    // Read of the actuals and queueing of the emails happen under the household lock that the
+    // personal-account toggle holds: a check that read the old flag cannot queue its email
+    // after the toggle discarded the queue, so no stale email with personal amounts survives.
+    await this.notificationRepo.withHouseholdLock(plan.householdId, () => this.checkLocked(plan));
+  }
+
+  private async checkLocked(plan: Plan): Promise<void> {
     const thresholds = await this.thresholdRepo.find(plan.householdId);
     if (thresholds.length === 0) {
       return;

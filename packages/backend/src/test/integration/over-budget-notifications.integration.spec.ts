@@ -48,7 +48,10 @@ import { LearnMerchantRuleUseCase } from '../../application/categorisation/Learn
 import { SuggestFromPlannedHintsUseCase } from '../../application/categorisation/SuggestFromPlannedHintsUseCase.js';
 import { SuggestFromMerchantRulesUseCase } from '../../application/categorisation/SuggestFromMerchantRulesUseCase.js';
 import { EnqueueNotificationUseCase } from '../../application/notifications/use-cases/EnqueueNotificationUseCase.js';
-import { OverBudgetDetectorUseCase } from '../../application/notifications/use-cases/OverBudgetDetectorUseCase.js';
+import {
+  OverBudgetDetectorUseCase,
+  type OverBudgetInput,
+} from '../../application/notifications/use-cases/OverBudgetDetectorUseCase.js';
 import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-cases/EvaluateOverBudgetUseCase.js';
 import { IngestBankTransactionsUseCase } from '../../application/transactions/use-cases/IngestBankTransactionsUseCase.js';
 import { MapTransactionUseCase } from '../../application/transactions/use-cases/MapTransactionUseCase.js';
@@ -158,6 +161,25 @@ let controlMap: MapTransactionUseCase;
 let setAccountPersonal: SetAccountPersonalUseCase;
 let buildToggle: (repo: DrizzleNotificationRepository) => SetAccountPersonalUseCase;
 let unlockedRepo: UnlockedNotificationRepository;
+let realEnqueue: EnqueueNotificationUseCase;
+let buildEvaluator: (
+  repo: DrizzleNotificationRepository,
+  detector: OverBudgetDetectorUseCase,
+) => EvaluateOverBudgetUseCase;
+
+class GatedDetector extends OverBudgetDetectorUseCase {
+  constructor(
+    enqueue: EnqueueNotificationUseCase,
+    private readonly gate: Promise<void>,
+  ) {
+    super(enqueue);
+  }
+
+  override async execute(input: OverBudgetInput): Promise<void> {
+    await this.gate;
+    await super.execute(input);
+  }
+}
 
 function asHousehold<T>(fn: () => Promise<T>): Promise<T> {
   return runInDbScope({ kind: 'household', householdId: F.householdId, userId: F.ann }, fn);
@@ -345,23 +367,26 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
       { next: () => uuidv7() },
       { now: () => NOW },
     );
-    const evaluator = new EvaluateOverBudgetUseCase(
-      planRepo,
-      planItems,
-      new PlanActualsService(
+    realEnqueue = new EnqueueNotificationUseCase(outbox);
+    buildEvaluator = (repo, detector) =>
+      new EvaluateOverBudgetUseCase(
+        planRepo,
         planItems,
-        new DrizzlePlanActivityReader(db),
-        new PlanFxRatesLoader(new DrizzleFxRateRepository(db)),
-      ),
-      new DrizzleCategoryRepository(db),
-      notificationRepo,
-      thresholdRepo,
-      new OverBudgetDetectorUseCase(new EnqueueNotificationUseCase(outbox)),
-      { now: () => NOW },
-      (message) => {
-        throw new Error(message);
-      },
-    );
+        new PlanActualsService(
+          planItems,
+          new DrizzlePlanActivityReader(db),
+          new PlanFxRatesLoader(new DrizzleFxRateRepository(db)),
+        ),
+        new DrizzleCategoryRepository(db),
+        repo,
+        thresholdRepo,
+        detector,
+        { now: () => NOW },
+        (message) => {
+          throw new Error(message);
+        },
+      );
+    const evaluator = buildEvaluator(notificationRepo, new OverBudgetDetectorUseCase(realEnqueue));
     saveSettings = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, evaluator);
     buildToggle = (repo) =>
       new SetAccountPersonalUseCase(new DrizzleAccountRepository(db), repo, evaluator);
@@ -904,6 +929,38 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     await expect(dispatch).rejects.toThrow('smtp down');
     await waiting;
     expect(acquired).toBe(true);
+  });
+
+  async function evaluateAcrossToggle(repo: DrizzleNotificationRepository): Promise<number> {
+    await mapTo(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent, controlMap);
+    const committed = deferred();
+    const evaluator = buildEvaluator(repo, new GatedDetector(realEnqueue, committed.promise));
+    const taken = deferred();
+    // The toggle holds the lock and has not committed: a check that read the old flag now ends
+    // up queueing its row only after the toggle discarded the queue.
+    const toggle = notificationRepo.withHouseholdLock(F.householdId, async () => {
+      taken.resolve();
+      await pause(400);
+      await fixtures.query(`UPDATE bank_accounts SET is_personal = true WHERE id = $1`, [
+        F.accountId,
+      ]);
+      await notificationRepo.discardForHousehold(F.householdId);
+    });
+    await taken.promise;
+    const check = asHousehold(() => evaluator.evaluateHousehold({ householdId: F.householdId }));
+    await toggle;
+    committed.resolve();
+    await check;
+
+    return (await outboxKinds()).length;
+  }
+
+  it('ACC-001 lock: a check that read before the toggle cannot queue a row with the old amounts after it', async () => {
+    expect(await evaluateAcrossToggle(notificationRepo)).toBe(0);
+  });
+
+  it('ACC-001 lock, positive control: without the lock the check queues the stale row after the toggle', async () => {
+    expect(await evaluateAcrossToggle(unlockedRepo)).toBeGreaterThan(0);
   });
 
   it('positive control: without the evaluator wiring no email is queued', async () => {
