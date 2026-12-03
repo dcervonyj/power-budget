@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { parseAppConfig } from '../../config/AppConfig.js';
 import { Redis } from 'ioredis';
+import { Logger } from '@nestjs/common';
 import {
   buildQueueConnectionOptions,
   getSharedQueueConnection,
@@ -109,5 +110,21 @@ describe('releaseSharedQueueConnection', () => {
     expect(quit).toHaveBeenCalledTimes(1);
 
     connection.disconnect();
+  });
+});
+
+describe('queue connection error log', () => {
+  it('logs the error type, never its message', async () => {
+    const config = parseAppConfig(BASE_ENV, 'api');
+    buildQueueConnectionOptions(config);
+    const connection = getSharedQueueConnection(config.redisUrl, 'api');
+    const logged = vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
+
+    connection.emit('error', new TypeError('connect failed for BLIK payment to Jan Kowalski'));
+
+    expect(logged).toHaveBeenCalledWith('Queue Redis connection error: TypeError', 'QueueRedis');
+    vi.restoreAllMocks();
+    connection.disconnect();
+    await releaseSharedQueueConnection(config.redisUrl, 'api');
   });
 });

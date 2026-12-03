@@ -1,3 +1,4 @@
+import { errorKind } from '../observability/log-fields.js';
 import { Inject, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { DiscoveryModule, DiscoveryService, ModuleRef } from '@nestjs/core';
 import { BullModule, WorkerHost, getQueueToken } from '@nestjs/bullmq';
@@ -98,7 +99,7 @@ export class QueueModule implements OnApplicationShutdown {
     const failures: unknown[] = [];
     for (const [index, result] of results.entries()) {
       if (result.status === 'rejected') {
-        this.logger.error(`Closing "${targets[index]?.name}" failed: ${String(result.reason)}`);
+        this.logger.error(`Closing "${targets[index]?.name}" failed: ${errorKind(result.reason)}`);
         failures.push(result.reason);
       }
     }

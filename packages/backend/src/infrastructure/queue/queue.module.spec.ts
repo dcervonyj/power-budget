@@ -91,7 +91,7 @@ describe('QueueModule shutdown', () => {
       '1 queue/worker close(s) failed',
     );
 
-    expect(logged).toHaveBeenCalledWith('Closing "bank-sync" failed: Error: stalled');
+    expect(logged).toHaveBeenCalledWith('Closing "bank-sync" failed: Error');
     expect(quit).not.toHaveBeenCalled();
   });
 });

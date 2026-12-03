@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { LoggerService } from '@nestjs/common';
 import { pino, type DestinationStream, type Logger as PinoLogger } from 'pino';
-import { allowedLogFields, scrubLogText } from './log-fields.js';
+import { allowedLogFields, scrubLogText, stackFrames } from './log-fields.js';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -24,7 +24,8 @@ export interface RootLoggerOptions {
 
 /**
  * One JSON line per event on stdout (OPS-001). Fastify and Nest share this instance. An
- * error object is reduced to its type and scrubbed message and stack.
+ * error object is reduced to its type and the stack frames: the message is free text
+ * (it can hold a transaction description or a name) and is never logged.
  */
 export function createRootLogger(options: RootLoggerOptions): PinoLogger {
   return pino(
@@ -79,7 +80,7 @@ export class PinoNestLogger implements LoggerService {
     const stack = level === 'error' || level === 'fatal' ? texts.at(-2) : undefined;
     const fields = {
       ...(context === undefined ? {} : { context }),
-      ...(stack === undefined ? {} : { stack: scrubLogText(stack) }),
+      ...(stack === undefined ? {} : { stack: stackFrames(stack) }),
       ...this.fieldsOf(message),
     };
     this.root[level](fields, this.textOf(message));
@@ -98,7 +99,7 @@ export class PinoNestLogger implements LoggerService {
 
   private textOf(message: unknown): string {
     if (message instanceof Error) {
-      return scrubLogText(message.message);
+      return message.name;
     }
     if (isRecord(message)) {
       const event = message['event'];
@@ -122,13 +123,12 @@ function requestFields(): Record<string, string> {
 
 function serializeError(err: unknown): Record<string, string> {
   if (!(err instanceof Error)) {
-    return { errType: typeof err, message: scrubLogText(String(err)) };
+    return { errType: typeof err };
   }
 
   return {
     errType: err.name,
-    message: scrubLogText(err.message),
-    ...(err.stack === undefined ? {} : { stack: scrubLogText(err.stack) }),
+    ...(err.stack === undefined ? {} : { stack: stackFrames(err.stack) }),
   };
 }
 

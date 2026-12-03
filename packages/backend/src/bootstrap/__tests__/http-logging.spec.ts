@@ -87,21 +87,25 @@ describe('createHttpAdapter request logging (real Fastify)', () => {
     expect(JSON.stringify(linesSince(start))).not.toMatch(/Kowalski|1200/);
   });
 
-  it('keeps a well-formed client request id and replaces a malformed one', async () => {
-    const kept = await fastify.inject({
-      method: 'GET',
-      url: '/auth/magic-link/1',
-      headers: { 'x-request-id': 'mobile-7f3a9c21' },
-    });
-    const replaced = await fastify.inject({
-      method: 'GET',
-      url: '/auth/magic-link/1',
-      headers: { 'x-request-id': 'ann@example.com "injected": true' },
-    });
+  it.each([
+    ['a well-formed token-like id', 'sessionToken0123456789abcdef'],
+    ['a hyphenated id', 'mobile-7f3a9c21'],
+    ['a malformed value', 'ann@example.com "injected": true'],
+  ])(
+    'never adopts a client X-Request-Id (%s): a new UUID is used and logged',
+    async (_l, given) => {
+      const start = lines.length;
 
-    expect(kept.headers['x-request-id']).toBe('mobile-7f3a9c21');
-    expect(replaced.headers['x-request-id']).toMatch(UUID);
-  });
+      const res = await fastify.inject({
+        method: 'GET',
+        url: '/auth/magic-link/1',
+        headers: { 'x-request-id': given },
+      });
+
+      expect(res.headers['x-request-id']).toMatch(UUID);
+      expect(JSON.stringify(linesSince(start))).not.toContain(given);
+    },
+  );
 
   it('logs an unknown URL as unmatched, without the URL', async () => {
     const start = lines.length;

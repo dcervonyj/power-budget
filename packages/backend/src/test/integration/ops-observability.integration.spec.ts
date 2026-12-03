@@ -1,19 +1,11 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
 import type { OpsMetrics } from '../../domain/observability/ports.js';
-import { HealthService } from '../../health/health.service.js';
 import { OPS_METRICS } from '../../infrastructure/observability/ObservabilityModule.js';
 import { setEmbeddedWorkerState } from '../../infrastructure/observability/worker-status.js';
-import {
-  getSharedQueueConnection,
-  releaseSharedQueueConnection,
-} from '../../infrastructure/queue/redis-connection.js';
 import { createTestApp } from './app.js';
 import { ISO_UTC_PATTERN } from './test-helpers.js';
-import { getDb, resetState, startContainers, stopContainers } from './setup.js';
+import { resetState, startContainers, stopContainers } from './setup.js';
 
 const METRICS_TOKEN = 'integration-metrics-token-0123456789abcdef';
 const DEAD_POSTGRES = 'postgresql://nobody:nothing@127.0.0.1:1/none';
@@ -22,10 +14,9 @@ const DEAD_REDIS = 'redis://127.0.0.1:1';
 /** OPS-001: readiness and protected counters against real Postgres and Redis. */
 describe('Ops observability (real app, Postgres, Redis)', () => {
   let app: NestFastifyApplication;
-  let redisUrl: string;
 
   beforeAll(async () => {
-    redisUrl = (await startContainers()).redisUrl;
+    await startContainers();
     app = await createTestApp({ METRICS_TOKEN });
   });
 
@@ -86,37 +77,38 @@ describe('Ops observability (real app, Postgres, Redis)', () => {
       },
     );
 
-    it('reads an unreachable Postgres as down (real pg client)', async () => {
-      const deadPool = new Pool({ connectionString: DEAD_POSTGRES, connectionTimeoutMillis: 1500 });
-      const deadDb = drizzle(deadPool);
+    it('answers 503 through the endpoint with an unreachable Postgres (production probe wiring)', async () => {
+      const broken = await createTestApp({ DATABASE_URL: DEAD_POSTGRES });
       try {
-        const readiness = await new HealthService({
-          database: () => deadDb.execute(sql`select 1`),
-          redis: () => getSharedQueueConnection(redisUrl, 'api').ping(),
-          worker: () => ({ status: 'disabled' }),
-        }).ready();
+        const res = await broken.inject({ method: 'GET', url: '/health/ready' });
 
-        expect(readiness.status).toBe('unavailable');
-        expect(readiness.checks).toEqual({ database: 'down', redis: 'ok', worker: 'disabled' });
+        expect(res.statusCode).toBe(503);
+        expect(res.json()).toEqual({
+          status: 'unavailable',
+          ts: expect.stringMatching(ISO_UTC_PATTERN),
+          checks: { database: 'down', redis: 'ok', worker: 'disabled' },
+        });
       } finally {
-        await deadPool.end();
+        await broken.close();
       }
     });
 
-    it('reads an unreachable Redis as down within the probe timeout (real queue connection)', async () => {
-      const started = Date.now();
+    it('answers 503 through the endpoint with an unreachable Redis, within the probe timeout', async () => {
+      const broken = await createTestApp({ REDIS_URL: DEAD_REDIS });
       try {
-        const readiness = await new HealthService({
-          database: () => getDb().execute(sql`select 1`),
-          redis: () => getSharedQueueConnection(DEAD_REDIS, 'api').ping(),
-          worker: () => ({ status: 'disabled' }),
-        }).ready();
+        const started = Date.now();
 
-        expect(readiness.status).toBe('unavailable');
-        expect(readiness.checks).toEqual({ database: 'ok', redis: 'down', worker: 'disabled' });
+        const res = await broken.inject({ method: 'GET', url: '/health/ready' });
+
+        expect(res.statusCode).toBe(503);
+        expect(res.json()).toEqual({
+          status: 'unavailable',
+          ts: expect.stringMatching(ISO_UTC_PATTERN),
+          checks: { database: 'ok', redis: 'down', worker: 'disabled' },
+        });
         expect(Date.now() - started).toBeLessThan(3000);
       } finally {
-        await releaseSharedQueueConnection(DEAD_REDIS, 'api');
+        await broken.close();
       }
     });
   });

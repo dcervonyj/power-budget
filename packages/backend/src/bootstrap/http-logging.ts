@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { IncomingMessage } from 'node:http';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger as PinoLogger } from 'pino';
@@ -7,15 +6,15 @@ import type { AppConfig } from '../config/AppConfig.js';
 import { requestContext } from '../infrastructure/observability/app-logger.js';
 
 export const REQUEST_ID_HEADER = 'x-request-id';
-const CLIENT_REQUEST_ID = /^[\w-]{8,64}$/;
 /** Probed every few seconds by the uptime monitor and the platform: not logged per request. */
 const UNLOGGED_ROUTES: ReadonlySet<string> = new Set(['/health', '/health/ready']);
 
-/** A well-formed client `X-Request-Id` is kept (one id across client and server logs); anything else gets a new UUID. */
-export function requestIdOf(request: Pick<IncomingMessage, 'headers'>): string {
-  const given = request.headers[REQUEST_ID_HEADER];
-
-  return typeof given === 'string' && CLIENT_REQUEST_ID.test(given) ? given : randomUUID();
+/**
+ * Always a new server-side UUID. A client `X-Request-Id` is never adopted: any value a client
+ * may choose (a token, a session id) would be copied into every log line of the request.
+ */
+export function requestIdOf(): string {
+  return randomUUID();
 }
 
 /**

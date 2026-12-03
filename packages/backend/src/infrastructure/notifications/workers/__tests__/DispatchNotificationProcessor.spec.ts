@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
 import { createMock } from '@golevelup/ts-vitest';
 import type { Job } from 'bullmq';
 import { NotificationEventId, UserId } from '@power-budget/core';
@@ -228,6 +229,46 @@ describe('DispatchNotificationProcessor', () => {
       (await outbox.findById(NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db')))
         ?.failedAt,
     ).toBeInstanceOf(Date);
+  });
+
+  describe('log lines carry codes, never free text', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('logs a dropped row with a reason code', async () => {
+      const warned = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      await outbox.setEmailBouncing('ann@example.com');
+
+      await processor.process(
+        jobFor(NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db')),
+      );
+
+      expect(warned).toHaveBeenCalledWith({
+        event: 'notification_dropped',
+        outboxId: '01900000-81f9-798c-8571-3fded10a77db',
+        reason: 'email_bouncing',
+      });
+    });
+
+    it('logs a permanently failed send by error type, not by its message', async () => {
+      const errored = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      email.failNext(MAX_DISPATCH_ATTEMPTS);
+      const id = NotificationEventId.of('01900000-5b16-7bff-801e-7f18bc3813b4');
+      for (let attempt = 1; attempt < MAX_DISPATCH_ATTEMPTS; attempt++) {
+        await expect(processor.process(jobFor(id))).rejects.toThrow();
+      }
+
+      await processor.process(jobFor(id));
+
+      expect(errored).toHaveBeenCalledWith({
+        event: 'notification_failed',
+        outboxId: id,
+        attempt: MAX_DISPATCH_ATTEMPTS,
+        reason: 'send_failed',
+        errType: 'Error',
+      });
+    });
   });
 
   it('does nothing for a row that is already sent or unknown', async () => {

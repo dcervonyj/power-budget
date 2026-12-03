@@ -77,7 +77,12 @@ describe('PinoNestLogger', () => {
     ].join(' | ');
 
     logger.warn(secretText, 'Ctx');
-    logger.warn({ event: 'readiness_check_failed', check: 'database', reason: secretText });
+    logger.warn({
+      event: 'readiness_check_failed',
+      check: 'database',
+      reason: 'check_failed',
+      errType: 'Error',
+    });
     logger.error(new Error(secretText), 'Ctx');
     logger.error(secretText, `Error: ${secretText}\n    at handler (file.js:1:1)`, 'Ctx');
 
@@ -90,7 +95,24 @@ describe('PinoNestLogger', () => {
       'Authorization: Bearer [jwt] | GET /auth/magic-link?token=[redacted]&x=1 | ' +
         'postgresql://[credentials]@db.internal:5432/pb | mail to [email] bounced | account [iban]',
     );
-    expect(lines[2]?.['err']).toMatchObject({ errType: 'Error', message: lines[0]?.['msg'] });
+  });
+
+  it('logs an error by type and stack frames only: its free-text message never reaches the line', () => {
+    const { lines, logger } = capture();
+    const description = 'BLIK payment to Jan Kowalski for flat rent';
+
+    logger.error(new Error(description), 'Ctx');
+    logger.error('failed', `Error: ${description}\n    at handler (file.js:1:1)`, 'Ctx');
+    logger.warn({ event: 'notification_failed', reason: description, errType: 'Error' });
+    logger.warn({ event: 'notification_dropped', reason: 'recipient_not_found' });
+
+    expect(JSON.stringify(lines)).not.toMatch(/Kowalski|BLIK|flat rent/);
+    expect(lines[0]).toMatchObject({ msg: 'Error', err: { errType: 'Error' } });
+    expect(JSON.stringify(lines[0]?.['err'])).not.toContain(description);
+    expect(lines[1]?.['stack']).toBe('    at handler (file.js:1:1)');
+    expect(lines[2]).not.toHaveProperty('reason');
+    expect(lines[2]).toMatchObject({ errType: 'Error' });
+    expect(lines[3]).toMatchObject({ reason: 'recipient_not_found' });
   });
 
   it('leaves plain text, ids and numbers untouched', () => {

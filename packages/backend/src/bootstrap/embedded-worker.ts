@@ -35,6 +35,17 @@ export function embeddedWorkerDeps(logger: LoggerService): EmbeddedWorkerDeps {
 }
 
 /**
+ * Called before the API accepts requests: with START_WORKER=true readiness must already read
+ * `starting`, not the `disabled` default, or a probe in the boot gap would get a 200.
+ */
+export function announceEmbeddedWorker(
+  config: Pick<AppConfig, 'startWorker'>,
+  deps: Pick<EmbeddedWorkerDeps, 'report'>,
+): void {
+  deps.report(config.startWorker ? { status: 'starting' } : { status: 'disabled' });
+}
+
+/**
  * Free-tier topology (ADR-002): a single container runs API + worker. Standalone worker
  * deployments use dist/src/worker.main.js instead. Returns whether a worker was started.
  * Each step is reported to the readiness check: `starting` while the context boots,

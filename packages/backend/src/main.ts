@@ -7,7 +7,11 @@ import { AppModule } from './app.module.js';
 import { SentryExceptionFilter } from './infrastructure/sentry/SentryExceptionFilter.js';
 import { configureHttpSecurity } from './bootstrap/http-security.js';
 import { loadAppConfig } from './config/load-app-config.js';
-import { embeddedWorkerDeps, startEmbeddedWorker } from './bootstrap/embedded-worker.js';
+import {
+  announceEmbeddedWorker,
+  embeddedWorkerDeps,
+  startEmbeddedWorker,
+} from './bootstrap/embedded-worker.js';
 import { createHttpAdapter } from './bootstrap/http-logging.js';
 import { createRootLogger, PinoNestLogger } from './infrastructure/observability/app-logger.js';
 
@@ -43,13 +47,17 @@ async function bootstrap() {
   // `server: cloudflare`; Render's edge already compresses application/json (a 400 from
   // POST /auth/login too). See docs/mvp/adr/ADR-003-render-starter-always-on.md.
 
+  // Readiness reads `starting` from the first request on, not the `disabled` default.
+  const workerDeps = embeddedWorkerDeps(logger);
+  announceEmbeddedWorker(config, workerDeps);
+
   const port = config.port;
   await app.listen(port, '0.0.0.0');
   logger.log({ event: 'api_listening', port }, 'Bootstrap');
 
   // Free-tier topology (ADR-002): a single container runs API + worker.
   // Standalone worker deployments use dist/src/worker.main.js instead.
-  await startEmbeddedWorker(config, embeddedWorkerDeps(logger));
+  await startEmbeddedWorker(config, workerDeps);
 }
 
 bootstrap().catch((err: unknown) => {

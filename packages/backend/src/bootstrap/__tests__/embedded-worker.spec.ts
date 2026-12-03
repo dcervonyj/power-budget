@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import type { INestApplicationContext } from '@nestjs/common';
-import { startEmbeddedWorker } from '../embedded-worker.js';
+import { announceEmbeddedWorker, startEmbeddedWorker } from '../embedded-worker.js';
 import type { EmbeddedWorkerState } from '../../infrastructure/observability/worker-status.js';
 
 function makeDeps(boot: () => Promise<INestApplicationContext>) {
@@ -71,5 +71,18 @@ describe('startEmbeddedWorker', () => {
 
     expect(reported).toEqual([{ status: 'starting' }, { status: 'failed' }]);
     expect(deps.log).not.toHaveBeenCalled();
+  });
+});
+
+describe('announceEmbeddedWorker (before the API listens)', () => {
+  it.each([
+    [true, { status: 'starting' }],
+    [false, { status: 'disabled' }],
+  ] as const)('with START_WORKER=%s reports %j', (startWorker, expected) => {
+    const reported: EmbeddedWorkerState[] = [];
+
+    announceEmbeddedWorker({ startWorker }, { report: (state) => reported.push(state) });
+
+    expect(reported).toEqual([expected]);
   });
 });

@@ -17,6 +17,7 @@ import {
   WORKER_DRAIN_DELAY_SECONDS,
 } from '../../queue/queue.constants.js';
 import { NO_OPS_METRICS, type OpsMetrics } from '../../../domain/observability/ports.js';
+import { errorKind } from '../../observability/log-fields.js';
 import type { DispatchNotificationJobPayload } from '../BullMQNotificationDispatchQueue.js';
 
 type SubjectLocale = 'en' | 'uk' | 'ru' | 'pl';
@@ -138,7 +139,7 @@ export class DispatchNotificationProcessor extends WorkerHost {
 
       return {
         status: 'dropped',
-        reason: user === null ? 'recipient not found' : 'email bouncing',
+        reason: user === null ? 'recipient_not_found' : 'email_bouncing',
       };
     }
 
@@ -190,7 +191,8 @@ export class DispatchNotificationProcessor extends WorkerHost {
           event: 'notification_failed',
           outboxId,
           attempt: MAX_DISPATCH_ATTEMPTS,
-          reason: outcome.error.message,
+          reason: 'send_failed',
+          errType: errorKind(outcome.error),
         });
 
         return;

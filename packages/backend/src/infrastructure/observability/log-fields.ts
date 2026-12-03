@@ -30,6 +30,12 @@ export const ALLOWED_LOG_FIELDS: ReadonlySet<string> = new Set([
 
 const MAX_STRING_LENGTH = 1000;
 
+/**
+ * `reason` is a machine code (`recipient_not_found`), never free text: an error message can
+ * carry a transaction description or a name that no pattern recognises. Anything else is dropped.
+ */
+const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
+
 type LogValue = string | number | boolean | null;
 
 interface Scrub {
@@ -63,19 +69,42 @@ export function scrubLogText(text: string): string {
     : scrubbed;
 }
 
-/** Keeps the allow-listed keys with scalar values; strings are scrubbed. */
+/** Stack frames only: the first lines of a stack repeat the error message, which is free text. */
+export function stackFrames(stack: string): string {
+  return scrubLogText(
+    stack
+      .split('\n')
+      .filter((line) => line.trimStart().startsWith('at '))
+      .join('\n'),
+  );
+}
+
+/** The kind of a thrown value (`TypeError`), never its message. */
+export function errorKind(err: unknown): string {
+  return err instanceof Error ? err.name : typeof err;
+}
+
+/** Keeps the allow-listed keys with scalar values; strings are scrubbed, `reason` must be a code. */
 export function allowedLogFields(
   input: Readonly<Record<string, unknown>>,
 ): Record<string, LogValue> {
   const fields: Record<string, LogValue> = {};
   for (const [key, value] of Object.entries(input)) {
-    const kept = ALLOWED_LOG_FIELDS.has(key) ? toLogValue(value) : undefined;
+    const kept = isLoggable(key, value) ? toLogValue(value) : undefined;
     if (kept !== undefined) {
       fields[key] = kept;
     }
   }
 
   return fields;
+}
+
+function isLoggable(key: string, value: unknown): boolean {
+  if (!ALLOWED_LOG_FIELDS.has(key)) {
+    return false;
+  }
+
+  return key !== 'reason' || (typeof value === 'string' && REASON_CODE.test(value));
 }
 
 function applyScrub(text: string, scrub: Scrub): string {
