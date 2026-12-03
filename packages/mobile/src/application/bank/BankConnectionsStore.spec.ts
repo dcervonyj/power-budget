@@ -427,3 +427,44 @@ describe('BankConnectionsStore reload', () => {
     expect(store.connections).toHaveLength(1);
   });
 });
+
+describe('BankConnectionsStore.retryConsent', () => {
+  it('restarts the consent of the bank that failed', async () => {
+    const { store, post } = setup({ kind: 'returned', url: `${RETURN}?status=error` });
+    await store.connect(BANK);
+
+    await store.retryConsent();
+
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenLastCalledWith(
+      '/bank-connections',
+      expect.objectContaining({ bankId: 'PL:mBank' }),
+    );
+  });
+
+  it('forgets the bank after a success and on sign-out', async () => {
+    const ok = setup({
+      kind: 'returned',
+      url: `${RETURN}?status=ok&code=abc&state=${ID}.m%7En.mac`,
+    });
+    await ok.store.connect(BANK);
+    const failed = setup({ kind: 'closed' });
+    await failed.store.connect(BANK);
+    failed.store.resetSession();
+
+    expect(ok.store.lastBank).toBeNull();
+    expect(failed.store.lastBank).toBeNull();
+    await failed.store.retryConsent();
+    expect(failed.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start a second consent while the retry is already running', async () => {
+    const { store, post, open } = setup({ kind: 'closed' });
+    open.mockReturnValue(new Promise(() => undefined));
+    void store.connect(BANK);
+
+    await store.retryConsent();
+
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+});

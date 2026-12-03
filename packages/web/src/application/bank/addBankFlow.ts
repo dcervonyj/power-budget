@@ -1,3 +1,4 @@
+import { foldForSearch } from '@power-budget/shared-app';
 import type { BankCatalogEntryDto, BankProviderDto } from '@power-budget/shared-app/contract';
 
 export type Provider = BankProviderDto;
@@ -15,9 +16,9 @@ export function bankOf(entry: BankCatalogEntryDto): Bank {
 }
 
 export function matchingBanks(banks: readonly Bank[], search: string): Bank[] {
-  const query = search.trim().toLowerCase();
+  const query = foldForSearch(search.trim());
 
-  return banks.filter((bank) => bank.name.toLowerCase().includes(query));
+  return banks.filter((bank) => foldForSearch(bank.name).includes(query));
 }
 
 export function previousStep(step: Step): Step {

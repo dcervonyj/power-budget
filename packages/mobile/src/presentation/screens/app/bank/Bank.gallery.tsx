@@ -1,6 +1,8 @@
 import React from 'react';
+import { IntlProvider } from 'react-intl';
 import { View } from 'react-native';
 import type { Bank, BankConnectionRow } from '../../../../application/bank/BankConnectionsStore.js';
+import banksUk from '../../../../../assets/locales/uk/banks.json';
 import { ShellBackground } from '../../../navigation/ShellBackground.js';
 import { makeStyles } from '../../../theme/index.js';
 import { AddBankView } from './AddBankView.js';
@@ -39,6 +41,15 @@ const STATES: BankConnectionRow[] = [
   row('d', 'Santander Bank Polska', 'reconnect_required'),
   row('e', 'Millennium', 'disconnected'),
 ];
+
+const LONG_NAME_ROW: BankConnectionRow = {
+  id: 'long',
+  name: 'Powszechna Kasa Oszczędności Bank Polski Spółka Akcyjna Oddział w Łodzi',
+  bankId: 'PL:Powszechna Kasa Oszczędności Bank Polski Spółka Akcyjna Oddział w Łodzi',
+  provider: 'enable_banking',
+  status: 'reconnect_required',
+  expiresAt: null,
+};
 
 const BANKS: Bank[] = [
   { id: 'PL:PKO Bank Polski', name: 'PKO Bank Polski', provider: 'enable_banking' },
@@ -227,6 +238,37 @@ export function AddBankNoMatch(): React.JSX.Element {
     <Stage>
       <AddBankView {...ADD} initialSearch="zzz" />
     </Stage>
+  );
+}
+
+/** A long Polish bank name in Ukrainian: the name wraps, the tag and buttons stay whole. */
+export function BankLongNameUk(): React.JSX.Element {
+  return (
+    <IntlProvider locale="uk" messages={banksUk} onError={noop}>
+      <Stage>
+        <BankConnectionsView
+          {...LIST}
+          connections={[LONG_NAME_ROW]}
+          outcomeBankName={LONG_NAME_ROW.name}
+        />
+      </Stage>
+    </IntlProvider>
+  );
+}
+
+/** The same long name in the catalogue picker. */
+export function AddBankLongNameUk(): React.JSX.Element {
+  return (
+    <IntlProvider locale="uk" messages={banksUk} onError={noop}>
+      <Stage>
+        <AddBankView
+          {...ADD}
+          banks={[
+            { id: LONG_NAME_ROW.bankId, name: LONG_NAME_ROW.name, provider: 'enable_banking' },
+          ]}
+        />
+      </Stage>
+    </IntlProvider>
   );
 }
 

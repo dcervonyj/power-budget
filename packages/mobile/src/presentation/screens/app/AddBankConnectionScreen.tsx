@@ -35,6 +35,13 @@ const AddBankContainer = observer(function AddBankContainer({
     }
   }
 
+  async function retry(): Promise<void> {
+    await bankConnectionsStore.retryConsent();
+    if (bankConnectionsStore.outcome === 'ok') {
+      onConnected();
+    }
+  }
+
   return (
     <AddBankView
       status={bankConnectionsStore.catalogueStatus}
@@ -49,6 +56,13 @@ const AddBankContainer = observer(function AddBankContainer({
       onRetry={() => {
         void bankConnectionsStore.loadCatalogue();
       }}
+      onRetryConsent={
+        bankConnectionsStore.lastBank === null
+          ? undefined
+          : () => {
+              void retry();
+            }
+      }
       onDismissOutcome={() => {
         bankConnectionsStore.dismissOutcome();
       }}

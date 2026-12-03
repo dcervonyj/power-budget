@@ -50,6 +50,8 @@ export class BankConnectionsStore {
   /** The browser came back and the consent is being completed with the API. */
   completing = false;
   outcome: ConsentOutcome | null = null;
+  /** The bank of the consent that was started last, kept until it succeeds, for Retry. */
+  lastBank: Bank | null = null;
   /** Name of the bank of the last consent, for the success notice. */
   outcomeBankName = '';
   /** Connections whose refresh is in flight (the card shows it as updating). */
@@ -106,6 +108,7 @@ export class BankConnectionsStore {
     this.completing = false;
     this.outcome = null;
     this.outcomeBankName = '';
+    this.lastBank = null;
     this.refreshingIds = [];
     this.failedRefreshId = null;
   }
@@ -147,6 +150,7 @@ export class BankConnectionsStore {
     const session = this.session;
     this.connecting = true;
     this.outcome = null;
+    this.lastBank = bank;
     const outcome = await this.runConsent(session, bank);
     if (session !== this.session) {
       return;
@@ -156,9 +160,20 @@ export class BankConnectionsStore {
       this.outcomeBankName = bank.name;
       this.connecting = false;
       this.completing = false;
+      if (outcome === 'ok') {
+        this.lastBank = null;
+      }
     });
     if (outcome === 'ok') {
       await this.loadConnections();
+    }
+  }
+
+  /** Starts the consent again for the bank of the one that failed; nothing without a known bank. */
+  async retryConsent(): Promise<void> {
+    const bank = this.lastBank;
+    if (bank !== null) {
+      await this.connect(bank);
     }
   }
 

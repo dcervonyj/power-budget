@@ -25,6 +25,8 @@ export interface AddBankViewProps {
   readonly onPick: (bank: Bank) => void;
   readonly onRetry: () => void;
   readonly onDismissOutcome: () => void;
+  /** Retry of a failed consent; absent when its bank is not known. */
+  readonly onRetryConsent?: () => void;
 }
 
 const useStyles = makeStyles((glass) => ({
@@ -65,6 +67,7 @@ export function AddBankView(props: AddBankViewProps): React.JSX.Element {
           bankName={props.outcomeBankName}
           labels={labels}
           onDismiss={props.onDismissOutcome}
+          onRetry={props.onRetryConsent}
         />
       )}
       {props.status === 'error' ? (

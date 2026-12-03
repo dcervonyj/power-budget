@@ -2,7 +2,7 @@ import { createMock } from '@golevelup/ts-jest';
 import React from 'react';
 import type { ComponentProps } from 'react';
 import { IntlProvider } from 'react-intl';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { BankCatalogEntryDto, BankConnectionDto } from '@power-budget/shared-app/contract';
 import { ThemeProvider } from '../../../theme/index.js';
 import { MESSAGES } from '../../../glass/atoms/__tests__/glassTestUtils.js';
@@ -427,6 +427,40 @@ describe('AddBankConnectionScreen', () => {
     expect(
       screen.getByText('The bank connection did not complete. Please try again.'),
     ).toBeTruthy();
+  });
+
+  it('retries a failed consent for the same bank', async () => {
+    answerCatalogue();
+    browser.open
+      .mockResolvedValueOnce({ kind: 'returned', url: `${RETURN}?status=error` })
+      .mockResolvedValueOnce({ kind: 'closed' });
+    await addScreen();
+    await fireEvent.press(await screen.findByLabelText('Connect mBank'));
+    await fireEvent.press(await screen.findByText('Retry'));
+
+    await waitFor(() => {
+      expect(browser.open).toHaveBeenCalledTimes(2);
+    });
+    expect(http.post).toHaveBeenCalledTimes(2);
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/bank-connections',
+      expect.objectContaining({ bankId: 'PL:mBank' }),
+    );
+    expect(
+      await screen.findByText('You closed the bank page before finishing. Nothing was connected.'),
+    ).toBeTruthy();
+  });
+
+  it('offers no Retry for a failed consent whose bank is not known', async () => {
+    answerCatalogue();
+    await addScreen();
+    await screen.findByText('mBank');
+    await act(async () => {
+      bankConnectionsStore.outcome = 'error';
+    });
+
+    expect(await screen.findByText('Error')).toBeTruthy();
+    expect(screen.queryByText('Retry')).toBeNull();
   });
 
   it('shows a closed browser as a quiet notice without the Error word or an alert', async () => {

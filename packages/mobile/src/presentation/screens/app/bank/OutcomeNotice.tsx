@@ -13,6 +13,8 @@ export interface OutcomeNoticeProps {
   readonly bankName: string;
   readonly labels: BankLabels;
   readonly onDismiss: () => void;
+  /** Restarts the consent; given only when the bank of the failed consent is known. */
+  readonly onRetry?: () => void;
 }
 
 const ICON_SIZE = 18;
@@ -50,6 +52,7 @@ export function OutcomeNotice({
   bankName,
   labels,
   onDismiss,
+  onRetry,
 }: OutcomeNoticeProps): React.JSX.Element {
   const styles = useStyles();
   const glass = useGlass();
@@ -68,7 +71,7 @@ export function OutcomeNotice({
     return (
       <View style={styles.row}>
         <View style={styles.grow}>
-          <ErrorBanner message={message} />
+          <ErrorBanner message={message} onRetry={onRetry} />
         </View>
         {close}
       </View>

@@ -61,6 +61,13 @@ const BankConnectionsContainer = observer(function BankConnectionsContainer({
       onRetry={() => {
         void bankConnectionsStore.loadConnections();
       }}
+      onRetryConsent={
+        bankConnectionsStore.lastBank === null
+          ? undefined
+          : () => {
+              void bankConnectionsStore.retryConsent();
+            }
+      }
       onDismissOutcome={() => {
         bankConnectionsStore.dismissOutcome();
       }}

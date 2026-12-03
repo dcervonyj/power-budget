@@ -36,6 +36,8 @@ export interface BankConnectionsViewProps {
   readonly onAdd: () => void;
   readonly onRetry: () => void;
   readonly onDismissOutcome: () => void;
+  /** Retry of a failed consent; absent when its bank is not known. */
+  readonly onRetryConsent?: () => void;
 }
 
 const useStyles = makeStyles((glass) => ({
@@ -62,6 +64,7 @@ export function BankConnectionsView(props: BankConnectionsViewProps): React.JSX.
           bankName={props.outcomeBankName}
           labels={labels}
           onDismiss={props.onDismissOutcome}
+          onRetry={props.onRetryConsent}
         />
       )}
       {failedRow === undefined ? null : (
