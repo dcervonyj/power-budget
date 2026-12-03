@@ -28,6 +28,10 @@ export interface OverBudgetInput {
  * threshold is sent once per recipient and planned amount, however often the actuals change
  * afterwards. Episode 0 keeps the key written before REQ-003C, so rows queued or sent by the
  * older code still count.
+ *
+ * The amounts in the input were read some time before this call. The outbox therefore writes
+ * the row only while the item still has `episode`, under a lock that an edit of the planned
+ * amount waits for: an email about an amount is never queued after that amount was replaced.
  */
 export class OverBudgetDetectorUseCase {
   constructor(private readonly enqueueNotification: EnqueueNotificationUseCase) {}
@@ -43,13 +47,20 @@ export class OverBudgetDetectorUseCase {
       currency: input.currency,
     };
 
-    await this.enqueueNotification.execute({
-      recipientUserId: input.recipientUserId,
-      householdId: input.householdId,
-      kind: this.kindOf(input.threshold),
-      dedupeKey: this.dedupeKeyOf(input),
-      payload: { ...payload },
-    });
+    await this.enqueueNotification.executeForEpisode(
+      {
+        recipientUserId: input.recipientUserId,
+        householdId: input.householdId,
+        kind: this.kindOf(input.threshold),
+        dedupeKey: this.dedupeKeyOf(input),
+        payload: { ...payload },
+      },
+      {
+        plannedItemId: input.plannedItemId,
+        householdId: input.householdId,
+        episode: input.episode,
+      },
+    );
   }
 
   private dedupeKeyOf(input: OverBudgetInput): string {

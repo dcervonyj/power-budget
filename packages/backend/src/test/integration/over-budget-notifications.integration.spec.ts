@@ -59,6 +59,10 @@ import { PlanActualsService } from '../../application/plans/PlanActualsService.j
 import { PlanFxRatesLoader } from '../../application/plans/plan-fx-rates.js';
 import { noopOverBudgetEvaluator } from '../doubles/NoopOverBudgetEvaluator.js';
 import type { AuditLogPort, PlanActualsReader } from '../../domain/plans/ports.js';
+import type {
+  NotificationOutbox,
+  OverBudgetEpisodeRepository,
+} from '../../domain/notifications/ports.js';
 import type { RawTransaction } from '../../domain/bank/entities.js';
 import { InMemoryEmailChannel } from '../doubles/InMemoryEmailChannel.js';
 import { getDb, getPool, resetState, startContainers, stopContainers } from './setup.js';
@@ -269,6 +273,16 @@ let updateItemUnchecked: UpdatePlannedItemUseCase;
 let racingEvaluator: EvaluateOverBudgetUseCase;
 let beforeActualsRead: () => Promise<void>;
 let afterActualsRead: () => Promise<void>;
+/** An evaluator whose reads of the amount episodes can be followed by another write. */
+let lateRacingEvaluator: EvaluateOverBudgetUseCase;
+let afterEpisodeRead: () => Promise<void>;
+let outbox: NotificationOutbox;
+/** The outbox on the application role, so row level security applies as in production. */
+let appOutbox: NotificationOutbox;
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function setAmount(
   zloty: number,
@@ -330,13 +344,29 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     thresholdRepo = new DrizzleOverBudgetThresholdRepository(adminDb);
     const access = new HouseholdAccess(new DrizzleHouseholdRepository(adminDb));
     getSettings = new GetHouseholdNotificationSettingsUseCase(thresholdRepo, access);
-    const outbox = new DrizzleNotificationOutbox(
+    outbox = new DrizzleNotificationOutbox(
       adminDb,
       { schedule: async () => undefined },
       { next: () => uuidv7() },
       { now: () => NOW },
     );
+    appOutbox = new DrizzleNotificationOutbox(
+      db,
+      { schedule: async () => undefined },
+      { next: () => uuidv7() },
+      { now: () => NOW },
+    );
     episodeRepo = new DrizzleOverBudgetEpisodeRepository(db);
+    const racingEpisodes: OverBudgetEpisodeRepository = {
+      listByPlan: async (planId, scope) => {
+        const read = await episodeRepo.listByPlan(planId, scope);
+        await afterEpisodeRead();
+
+        return read;
+      },
+      markEvaluated: (itemId, episode, scope) => episodeRepo.markEvaluated(itemId, episode, scope),
+      findPendingPlans: (limit, after) => episodeRepo.findPendingPlans(limit, after),
+    };
     const actuals = new PlanActualsService(
       planItems,
       new DrizzlePlanActivityReader(db),
@@ -376,6 +406,18 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
       notificationRepo,
       thresholdRepo,
       episodeRepo,
+      detector,
+      { now: () => NOW },
+      failLoudly,
+    );
+    lateRacingEvaluator = new EvaluateOverBudgetUseCase(
+      planRepo,
+      planItems,
+      actuals,
+      categoryRepo,
+      notificationRepo,
+      thresholdRepo,
+      racingEpisodes,
       detector,
       { now: () => NOW },
       failLoudly,
@@ -432,6 +474,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     F = await seed();
     beforeActualsRead = async () => undefined;
     afterActualsRead = async () => undefined;
+    afterEpisodeRead = async () => undefined;
     email = new InMemoryEmailChannel();
     processor = new DispatchNotificationProcessor(
       notificationRepo,
@@ -991,6 +1034,148 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
         expect(await episodeOfGroceries()).toEqual({ episode: 1, pending: false });
       },
     );
+
+    it.each([
+      { newAmount: 2000, expected: [] },
+      { newAmount: 950, expected: ['over_budget_warning@950.00'] },
+    ])(
+      'AC5: an edit to $newAmount that is checked after the second episode read keeps the older amount out of the outbox',
+      async ({ newAmount, expected }) => {
+        await mapTo(await ingestRow('2026-11-03', 'a-1', 900), F.novPersonalGroceries, controlMap);
+        let reads = 0;
+        afterEpisodeRead = async (): Promise<void> => {
+          reads += 1;
+          if (reads === 2) {
+            // The edit and the full check of the new amount, before the older check queues.
+            await setAmount(newAmount);
+          }
+        };
+
+        await asHousehold(() =>
+          lateRacingEvaluator.evaluatePlan({ planId: F.novPersonal, householdId: F.householdId }),
+        );
+
+        expect(reads).toBe(2);
+        expect(await queued()).toEqual(expected);
+        expect(await episodeOfGroceries()).toEqual({ episode: 1, pending: false });
+      },
+    );
+
+    it('AC5: an edit of the amount waits for an over-budget email that is being queued', async () => {
+      const notification = {
+        householdId: F.householdId,
+        recipientUserId: F.ann,
+        kind: 'over_budget_warning' as const,
+        dedupeKey: key(80),
+        payload: { planned: '1000.00' },
+      };
+      const current = {
+        plannedItemId: F.novPersonalGroceries,
+        householdId: F.householdId,
+        episode: 0,
+      };
+      // An uncommitted row with the same key holds the outbox insert back, inside its lock.
+      const blocker = await fixtures.connect();
+      const done: string[] = [];
+      try {
+        await blocker.query('BEGIN');
+        await blocker.query(
+          `INSERT INTO notifications_outbox (id, household_id, recipient_user_id, kind, dedupe_key, payload)
+           VALUES ($1, $2, $3, 'over_budget_warning', $4, '{}')`,
+          [uuidv7(), F.householdId, F.ann, key(80)],
+        );
+        const queueing = outbox.enqueueForEpisode(notification, current).then((written) => {
+          done.push(`queued:${written}`);
+        });
+        await pause(300);
+        const editing = setAmount(900, updateItemUnchecked).then(() => {
+          done.push('edited');
+        });
+        await pause(300);
+        expect(done).toEqual([]);
+
+        await blocker.query('ROLLBACK');
+        await queueing;
+        await editing;
+      } finally {
+        blocker.release();
+      }
+
+      expect(done).toEqual(['queued:true', 'edited']);
+      expect(await queued()).toEqual(['over_budget_warning@1000.00']);
+      expect(await episodeOfGroceries()).toEqual({ episode: 1, pending: true });
+    });
+
+    it('AC5: an email for an amount is not queued once an edit of that amount is under way', async () => {
+      const notification = {
+        householdId: F.householdId,
+        recipientUserId: F.ann,
+        kind: 'over_budget_warning' as const,
+        dedupeKey: key(80),
+        payload: { planned: '1000.00' },
+      };
+      const scope = { plannedItemId: F.novPersonalGroceries, householdId: F.householdId };
+      const editor = await fixtures.connect();
+      const done: string[] = [];
+      try {
+        await editor.query('BEGIN');
+        await editor.query(
+          `UPDATE planned_items SET over_budget_episode = over_budget_episode + 1 WHERE id = $1`,
+          [F.novPersonalGroceries],
+        );
+        const queueing = outbox
+          .enqueueForEpisode(notification, { ...scope, episode: 0 })
+          .then((written) => {
+            done.push(`queued:${written}`);
+          });
+        await pause(300);
+        expect(done).toEqual([]);
+
+        await editor.query('COMMIT');
+        await queueing;
+      } finally {
+        editor.release();
+      }
+
+      expect(done).toEqual(['queued:false']);
+      expect(await queued()).toEqual([]);
+    });
+
+    it('AC5: the guarded write passes row level security for a household request and for the worker', async () => {
+      const current = { plannedItemId: F.novPersonalGroceries, householdId: F.householdId };
+      const notification = {
+        householdId: F.householdId,
+        recipientUserId: F.ann,
+        kind: 'over_budget_warning' as const,
+        payload: { planned: '1000.00' },
+      };
+
+      expect(
+        await asHousehold(() =>
+          appOutbox.enqueueForEpisode(
+            { ...notification, dedupeKey: key(80) },
+            { ...current, episode: 0 },
+          ),
+        ),
+      ).toBe(true);
+      expect(
+        await asWorker(() =>
+          appOutbox.enqueueForEpisode(
+            { ...notification, dedupeKey: key(100) },
+            { ...current, episode: 0 },
+          ),
+        ),
+      ).toBe(true);
+      expect(
+        await asWorker(() =>
+          appOutbox.enqueueForEpisode(
+            { ...notification, dedupeKey: `${key(80)}:7` },
+            { ...current, episode: 7 },
+          ),
+        ),
+      ).toBe(false);
+      expect(await dedupeKeys()).toEqual([key(80), key(100)]);
+    });
 
     it('AC5: a check that read an older amount cannot clear the mark of a later edit', async () => {
       await setAmount(900, updateItemUnchecked);

@@ -151,6 +151,9 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     const view = await this.actuals.read(plan, this.clock.now());
     const settled = this.settledOf(before, await this.episodes.listByPlan(plan.id, scope));
     const recipients = await this.recipientsOf(plan);
+    // An edit can still land after the second episode read. The detector passes the episode
+    // to the outbox, which writes a row only while the item still has it and holds a lock
+    // an edit waits for: an older amount is never queued after a newer one was checked.
     for (const line of view.expenseLines) {
       const episode = settled.get(line.plannedItemId);
       if (episode === undefined) {

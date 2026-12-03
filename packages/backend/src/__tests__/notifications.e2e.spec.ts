@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { createMock } from '@golevelup/ts-vitest';
 import { HouseholdId, PlanId, PlannedItemId, UserId } from '@power-budget/core';
 import { EnqueueNotificationUseCase } from '../application/notifications/use-cases/EnqueueNotificationUseCase.js';
 import { OverBudgetDetectorUseCase } from '../application/notifications/use-cases/OverBudgetDetectorUseCase.js';
@@ -148,6 +149,34 @@ describe('Notification E2E flow', () => {
       await detector.execute({ ...baseInput, threshold: 80, episode: 2 });
 
       expect(repo.outbox[0]?.dedupeKey).toBe(`${baseInput.planId}:${baseInput.plannedItemId}:80:2`);
+    });
+
+    it('REQ-003C: queues only while the item still has the episode the amounts were read at', async () => {
+      const guarded = createMock<EnqueueNotificationUseCase>();
+      const detector = new OverBudgetDetectorUseCase(guarded);
+
+      await detector.execute({ ...baseInput, threshold: 80, episode: 2 });
+
+      expect(guarded.execute).not.toHaveBeenCalled();
+      expect(guarded.executeForEpisode).toHaveBeenCalledTimes(1);
+      expect(guarded.executeForEpisode).toHaveBeenCalledWith(
+        {
+          recipientUserId: TEST_USER_ID,
+          householdId: TEST_HOUSEHOLD_ID,
+          kind: 'over_budget_warning',
+          dedupeKey: `${baseInput.planId}:${baseInput.plannedItemId}:80:2`,
+          payload: {
+            category: 'Food',
+            currency: 'PLN',
+            name: 'Test User',
+            planName: 'January Budget',
+            amount: '105.00',
+            planned: '100.00',
+            percent: 80,
+          },
+        },
+        { plannedItemId: baseInput.plannedItemId, householdId: TEST_HOUSEHOLD_ID, episode: 2 },
+      );
     });
   });
 });

@@ -43,6 +43,16 @@ export interface NotificationClaim {
  */
 export interface NotificationOutbox {
   enqueue(notification: NewNotificationOutbox): Promise<void>;
+  /**
+   * `enqueue` for an over-budget email, serialised with edits of the planned amount
+   * (REQ-003C): the row is written only while the planned item still has `current.episode`,
+   * and an edit of that amount waits until the row is committed. Returns false, writing
+   * nothing, when the amount changed in the meantime or the item is gone.
+   */
+  enqueueForEpisode(
+    notification: NewNotificationOutbox,
+    current: OverBudgetEpisodeRef,
+  ): Promise<boolean>;
   enqueueToAddress(notification: NewAddressNotification): Promise<void>;
 }
 
@@ -152,6 +162,13 @@ export interface OverBudgetThresholdRepository {
 }
 
 /** Where one planned item stands in its over-budget email episodes (REQ-003C). */
+/** One planned amount of one planned item: the amount an over-budget email is about. */
+export interface OverBudgetEpisodeRef {
+  readonly plannedItemId: PlannedItemId;
+  readonly householdId: HouseholdId;
+  readonly episode: number;
+}
+
 export interface OverBudgetEpisode {
   readonly plannedItemId: PlannedItemId;
   /** Counts the changes of the planned amount; 0 until the first change. */
