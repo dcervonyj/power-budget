@@ -100,7 +100,7 @@ describe('LearnMerchantRuleUseCase', () => {
   });
 
   it('logs and swallows a failure so the saved mapping stays', async () => {
-    items.describe.mockRejectedValue(new Error('boom'));
+    items.describe.mockRejectedValue(new Error('Coffee at Dr Smith 12.50'));
 
     await useCase.learnFromMapping({
       transaction,
@@ -109,9 +109,7 @@ describe('LearnMerchantRuleUseCase', () => {
       householdId,
     });
 
-    expect(warn).toHaveBeenCalledWith(
-      `Merchant memory skipped for ${testUuid('tx-1')}: Error: boom`,
-    );
+    expect(warn).toHaveBeenCalledWith(`Merchant memory skipped for ${testUuid('tx-1')}: Error`);
   });
 
   it('upserts a rule with the category and plan kind of the mapped planned item', async () => {

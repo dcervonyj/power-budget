@@ -13,6 +13,7 @@ import type {
 } from '../../../domain/notifications/ports.js';
 import { DrizzleNotificationRepository } from '../DrizzleNotificationRepository.js';
 import { BullMQNotificationDispatchQueue } from '../BullMQNotificationDispatchQueue.js';
+import { errorKind } from '../../observability/log-fields.js';
 
 @Injectable()
 export class NotificationCronService {
@@ -86,7 +87,7 @@ export class NotificationCronService {
       await this.dispatchQueue.schedule(outboxId);
     } catch (err) {
       this.logger.warn(
-        `Outbox ${outboxId} not scheduled, left for the next relay: ${err instanceof Error ? err.message : String(err)}`,
+        `Outbox ${outboxId} not scheduled, left for the next relay: ${errorKind(err)}`,
       );
     }
   }

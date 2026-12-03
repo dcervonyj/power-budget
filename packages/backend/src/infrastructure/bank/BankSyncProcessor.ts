@@ -586,7 +586,7 @@ export class BankSyncProcessor extends WorkerHost {
       scope,
     );
     for (const row of rejected) {
-      this.logger.warn(`Account ${accountId}: row ${row.index} quarantined (${row.reason})`);
+      this.logger.warn(`Account ${accountId}: row ${row.index} quarantined`);
     }
 
     return added;

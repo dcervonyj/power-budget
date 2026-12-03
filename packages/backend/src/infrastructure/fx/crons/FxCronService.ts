@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { IsoDate } from '@power-budget/core';
 import { IngestDailyFxRatesUseCase } from '../../../application/fx/use-cases/IngestDailyFxRatesUseCase.js';
+import { errorKind } from '../../observability/log-fields.js';
 
 /** Days back from today (re)checked each run, oldest first, to heal missed runs. */
 export const FX_CATCH_UP_DAY_OFFSETS: readonly number[] = [3, 2, 1, 0];
@@ -38,7 +39,7 @@ export class FxCronService {
         );
       }
     } catch (err) {
-      this.logger.error(`FX ingest failed for ${date}`, err instanceof Error ? err.stack : err);
+      this.logger.error(`FX ingest failed for ${date}: ${errorKind(err)}`);
     }
   }
 }

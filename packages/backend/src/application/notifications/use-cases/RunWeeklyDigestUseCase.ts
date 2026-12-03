@@ -56,7 +56,7 @@ export class RunWeeklyDigestUseCase {
       } catch (err) {
         skipped.push({
           userId: member.userId,
-          reason: err instanceof Error ? err.message : String(err),
+          reason: err instanceof Error ? err.name : typeof err,
         });
       }
     }

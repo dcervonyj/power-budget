@@ -71,7 +71,7 @@ export class IngestDailyFxRatesUseCase {
     try {
       return { rates: await provider.fetchForDate(date), warnings: [] };
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
+      const reason = err instanceof Error ? err.name : typeof err;
 
       return { rates: [], warnings: [`${role} FX provider failed for ${date}: ${reason}`] };
     }

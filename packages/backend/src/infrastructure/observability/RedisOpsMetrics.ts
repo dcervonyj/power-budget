@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import type { OpsMetrics, OpsMetricsReader, OpsOutcome } from '../../domain/observability/ports.js';
+import { errorKind } from './log-fields.js';
 
 export const OPS_COUNTERS_KEY = 'ops:counters';
 const SAFE_LABEL = /[^a-z0-9_-]/gi;
@@ -49,7 +50,7 @@ export class RedisOpsMetrics implements OpsMetrics, OpsMetricsReader {
   }
 
   private reportFailure(err: unknown): void {
-    this.logger.warn(`Counter not written: ${err instanceof Error ? err.message : String(err)}`);
+    this.logger.warn(`Counter not written: ${errorKind(err)}`);
   }
 
   private label(value: string): string {

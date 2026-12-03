@@ -33,7 +33,9 @@ export class LearnMerchantRuleUseCase {
     try {
       await this.learn(input);
     } catch (error) {
-      this.warn(`Merchant memory skipped for ${input.transaction.id}: ${String(error)}`);
+      this.warn(
+        `Merchant memory skipped for ${input.transaction.id}: ${error instanceof Error ? error.name : typeof error}`,
+      );
     }
   }
 

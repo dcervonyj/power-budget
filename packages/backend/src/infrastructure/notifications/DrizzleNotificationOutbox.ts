@@ -16,6 +16,7 @@ import { DRIZZLE_DB } from '../database/database.module.js';
 import { CLOCK, ID_GENERATOR } from '../system/SystemModule.js';
 import { BullMQNotificationDispatchQueue } from './BullMQNotificationDispatchQueue.js';
 import * as schema from '../../../drizzle/schema.js';
+import { errorKind } from '../observability/log-fields.js';
 
 type OutboxWriter = Pick<NodePgDatabase<typeof schema>, 'select' | 'insert'>;
 
@@ -135,9 +136,7 @@ export class DrizzleNotificationOutbox implements NotificationOutbox {
     try {
       await this.dispatchQueue.schedule(outboxId);
     } catch (err) {
-      this.logger.warn(
-        `Dispatch of ${outboxId} left to the outbox relay: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      this.logger.warn(`Dispatch of ${outboxId} left to the outbox relay: ${errorKind(err)}`);
     }
   }
 }

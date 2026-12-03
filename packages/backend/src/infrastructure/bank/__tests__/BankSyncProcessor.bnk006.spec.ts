@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
 import { createMock } from '@golevelup/ts-vitest';
 import { UnrecoverableError } from 'bullmq';
 import {
@@ -304,6 +305,18 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
         fetched: 2,
         watermarkAt: clock,
       });
+    });
+  });
+
+  describe('quarantine log', () => {
+    it('names the row index and never the provider reason', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      provider.rows = [tx('a')];
+      provider.rejectedByProvider = 1;
+
+      await processor.process(job());
+
+      expect(warn).toHaveBeenCalledWith(`Account ${testUuid('acc-1')}: row 0 quarantined`);
     });
   });
 
