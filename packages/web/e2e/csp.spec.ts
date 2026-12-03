@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { test, expect, type APIRequestContext, type Route } from './support/cspTest.js';
+import { test, expect, type APIRequestContext, type Page, type Route } from './support/cspTest.js';
 import { FULL_STACK, STACK } from './support/stack.js';
-import { BackendApi, signInWithTokens, uniqueEmail } from './support/api.js';
+import { BackendApi, signInWithTokens, uniqueEmail, type AuthTokens } from './support/api.js';
 
 // SEC-001. The e2e stack serves the production build with `vite preview`, which sends the
 // headers of `dist/_headers` (what Cloudflare Pages sends). Every test of the suite fails on a
@@ -12,6 +12,7 @@ const HEADERS_FILE = new URL('../dist/_headers', import.meta.url);
 const API_ORIGIN = new URL(STACK.apiUrl).origin;
 const GOOGLE_GSI = 'https://accounts.google.com/gsi/';
 const MOCK_BANK_ORIGIN = 'https://mock.gocardless.test';
+const STUB_GOOGLE_CREDENTIAL = 'stub-google-id-token';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
 
 /** GET /auth/google/config and POST /auth/google/nonce of an API with Google sign-in on. */
@@ -57,13 +58,47 @@ function directives(csp: string): Map<string, string[]> {
   );
 }
 
-async function googleReachable(request: APIRequestContext): Promise<boolean> {
-  try {
-    return (await request.get(`${GOOGLE_GSI}client`, { timeout: 10_000 })).ok();
-  } catch {
-    return false;
-  }
+/** A signed-in user who may connect a bank: that needs two-factor sign-in on the account. */
+async function signInForBank(page: Page, request: APIRequestContext): Promise<AuthTokens> {
+  const api = new BackendApi(request);
+  const tokens = await api.register(uniqueEmail('csp-bank'));
+  await api.enrollTotp(tokens.accessToken);
+  await signInWithTokens(page, tokens);
+
+  return tokens;
 }
+
+/**
+ * The mock connector (BANK_MOCK_ENABLED) hands out a consent URL on a host that does not exist:
+ * answer it the way the bank's own page would.
+ */
+async function answerAsMockBank(route: Route): Promise<void> {
+  await route.fulfill({
+    status: 200,
+    contentType: 'text/html',
+    body: '<h1>Mock bank consent</h1>',
+  });
+}
+
+/**
+ * Stands in for Google Identity Services at its real URL: the button hands the page a
+ * credential the way Google does after the user picks an account.
+ */
+const STUB_GIS_SCRIPT = `
+window.google = { accounts: { id: {
+  initialize: function (options) { this.options = options; },
+  renderButton: function (parent) {
+    var self = this;
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Continue with Google';
+    button.addEventListener('click', function () {
+      self.options.callback({ credential: '${STUB_GOOGLE_CREDENTIAL}' });
+    });
+    parent.appendChild(button);
+  },
+} } };
+`;
 
 test.describe('security headers of the served build', () => {
   test('sends the headers of dist/_headers on pages, deep links and assets', async ({
@@ -191,49 +226,68 @@ test.describe('journeys under the production policy', () => {
     ).toBe(true);
   });
 
-  test('leaves for the bank consent page and comes back to a working app', async ({
+  test('leaves for the bank, comes back through the consent callback and shows the connection', async ({
     page,
     request,
   }) => {
-    const api = new BackendApi(request);
-    const tokens = await api.register(uniqueEmail('csp-bank'));
-    // Connecting a bank needs two-factor sign-in on the account.
-    await api.enrollTotp(tokens.accessToken);
-    await signInWithTokens(page, tokens);
-    // The mock connector (BANK_MOCK_ENABLED) hands out a consent URL on a host that does not
-    // exist: answer it here, the way the bank's own page would.
-    await page.route(`${MOCK_BANK_ORIGIN}/**`, (route) =>
-      route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Mock bank consent</h1>' }),
-    );
+    const tokens = await signInForBank(page, request);
+    await page.route(`${MOCK_BANK_ORIGIN}/**`, answerAsMockBank);
 
     await page.goto('/bank-connections/new');
     await page.getByRole('button', { name: 'PKO BP' }).click();
     await page.getByRole('button', { name: 'Next' }).click();
     await page.getByRole('button', { name: 'Continue to your bank' }).click();
-
     await expect(page).toHaveURL(
       (url) =>
         url.origin === MOCK_BANK_ORIGIN &&
         url.pathname === '/consent' &&
         url.searchParams.has('ref'),
     );
-    await expect(page.getByRole('heading', { name: 'Mock bank consent' })).toBeVisible();
-    const redirect = new URL(page.url()).searchParams.get('redirect');
-    expect(redirect).toBe(`${STACK.webUrl}/bank/consent/callback`);
+    expect(new URL(page.url()).searchParams.get('redirect')).toBe(
+      `${STACK.webUrl}/bank/consent/callback`,
+    );
 
-    await page.goto('/bank-connections');
-    await expect(page).toHaveURL(/\/bank-connections$/);
+    const listed = await request.get(`${STACK.apiUrl}/bank-connections`, {
+      headers: { authorization: `Bearer ${tokens.accessToken}` },
+    });
+    const connections: Array<{ id: string }> = await listed.json();
+    expect(connections).toHaveLength(1);
+    const connection = { connectionId: connections[0]?.id ?? '' };
+
+    // The bank sends the user back with `code` and `state`; the callback page completes the
+    // consent on the API (GET /bank-connections/:id/complete) and opens the connections list.
+    const completed = page.waitForResponse((response) =>
+      response
+        .url()
+        .startsWith(`${STACK.apiUrl}/bank-connections/${connection.connectionId}/complete?`),
+    );
+    await page.goto(
+      `/bank/consent/callback?code=mock-code&state=${connection.connectionId}.nonce.mac`,
+    );
+
+    expect((await completed).status()).toBe(200);
+    await expect(page).toHaveURL(/\/bank-connections\?connected=1$/);
+    await expect(page.getByRole('main').getByText('PKO BP')).toBeVisible();
+  });
+
+  test('returns to the connections list with an error when the bank reports a refusal', async ({
+    page,
+    request,
+  }) => {
+    await signInForBank(page, request);
+
+    await page.goto('/bank/consent/callback?error=access_denied&state=x');
+
+    await expect(page).toHaveURL(/\/bank-connections\?error=consent_failed$/);
     await expect(page.getByRole('main')).toBeVisible();
   });
 
-  // Loads the real Google Identity Services script (network): the stub would prove nothing
-  // about what Google's code needs from the policy. The API of the e2e stack has no Google
-  // client id, so its two Google answers are given here; Google refuses the unknown client id
-  // inside its own frame, after the policy has let the script, stylesheet and frame through.
-  test('renders the real Google sign-in button', async ({ page, request }) => {
-    // The probe runs in Node, outside the page and its policy: it only tells a network without
-    // Google apart from a policy that blocks Google.
-    test.skip(!(await googleReachable(request)), 'accounts.google.com is not reachable');
+  // Loads the real Google Identity Services script (network), and never skips: a stub would
+  // prove nothing about what Google's code needs from the policy. The API of the e2e stack has
+  // no Google client id, so its two Google answers are given here; Google refuses the unknown
+  // client id inside its own frame, after the policy has let the script, stylesheet and frame
+  // through.
+  test('renders the real Google sign-in button', async ({ page }) => {
     await page.route(`${STACK.apiUrl}/auth/google/**`, answerGoogleChallenge);
     const script = page.waitForResponse(`${GOOGLE_GSI}client`);
     const style = page.waitForResponse(`${GOOGLE_GSI}style`);
@@ -253,5 +307,43 @@ test.describe('journeys under the production policy', () => {
     expect(`${frameUrl.origin}${frameUrl.pathname}`).toBe(`${GOOGLE_GSI}button`);
     // Password login still works on the same page.
     await expect(page.getByRole('button', { name: 'Log in' })).toBeEnabled();
+  });
+
+  // The whole sign-in on the page under the policy: script from Google's URL, the credential
+  // callback, POST /auth/google to the API, the session and the dashboard. Google's part (the
+  // account chooser and the signed token) cannot run without a real Google account, so the
+  // script is the stub above and the API answer to its token is a real session of the e2e
+  // backend; the server-side token check has its own backend tests.
+  test('completes a Google sign-in and lands on the dashboard', async ({ page, request }) => {
+    const tokens = await new BackendApi(request).register(uniqueEmail('csp-google'));
+    const signIns: unknown[] = [];
+    await page.route(`${GOOGLE_GSI}client`, (route) =>
+      route.fulfill({ status: 200, contentType: 'text/javascript', body: STUB_GIS_SCRIPT }),
+    );
+    await page.route(`${STACK.apiUrl}/auth/google/**`, answerGoogleChallenge);
+    await page.route(`${STACK.apiUrl}/auth/google`, async (route) => {
+      if (route.request().method() === 'OPTIONS') {
+        await route.fulfill({ status: 204, headers: CORS });
+
+        return;
+      }
+      signIns.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 200,
+        headers: CORS,
+        contentType: 'application/json',
+        body: JSON.stringify(tokens),
+      });
+    });
+
+    await page.goto('/login');
+    await page.getByTestId('google-signin').getByRole('button').click();
+
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByText('No active budget plan')).toBeVisible();
+    expect(signIns).toEqual([{ idToken: STUB_GOOGLE_CREDENTIAL }]);
+    expect(await page.evaluate(() => localStorage.getItem('pb_access_token'))).toBe(
+      tokens.accessToken,
+    );
   });
 });
