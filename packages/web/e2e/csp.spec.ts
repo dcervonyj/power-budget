@@ -211,7 +211,12 @@ test.describe('journeys under the production policy', () => {
     await page.getByRole('button', { name: 'Next' }).click();
     await page.getByRole('button', { name: 'Continue to your bank' }).click();
 
-    await expect(page).toHaveURL(new RegExp(`^${MOCK_BANK_ORIGIN}/consent\\?ref=`));
+    await expect(page).toHaveURL(
+      (url) =>
+        url.origin === MOCK_BANK_ORIGIN &&
+        url.pathname === '/consent' &&
+        url.searchParams.has('ref'),
+    );
     await expect(page.getByRole('heading', { name: 'Mock bank consent' })).toBeVisible();
     const redirect = new URL(page.url()).searchParams.get('redirect');
     expect(redirect).toBe(`${STACK.webUrl}/bank/consent/callback`);
@@ -241,7 +246,11 @@ test.describe('journeys under the production policy', () => {
     expect((await frame).frame().parentFrame()).toBe(page.mainFrame());
     const slot = page.getByTestId('google-signin');
     await expect(slot.getByRole('button')).toBeVisible();
-    await expect(slot.locator('iframe')).toHaveAttribute('src', new RegExp(`^${GOOGLE_GSI}button`));
+    await expect
+      .poll(async () => (await slot.locator('iframe').getAttribute('src')) ?? '')
+      .toContain(`${GOOGLE_GSI}button?`);
+    const frameUrl = new URL((await slot.locator('iframe').getAttribute('src')) ?? '');
+    expect(`${frameUrl.origin}${frameUrl.pathname}`).toBe(`${GOOGLE_GSI}button`);
     // Password login still works on the same page.
     await expect(page.getByRole('button', { name: 'Log in' })).toBeEnabled();
   });
