@@ -25,6 +25,16 @@ class KindRenderer implements TemplateRenderer {
   }
 }
 
+class DiscardingRenderer implements TemplateRenderer {
+  constructor(private readonly outbox: InMemoryNotificationRepository) {}
+
+  async render(): Promise<string> {
+    this.outbox.outbox.splice(0, this.outbox.outbox.length);
+
+    return '<p>stale</p>';
+  }
+}
+
 function jobFor(outboxId: NotificationEventId): Job<DispatchNotificationJobPayload> {
   return createMock<Job<DispatchNotificationJobPayload>>({ data: { outboxId } });
 }
@@ -227,6 +237,19 @@ describe('DispatchNotificationProcessor', () => {
       (await outbox.findById(NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db')))
         ?.failedAt,
     ).toBeInstanceOf(Date);
+  });
+
+  it('does not send a row discarded after the claim', async () => {
+    const id = NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db');
+    const discarding = new DispatchNotificationProcessor(
+      outbox,
+      email,
+      new DiscardingRenderer(outbox),
+    );
+
+    await discarding.process(jobFor(id));
+
+    expect(email.sent).toEqual([]);
   });
 
   it('does nothing for a row that is already sent or unknown', async () => {

@@ -140,6 +140,11 @@ export class DispatchNotificationProcessor extends WorkerHost {
         user.locale,
         this.buildVariables(notification.payload),
       );
+      // An over-budget email can be discarded (account marked personal) after the claim:
+      // re-read the row right before sending so a discarded one never goes out.
+      if ((await this.outbox.findById(notification.id)) === null) {
+        return { status: 'dropped', reason: 'discarded before send' };
+      }
       await this.emailChannel.send({
         to: user.email,
         subject: this.subjectOf(notification.kind, user.locale),
