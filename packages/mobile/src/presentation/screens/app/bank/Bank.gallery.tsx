@@ -29,6 +29,17 @@ const ROWS: BankConnectionRow[] = [
   },
 ];
 
+const NOW = new Date('2027-02-20T10:00:00Z');
+
+/** One row of every consent state the card can show. */
+const STATES: BankConnectionRow[] = [
+  { ...row('a', 'PKO Bank Polski', 'active'), expiresAt: new Date('2027-05-01T00:00:00Z') },
+  { ...row('b', 'mBank', 'active'), expiresAt: new Date('2027-02-23T00:00:00Z') },
+  { ...row('c', 'ING Bank Śląski', 'expired'), expiresAt: new Date('2027-02-10T00:00:00Z') },
+  row('d', 'Santander Bank Polska', 'reconnect_required'),
+  row('e', 'Millennium', 'disconnected'),
+];
+
 const BANKS: Bank[] = [
   { id: 'PL:PKO Bank Polski', name: 'PKO Bank Polski', provider: 'enable_banking' },
   { id: 'PL:mBank', name: 'mBank', provider: 'enable_banking' },
@@ -38,11 +49,14 @@ const BANKS: Bank[] = [
 const LIST: BankConnectionsViewProps = {
   status: 'ready',
   connections: ROWS,
+  now: NOW,
   outcome: null,
+  outcomeBankName: 'PKO Bank Polski',
   refreshingIds: [],
-  refreshFailed: false,
+  refreshFailedId: null,
   onRetryRefresh: noop,
   connecting: false,
+  completing: false,
   onReconnect: noop,
   onRefresh: noop,
   onAdd: noop,
@@ -54,7 +68,9 @@ const ADD: AddBankViewProps = {
   status: 'ready',
   banks: BANKS,
   connecting: false,
+  completing: false,
   outcome: null,
+  outcomeBankName: 'PKO Bank Polski',
   onPick: noop,
   onRetry: noop,
   onDismissOutcome: noop,
@@ -122,6 +138,100 @@ export function AddBankLoadError(): React.JSX.Element {
       <AddBankView {...ADD} status="error" banks={[]} />
     </Stage>
   );
+}
+
+/** Every consent state the card can show: connected, due soon, ended, reconnect, disconnected. */
+export function BankConnectionStates(): React.JSX.Element {
+  return (
+    <Stage>
+      <BankConnectionsView {...LIST} connections={STATES} />
+    </Stage>
+  );
+}
+
+/** A bank was connected: the quiet success notice with the bank's name. */
+export function BankConsentOk(): React.JSX.Element {
+  return (
+    <Stage>
+      <BankConnectionsView {...LIST} outcome="ok" />
+    </Stage>
+  );
+}
+
+/** The consent failed: the error banner with its icon and the word Error. */
+export function BankConsentError(): React.JSX.Element {
+  return (
+    <Stage>
+      <BankConnectionsView {...LIST} outcome="error" />
+    </Stage>
+  );
+}
+
+/** A reconnect is open in the browser: what is happening, Add and Refresh off. */
+export function BankReconnectOpening(): React.JSX.Element {
+  return (
+    <Stage>
+      <BankConnectionsView {...LIST} connecting />
+    </Stage>
+  );
+}
+
+/** One card is updating: the list stays, the button shows progress. */
+export function BankConnectionRefreshing(): React.JSX.Element {
+  return (
+    <Stage>
+      <BankConnectionsView {...LIST} refreshingIds={['a']} />
+    </Stage>
+  );
+}
+
+/** A refresh failed: the banner names the bank, the list stays. */
+export function BankConnectionRefreshError(): React.JSX.Element {
+  return (
+    <Stage>
+      <BankConnectionsView {...LIST} refreshFailedId="a" />
+    </Stage>
+  );
+}
+
+/** The first load of the list. */
+export function BankConnectionsLoading(): React.JSX.Element {
+  return (
+    <Stage>
+      <BankConnectionsView {...LIST} status="loading" connections={[]} />
+    </Stage>
+  );
+}
+
+/** The bank is opening, then the consent is being completed. */
+export function AddBankOpening(): React.JSX.Element {
+  return (
+    <Stage>
+      <AddBankView {...ADD} connecting />
+    </Stage>
+  );
+}
+
+/** The catalogue is loading. */
+export function AddBankLoading(): React.JSX.Element {
+  return (
+    <Stage>
+      <AddBankView {...ADD} status="loading" banks={[]} />
+    </Stage>
+  );
+}
+
+/** A search that matches no bank. */
+export function AddBankNoMatch(): React.JSX.Element {
+  return (
+    <Stage>
+      <AddBankView {...ADD} initialSearch="zzz" />
+    </Stage>
+  );
+}
+
+function row(id: string, name: string, status: BankConnectionRow['status']): BankConnectionRow {
+  return { id, name, bankId: `PL:${name}`, provider: 'enable_banking', status, expiresAt: null };
 }
 
 function noop(): void {}

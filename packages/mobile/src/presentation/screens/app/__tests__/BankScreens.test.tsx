@@ -12,6 +12,9 @@ import { BankConnectionsScreen } from '../BankConnectionsScreen.js';
 import { bankConnectionsStore } from '../../../../infrastructure/index.js';
 import { browser, http } from './bankTestDoubles.js';
 
+// The device is far east of UTC, so a date shown in device time would be a day late at the boundary.
+process.env.TZ = 'Pacific/Auckland';
+
 jest.mock('../../../../infrastructure/index.js', () => {
   const { BankConnectionsStore } = jest.requireActual(
     '../../../../application/bank/BankConnectionsStore.js',
@@ -106,7 +109,7 @@ describe('BankConnectionsScreen', () => {
     await listScreen(navigate);
 
     expect(await screen.findByText('No bank connections yet')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Add connection'));
+    await fireEvent.press(screen.getByText('Connect a bank'));
 
     expect(navigate).toHaveBeenCalledWith('AddBankConnection');
   });
@@ -127,7 +130,7 @@ describe('BankConnectionsScreen', () => {
 
     expect(await screen.findByText('PKO Bank Polski')).toBeTruthy();
     expect(screen.getByText('mBank')).toBeTruthy();
-    expect(screen.getByText('Active')).toBeTruthy();
+    expect(screen.getByText('Connected')).toBeTruthy();
     expect(screen.getByText('Reconnect needed')).toBeTruthy();
     expect(screen.queryByText(/PL:PKO/)).toBeNull();
     expect(screen.queryByText(/MBANK_BREXPLPW/)).toBeNull();
@@ -177,7 +180,7 @@ describe('BankConnectionsScreen actions', () => {
     http.post.mockReturnValue(ok({ jobId: null }));
     await listScreen();
 
-    await fireEvent.press(await screen.findByText('Refresh'));
+    await fireEvent.press(await screen.findByText('Refresh now'));
 
     await waitFor(() => {
       expect(http.post).toHaveBeenCalledWith(`/bank-connections/${PKO_ID}/refresh`, {});
@@ -185,14 +188,14 @@ describe('BankConnectionsScreen actions', () => {
     await waitFor(() => {
       expect(http.get).toHaveBeenCalledTimes(2);
     });
-    expect(screen.queryByText('Could not refresh this connection. Please try again.')).toBeNull();
+    expect(screen.queryByText('Could not refresh PKO Bank Polski. Please try again.')).toBeNull();
   });
 
   it('retries the failed refresh from the error', async () => {
     http.get.mockReturnValue(ok([connection({})]));
     http.post.mockRejectedValueOnce(new Error('HTTP 500')).mockReturnValue(ok({ jobId: null }));
     await listScreen();
-    await fireEvent.press(await screen.findByText('Refresh'));
+    await fireEvent.press(await screen.findByText('Refresh now'));
     await fireEvent.press(await screen.findByText('Retry'));
 
     await waitFor(() => {
@@ -206,12 +209,111 @@ describe('BankConnectionsScreen actions', () => {
     http.post.mockRejectedValue(new Error('HTTP 500'));
     await listScreen();
 
-    await fireEvent.press(await screen.findByText('Refresh'));
+    await fireEvent.press(await screen.findByText('Refresh now'));
 
     expect(
-      await screen.findByText('Could not refresh this connection. Please try again.'),
+      await screen.findByText('Could not refresh PKO Bank Polski. Please try again.'),
     ).toBeTruthy();
     expect(screen.getByText('PKO Bank Polski')).toBeTruthy();
+  });
+});
+
+describe('BankConnectionsScreen list stays', () => {
+  it('keeps the list on screen while a refresh reloads it', async () => {
+    const reload = deferred<ReturnType<typeof listOf>>();
+    http.get.mockReturnValueOnce(ok([connection({})])).mockReturnValueOnce(reload.promise);
+    http.post.mockReturnValue(ok({ jobId: null }));
+    await listScreen();
+    await fireEvent.press(await screen.findByText('Refresh now'));
+    await waitFor(() => {
+      expect(http.get).toHaveBeenCalledTimes(2);
+    });
+
+    expect(screen.getByText('PKO Bank Polski')).toBeTruthy();
+    expect(screen.queryAllByTestId('skeleton')).toHaveLength(0);
+    reload.resolve(listOf([connection({}), connection({ id: 'b', bankId: 'PL:mBank' })]));
+
+    expect(await screen.findByText('mBank')).toBeTruthy();
+  });
+
+  it('keeps the list and shows the load error as a banner when the reload fails', async () => {
+    http.get.mockReturnValueOnce(ok([connection({})])).mockRejectedValueOnce(new Error('HTTP 500'));
+    http.post.mockReturnValue(ok({ jobId: null }));
+    await listScreen();
+    await fireEvent.press(await screen.findByText('Refresh now'));
+
+    expect(await screen.findByText('Could not load your bank connections.')).toBeTruthy();
+    expect(screen.getByText('PKO Bank Polski')).toBeTruthy();
+  });
+
+  it('shows the spinner on the refreshing card, not a list-wide skeleton', async () => {
+    const post = deferred<ReturnType<typeof listOf>>();
+    http.get.mockReturnValue(ok([connection({})]));
+    http.post.mockReturnValue(post.promise);
+    await listScreen();
+    await fireEvent.press(await screen.findByLabelText('Refresh PKO Bank Polski'));
+
+    expect(screen.queryByText('Refresh now')).toBeNull();
+    expect(screen.queryAllByTestId('skeleton')).toHaveLength(0);
+    expect(screen.getByText('PKO Bank Polski')).toBeTruthy();
+    post.resolve(listOf([]));
+  });
+});
+
+describe('BankConnectionsScreen statuses', () => {
+  const NOW_ISO = new Date(Date.now() + 90 * 24 * 3600 * 1000).toISOString();
+
+  it('shows an expired consent with its end date and Reconnect', async () => {
+    http.get.mockReturnValue(
+      ok([connection({ status: 'expired', expiresAt: '2027-03-01T23:30:00.000Z' })]),
+    );
+    await listScreen();
+
+    expect(await screen.findByText('Access ended')).toBeTruthy();
+    expect(screen.getByText('Access ended on Mar 1, 2027')).toBeTruthy();
+    expect(screen.getByText('Reconnect')).toBeTruthy();
+  });
+
+  it('shows a disconnected connection as neutral, without Reconnect or Refresh', async () => {
+    http.get.mockReturnValue(ok([connection({ status: 'disconnected', expiresAt: null })]));
+    await listScreen();
+
+    expect(await screen.findByText('Disconnected')).toBeTruthy();
+    expect(screen.queryByText('Reconnect')).toBeNull();
+    expect(screen.queryByText('Refresh now')).toBeNull();
+  });
+
+  it('shows a connection that needs a new consent with Reconnect', async () => {
+    http.get.mockReturnValue(ok([connection({ status: 'reconnect_required', expiresAt: null })]));
+    await listScreen();
+
+    expect(await screen.findByText('Reconnect needed')).toBeTruthy();
+    expect(screen.getByLabelText('Reconnect PKO Bank Polski')).toBeTruthy();
+  });
+
+  it('shows a consent that ends within a week as renewal due with the days left', async () => {
+    const soon = new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString();
+    http.get.mockReturnValue(ok([connection({ expiresAt: soon })]));
+    await listScreen();
+
+    expect(await screen.findByText('Renewal due')).toBeTruthy();
+    expect(screen.getByText(/days left/)).toBeTruthy();
+  });
+
+  it('shows an active consent as connected with its valid-until date', async () => {
+    http.get.mockReturnValue(ok([connection({ expiresAt: NOW_ISO })]));
+    await listScreen();
+
+    expect(await screen.findByText('Connected')).toBeTruthy();
+    expect(screen.getByText(/Access valid until/)).toBeTruthy();
+  });
+
+  it('names the bank on each card button for a screen reader', async () => {
+    http.get.mockReturnValue(ok([connection({})]));
+    await listScreen();
+
+    expect(await screen.findByLabelText('Refresh PKO Bank Polski')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'PKO Bank Polski' })).toBeTruthy();
   });
 });
 
@@ -300,4 +402,101 @@ describe('AddBankConnectionScreen', () => {
     ).toBeTruthy();
     expect(navigate).not.toHaveBeenCalled();
   });
+
+  it('says which bank was connected, in a notice that is not an alert', async () => {
+    answerCatalogue();
+    browser.open.mockResolvedValue({
+      kind: 'returned',
+      url: `${RETURN}?status=ok&code=abc&state=${encodeURIComponent(STATE)}`,
+    });
+    await addScreen();
+    await fireEvent.press(await screen.findByLabelText('Connect PKO Bank Polski'));
+
+    expect(await screen.findByText('PKO Bank Polski connected.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows a failed consent as the error banner with the word Error, as the one alert', async () => {
+    answerCatalogue();
+    browser.open.mockResolvedValue({ kind: 'returned', url: `${RETURN}?status=error` });
+    await addScreen();
+    await fireEvent.press(await screen.findByLabelText('Connect mBank'));
+
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByText('Error')).toBeTruthy();
+    expect(
+      screen.getByText('The bank connection did not complete. Please try again.'),
+    ).toBeTruthy();
+  });
+
+  it('shows a closed browser as a quiet notice without the Error word or an alert', async () => {
+    answerCatalogue();
+    browser.open.mockResolvedValue({ kind: 'closed' });
+    await addScreen();
+    await fireEvent.press(await screen.findByLabelText('Connect mBank'));
+
+    await screen.findByText('You closed the bank page before finishing. Nothing was connected.');
+    expect(screen.queryByText('Error')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('ignores a second tap while the first consent is open', async () => {
+    answerCatalogue();
+    const open = deferred<{ kind: 'closed' }>();
+    browser.open.mockReturnValue(open.promise);
+    await addScreen();
+    await fireEvent.press(await screen.findByLabelText('Connect mBank'));
+    await fireEvent.press(await screen.findByLabelText('Connect PKO Bank Polski'));
+
+    expect(http.post).toHaveBeenCalledTimes(1);
+    expect(browser.open).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Opening your bank…')).toBeTruthy();
+    open.resolve({ kind: 'closed' });
+  });
+
+  it('says the connection is being finished once the browser has come back', async () => {
+    answerCatalogue();
+    const complete = deferred<ReturnType<typeof listOf>>();
+    http.get.mockImplementation((url: string) =>
+      url === '/bank-connections/catalogue'
+        ? ok(CATALOGUE)
+        : url.includes('/complete')
+          ? complete.promise
+          : ok([connection({})]),
+    );
+    browser.open.mockResolvedValue({
+      kind: 'returned',
+      url: `${RETURN}?status=ok&code=abc&state=${encodeURIComponent(STATE)}`,
+    });
+    await addScreen();
+    await fireEvent.press(await screen.findByLabelText('Connect mBank'));
+
+    expect(await screen.findByText('Finishing the connection…')).toBeTruthy();
+    expect(screen.queryByText('Opening your bank…')).toBeNull();
+    complete.resolve(listOf([]));
+  });
+
+  it('finds a bank whose name has accents from a search without them', async () => {
+    http.get.mockReturnValue(
+      ok([...CATALOGUE, { ...CATALOGUE[0], bankId: 'PL:ING', name: 'ING Bank Śląski' }]),
+    );
+    await addScreen();
+    await fireEvent.changeText(await screen.findByPlaceholderText('Search banks'), 'slaski');
+
+    expect(screen.getByText('ING Bank Śląski')).toBeTruthy();
+    expect(screen.queryByText('mBank')).toBeNull();
+  });
 });
+
+function listOf<T>(data: T[]): { status: number; data: T[]; headers: Record<string, string> } {
+  return { status: 200, data, headers: {} };
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  const state: { resolve: (value: T) => void } = { resolve: () => undefined };
+  const promise = new Promise<T>((resolve) => {
+    state.resolve = resolve;
+  });
+
+  return { promise, resolve: (value) => state.resolve(value) };
+}
