@@ -131,6 +131,14 @@ describe('FX rates: repository, ingest and GET /fx-rates against Postgres', () =
       );
     });
 
+    it('getLatestOnOrBefore finds a rate older than 36,500 days before asOf', async () => {
+      await repo.saveBatch([rate('PLN', '3.5', '1900-01-02')]);
+
+      const table = await repo.getLatestOnOrBefore(IsoDate.of('2026-10-21'));
+
+      expect(table.get('EUR/PLN')?.rate).toBe('3.5');
+    });
+
     it('listBetween returns every stored rate of the range, both ends included', async () => {
       await repo.saveBatch([
         rate('PLN', '4.35', '2026-10-15'),

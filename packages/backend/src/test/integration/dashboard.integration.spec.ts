@@ -235,6 +235,28 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       expect(res.body.unconvertedExpenses).toEqual([]);
     });
 
+    it('converts with a rate published more than 36,500 days before the period', async () => {
+      await getPool().query(`DELETE FROM fx_rates WHERE rate_on_date >= '2026-01-01'`);
+      await getPool().query(
+        `INSERT INTO fx_rates (id, base, quote, rate_on_date, rate, source)
+         VALUES ($1, 'EUR', 'PLN', '1900-01-02', '4.00', 'ecb')`,
+        [uuidv7()],
+      );
+      const early = await insertTx(bob, bobAccount, '2026-09-05', -1000n, 'EUR', 'Ancient rate');
+      await insertMapping(early, groceriesItem, bob);
+
+      const res = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
+
+      expect(res.status).toBe(200);
+      const lines = new Map(res.body.expenseLines.map((l) => [l.plannedItemId, l]));
+      // Only the 1900 rate is left: 192.00 - 42.00 + 2 x 40.00 (Bob's 10.00 EUR on 5 and 10 Sep) = 230.00; the old 36,500-day limit left it unconverted.
+      expect(lines.get(groceriesItem)).toMatchObject({
+        actual: { amountMinor: '23000', currency: 'PLN' },
+        unconvertedActual: [],
+      });
+      expect(res.body.unconvertedExpenses).toEqual([]);
+    });
+
     it('leaves a transaction booked before any published rate unconverted and out of the totals', async () => {
       const early = await insertTx(bob, bobAccount, '2026-09-05', -500n, 'EUR', 'Early groceries');
       await insertMapping(early, groceriesItem, bob);
