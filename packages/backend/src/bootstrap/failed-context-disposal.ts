@@ -51,10 +51,62 @@ export function withCapturedModules(
   };
 }
 
-function waitForPendingProviders(): Promise<void> {
-  // Providers are built concurrently: the rejection that failed the boot can arrive before
-  // the capture provider (and other synchronous providers) of the same pass has settled.
+/** Upper bound for waiting on providers still being built; a hung factory must not block the retry. */
+export const PENDING_PROVIDERS_TIMEOUT_MS = 30_000;
+
+function pendingProviders(modules: ModulesContainer): Promise<unknown>[] {
+  const pending: Promise<unknown>[] = [];
+  for (const moduleRef of modules.values()) {
+    for (const wrapper of moduleRef.providers.values()) {
+      const host = wrapper.getInstanceByContextId(STATIC_CONTEXT);
+      // Nest never clears isPending; a finished provider is isResolved, a failed one is dropped.
+      if (host.isPending === true && host.isResolved !== true && host.donePromise !== undefined) {
+        pending.push(host.donePromise);
+      }
+    }
+  }
+
+  return pending;
+}
+
+function turnOfEventLoop(): Promise<void> {
   return new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+async function settledWithin(promises: Promise<unknown>[], timeoutMs: number): Promise<boolean> {
+  const timer = { handle: undefined as NodeJS.Timeout | undefined };
+  const timedOut = new Promise<boolean>((resolve) => {
+    timer.handle = setTimeout(() => resolve(false), timeoutMs);
+  });
+  const settled = Promise.allSettled(promises).then(() => true);
+  try {
+    return await Promise.race([settled, timedOut]);
+  } finally {
+    clearTimeout(timer.handle);
+  }
+}
+
+/**
+ * Providers are built concurrently: the rejection that failed the boot can arrive while
+ * other providers (async factories, and providers that depend on them) are still being built
+ * and will be built after the failure. Wait until none is pending, so each of them is
+ * disposed too. A pending provider that rejects is not built and needs no disposal.
+ */
+async function waitForPendingProviders(modules: ModulesContainer | null): Promise<void> {
+  const deadline = Date.now() + PENDING_PROVIDERS_TIMEOUT_MS;
+  await turnOfEventLoop();
+  if (modules === null) {
+    return;
+  }
+  let pending = pendingProviders(modules);
+  while (pending.length > 0) {
+    const settled = await settledWithin(pending, Math.max(deadline - Date.now(), 0));
+    if (!settled) {
+      return;
+    }
+    await turnOfEventLoop();
+    pending = pendingProviders(modules);
+  }
 }
 
 /** Only instances Nest finished building: an unresolved provider is a bare prototype. */
@@ -95,14 +147,14 @@ async function callHook(
 /**
  * Shuts down what a failed context start left behind (queue workers, queues, crons, their
  * connections), so a retry does not add a second set next to it. Never rejects: a failing
- * hook is logged and the others still run. A provider whose asynchronous factory settles
- * only after the start has failed is not covered.
+ * hook is logged and the others still run. Providers still being built when the start
+ * failed are awaited first (up to PENDING_PROVIDERS_TIMEOUT_MS).
  */
 export async function disposeFailedContext(
   holder: BootingContextModules,
   logError: (message: string, error: unknown) => void,
 ): Promise<void> {
-  await waitForPendingProviders();
+  await waitForPendingProviders(holder.captured);
   const modules = holder.captured;
   if (modules === null) {
     return;

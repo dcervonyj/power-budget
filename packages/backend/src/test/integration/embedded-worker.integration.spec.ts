@@ -122,6 +122,29 @@ class LeakyInitWorkerModule {}
 })
 class StuckShutdownWorkerModule {}
 
+/** A provider fails at once while an async one (and one that depends on it) is still being built. */
+function openLater(name: string): Promise<TrackedResource> {
+  return new Promise((resolve) => setTimeout(() => resolve(openResource(name)), 80));
+}
+
+@Module({
+  providers: [
+    {
+      provide: 'FAILS_AT_ONCE',
+      useFactory: (): never => {
+        throw new Error('queue worker could not be built');
+      },
+    },
+    { provide: 'SLOW_CONNECTION', useFactory: () => openLater('slow connection') },
+    {
+      provide: 'SLOW_DEPENDANT',
+      useFactory: () => openLater('slow dependant'),
+      inject: ['SLOW_CONNECTION'],
+    },
+  ],
+})
+class LateProviderWorkerModule {}
+
 /** Stands in for process.exit: the test process must survive, and the call is recorded by the spy. */
 function refuseToExit(): never {
   throw new Error('process.exit was called');
@@ -221,6 +244,21 @@ describe('embedded worker start failure with the API already listening', () => {
       ]);
       expect(TrackedResource.open.size).toBe(0);
       expect(await probe('/health')).toMatchObject({ status: 200, body: { status: 'ok' } });
+    });
+
+    it('closes providers that finish building after the start failed (review F3)', async () => {
+      await failStarts(LateProviderWorkerModule, 2);
+
+      expect(built.map((resource) => resource.name)).toEqual([
+        'slow connection',
+        'slow dependant',
+        'slow connection',
+        'slow dependant',
+      ]);
+      expect(built.map((resource) => resource.hooks)).toEqual(
+        built.map(() => ['onModuleDestroy', 'onApplicationShutdown']),
+      );
+      expect(TrackedResource.open.size).toBe(0);
     });
   });
 
