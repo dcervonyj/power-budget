@@ -63,16 +63,22 @@ import { noopOverBudgetEvaluator } from '../doubles/NoopOverBudgetEvaluator.js';
 import type { AuditLogPort } from '../../domain/plans/ports.js';
 import { SetAccountPersonalUseCase } from '../../application/bank/use-cases/SetAccountPersonalUseCase.js';
 import { sql } from 'drizzle-orm';
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import {
-  withHouseholdNotifyLock,
-  type HouseholdTx,
-} from '../../infrastructure/database/householdNotifyLock.js';
+  HouseholdLockLostError,
+  HouseholdNotifyLock,
+} from '../../infrastructure/database/HouseholdNotifyLock.js';
 import { DrizzleAccountRepository } from '../../infrastructure/bank/DrizzleAccountRepository.js';
 import type { RawTransaction } from '../../domain/bank/entities.js';
 import { InMemoryEmailChannel } from '../doubles/InMemoryEmailChannel.js';
 import type { EmailChannel, EmailMessage } from '../../domain/notifications/ports.js';
-import { getDb, getPool, resetState, startContainers, stopContainers } from './setup.js';
+import {
+  getDb,
+  getHouseholdLock,
+  getPool,
+  resetState,
+  startContainers,
+  stopContainers,
+} from './setup.js';
 
 /**
  * REQ-003: the 80 % and 100 % over-budget emails (PRODUCT §4.10, story 12) through the real
@@ -141,24 +147,20 @@ class GatedEmailChannel implements EmailChannel {
 
 /** The same repository with the household lock turned into a no-op: the positive control of the lock tests. */
 class UnlockedAccountRepository extends DrizzleAccountRepository {
-  constructor(private readonly own: NodePgDatabase<typeof schema>) {
-    super(own);
-  }
-
   protected override lockHousehold<T>(
     _householdId: HouseholdId,
-    work: (tx: HouseholdTx) => Promise<T>,
+    work: () => Promise<T>,
   ): Promise<T> {
-    return this.own.transaction(work);
+    return work();
   }
 }
 
 class UnlockedNotificationRepository extends DrizzleNotificationRepository {
   override async withHouseholdLock<T>(
     _householdId: HouseholdId,
-    work: () => Promise<T>,
+    work: (assertHeld: () => void) => Promise<T>,
   ): Promise<T> {
-    return work();
+    return work(() => undefined);
   }
 }
 
@@ -380,7 +382,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     const items = new DrizzlePlannedItemResolver(db);
     const planItems = new DrizzlePlannedItemRepository(db);
     const planRepo = new DrizzlePlanRepository(db);
-    notificationRepo = new DrizzleNotificationRepository(adminDb);
+    notificationRepo = new DrizzleNotificationRepository(adminDb, getHouseholdLock());
     thresholdRepo = new DrizzleOverBudgetThresholdRepository(adminDb);
     const access = new HouseholdAccess(new DrizzleHouseholdRepository(adminDb));
     getSettings = new GetHouseholdNotificationSettingsUseCase(thresholdRepo, access);
@@ -412,10 +414,10 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     const evaluator = buildEvaluator(notificationRepo, new OverBudgetDetectorUseCase(realEnqueue));
     saveSettings = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, evaluator);
     buildToggle = (repo) => new SetAccountPersonalUseCase(repo, evaluator);
-    accountRepo = new DrizzleAccountRepository(db);
+    accountRepo = new DrizzleAccountRepository(db, getHouseholdLock());
     setAccountPersonal = buildToggle(accountRepo);
-    unlockedAccountRepo = new UnlockedAccountRepository(db);
-    unlockedRepo = new UnlockedNotificationRepository(adminDb);
+    unlockedAccountRepo = new UnlockedAccountRepository(db, getHouseholdLock());
+    unlockedRepo = new UnlockedNotificationRepository(adminDb, getHouseholdLock());
     saveWithFailingCheck = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, {
       ...evaluator,
       evaluateHousehold: async () => false,
@@ -1046,55 +1048,141 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     expect(await outboxKinds()).toEqual([]);
   });
 
-  async function holdersOnSmallPool(
-    poolSize: number,
-    lock: LockFn,
-  ): Promise<{ peak: number; failed: number }> {
-    const pool = ScopedPool.create({ connectionString: appDatabaseUrl, max: poolSize }, null);
-    const db = drizzle(pool, { schema });
-    let active = 0;
-    let peak = 0;
-    const work = async (): Promise<void> => {
-      active += 1;
-      peak = Math.max(peak, active);
-      await db.execute(sql`select 1`);
-      await pause(30);
-      active -= 1;
-    };
-    const results = await Promise.allSettled(
-      Array.from({ length: 12 }, () => lock(db, F.householdId, work)),
-    );
-    await pool.end();
+  const LOCK_TIMEOUT_MS = 8000;
 
-    return { peak, failed: results.filter((r) => r.status === 'rejected').length };
+  function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | 'timeout'> {
+    return Promise.race([promise, pause(ms).then((): 'timeout' => 'timeout')]);
   }
 
-  type LockFn = (
-    db: NodePgDatabase<typeof schema>,
-    householdId: HouseholdId,
-    work: () => Promise<void>,
-  ) => Promise<unknown>;
+  async function lockedWorkOnPoolOfOne(households: HouseholdId[]): Promise<{
+    outcome: 'done' | 'timeout';
+    peaks: number[];
+  }> {
+    const pool = ScopedPool.create({ connectionString: appDatabaseUrl, max: 1 }, null);
+    const smallDb = drizzle(pool, { schema });
+    const lock = new HouseholdNotifyLock(appDatabaseUrl);
+    const active = new Map<string, number>();
+    const peak = new Map<string, number>();
+    const work = (household: HouseholdId) => async (): Promise<void> => {
+      const now = (active.get(household) ?? 0) + 1;
+      active.set(household, now);
+      peak.set(household, Math.max(peak.get(household) ?? 0, now));
+      await smallDb.execute(sql`select 1`);
+      await pause(30);
+      active.set(household, (active.get(household) ?? 1) - 1);
+    };
+    try {
+      const calls = households.flatMap((household) =>
+        Array.from({ length: 12 / households.length }, () => lock.run(household, work(household))),
+      );
+      const all = Promise.all(calls);
+      const outcome = await withTimeout(all, LOCK_TIMEOUT_MS);
 
-  it('ACC-001 pool: twelve concurrent holders on a pool of 5 all finish, never more than 4 at once', async () => {
-    const peak = await holdersOnSmallPool(5, (db, householdId, work) =>
-      withHouseholdNotifyLock(db, householdId, () => work()),
-    );
+      return {
+        outcome: outcome === 'timeout' ? 'timeout' : 'done',
+        peaks: households.map((h) => peak.get(h) ?? 0),
+      };
+    } finally {
+      await lock.close();
+      await pool.end();
+    }
+  }
 
-    expect(peak.failed).toBe(0);
-    expect(peak.peak).toBeGreaterThan(0);
-    expect(peak.peak).toBeLessThanOrEqual(4);
+  it('ACC-001 pool of one: concurrent toggle, dispatch and evaluation work on one household all finish, one at a time', async () => {
+    const result = await lockedWorkOnPoolOfOne([F.householdId]);
+
+    expect(result.outcome).toBe('done');
+    expect(result.peaks).toEqual([1]);
   });
 
-  it('ACC-001 pool, positive control: a blocking lock held while the work needs another connection exhausts a pool of 3 until the waiters time out', async () => {
-    const naive: LockFn = (db, householdId, work) =>
-      db.transaction(async (tx: HouseholdTx) => {
-        await tx.execute(sql`set local lock_timeout = '1500ms'`);
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`naive:${householdId}`}))`);
+  it('ACC-001 pool of one: two households all finish, each serialized on its own', async () => {
+    const result = await lockedWorkOnPoolOfOne([F.householdId, HouseholdId.of(uuidv7())]);
 
-        return work();
+    expect(result.outcome).toBe('done');
+    expect(result.peaks).toEqual([1, 1]);
+  });
+
+  it('ACC-001 pool, positive control: a lock held on a pool connection while the work needs another one hangs a pool of one', async () => {
+    const pool = ScopedPool.create({ connectionString: appDatabaseUrl, max: 1 }, null);
+    const held = await pool.connect();
+    try {
+      // The old design: the lock transaction owns the only pooled connection, the work waits for one.
+      expect(await withTimeout(pool.query('select 1'), 500)).toBe('timeout');
+    } finally {
+      held.release();
+      await pool.end();
+    }
+  });
+
+  it('ACC-001 lock: it is released when the work throws', async () => {
+    const lock = new HouseholdNotifyLock(appDatabaseUrl);
+    try {
+      await expect(
+        lock.run(F.householdId, () => Promise.reject(new Error('boom'))),
+      ).rejects.toThrow('boom');
+
+      expect(
+        await withTimeout(
+          lock.run(F.householdId, () => Promise.resolve('again')),
+          3000,
+        ),
+      ).toBe('again');
+    } finally {
+      await lock.close();
+    }
+  });
+
+  it('ACC-001 lock: two lock clients (two processes) exclude each other per household', async () => {
+    const first = new HouseholdNotifyLock(appDatabaseUrl);
+    const second = new HouseholdNotifyLock(appDatabaseUrl);
+    try {
+      const taken = deferred();
+      const leave = deferred();
+      const holding = first.run(F.householdId, async () => {
+        taken.resolve();
+        await leave.promise;
+      });
+      await taken.promise;
+      let secondEntered = false;
+      const waiting = second.run(F.householdId, () => {
+        secondEntered = true;
+
+        return Promise.resolve();
+      });
+      const other = await withTimeout(
+        second.run(HouseholdId.of(uuidv7()), () => Promise.resolve('free')),
+        3000,
+      );
+      await pause(300);
+
+      expect(other).toBe('free');
+      expect(secondEntered).toBe(false);
+
+      leave.resolve();
+      await holding;
+      await waiting;
+      expect(secondEntered).toBe(true);
+    } finally {
+      await first.close();
+      await second.close();
+    }
+  });
+
+  it('ACC-001 lock: a dropped lock connection fails the work with HouseholdLockLostError', async () => {
+    const lock = new HouseholdNotifyLock(appDatabaseUrl);
+    try {
+      const outcome = lock.run(F.householdId, async (assertHeld) => {
+        await fixtures.query(
+          `SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted`,
+        );
+        await pause(300);
+        assertHeld();
       });
 
-    expect((await holdersOnSmallPool(3, naive)).failed).toBeGreaterThan(0);
+      await expect(outcome).rejects.toBeInstanceOf(HouseholdLockLostError);
+    } finally {
+      await lock.close();
+    }
   });
 
   it('positive control: without the evaluator wiring no email is queued', async () => {

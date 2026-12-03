@@ -13,7 +13,10 @@ import type {
   NotificationClaim,
   NotificationRepository,
 } from '../../domain/notifications/ports.js';
-import { withHouseholdNotifyLock } from '../database/householdNotifyLock.js';
+import {
+  HOUSEHOLD_NOTIFY_LOCK,
+  type HouseholdNotifyLock,
+} from '../database/HouseholdNotifyLock.js';
 import { DrizzleNotificationClaim } from './DrizzleNotificationClaim.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
 import * as schema from '../../../drizzle/schema.js';
@@ -27,7 +30,10 @@ interface ExpiringConnectionSource extends Omit<ExpiringConnectionRow, 'expiresA
 
 @Injectable()
 export class DrizzleNotificationRepository implements NotificationRepository {
-  constructor(@Inject(DRIZZLE_DB) private readonly db: NodePgDatabase<typeof schema>) {}
+  constructor(
+    @Inject(DRIZZLE_DB) private readonly db: NodePgDatabase<typeof schema>,
+    @Inject(HOUSEHOLD_NOTIFY_LOCK) private readonly lock: HouseholdNotifyLock,
+  ) {}
 
   async findById(id: string): Promise<NotificationOutboxRow | null> {
     const [row] = await this.db
@@ -50,9 +56,12 @@ export class DrizzleNotificationRepository implements NotificationRepository {
     return rows.map((r) => this.toEntity(r));
   }
 
-  async withHouseholdLock<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T> {
-    // `work` uses other pooled connections; see withHouseholdNotifyLock for why that is safe.
-    return withHouseholdNotifyLock(this.db, householdId, () => work());
+  async withHouseholdLock<T>(
+    householdId: HouseholdId,
+    work: (assertHeld: () => void) => Promise<T>,
+  ): Promise<T> {
+    // The lock holds no pooled connection: `work` runs on the normal pool.
+    return this.lock.run(householdId, work);
   }
 
   async claimForDispatch(id: string): Promise<NotificationClaim | null> {

@@ -6,7 +6,14 @@ import type { Job } from 'bullmq';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { uuidv7 } from 'uuidv7';
 import { registerVerified } from './test-helpers.js';
-import { startContainers, stopContainers, resetState, getDb, getPool } from './setup.js';
+import {
+  startContainers,
+  stopContainers,
+  resetState,
+  getDb,
+  getHouseholdLock,
+  getPool,
+} from './setup.js';
 import { createTestApp } from './app.js';
 import { HouseholdId, UserId } from '@power-budget/core';
 import { PlanActualsService } from '../../application/plans/PlanActualsService.js';
@@ -504,7 +511,7 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
   async function deliverInviteEmail(address: string): Promise<string> {
     const channel = new InMemoryEmailChannel();
     const dispatcher = new DispatchNotificationProcessor(
-      new DrizzleNotificationRepository(getDb()),
+      new DrizzleNotificationRepository(getDb(), getHouseholdLock()),
       channel,
       new MjmlTemplateRenderer(TEMPLATE_DIR),
     );

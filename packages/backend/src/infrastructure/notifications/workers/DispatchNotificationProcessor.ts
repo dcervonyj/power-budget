@@ -141,22 +141,27 @@ export class DispatchNotificationProcessor extends WorkerHost {
       return this.send(claim, user, notification);
     }
     if (householdId === null) {
-      return this.sendIfStillQueued(claim, user);
+      return this.sendIfStillQueued(claim, user, () => undefined);
     }
 
     // Over-budget text carries household amounts that a personal-account toggle changes: send
     // under the household lock the toggle also takes, and only if the row still exists.
-    return this.outbox.withHouseholdLock(householdId, () => this.sendIfStillQueued(claim, user));
+    return this.outbox.withHouseholdLock(householdId, (assertHeld) =>
+      this.sendIfStillQueued(claim, user, assertHeld),
+    );
   }
 
   private async sendIfStillQueued(
     claim: NotificationClaim,
     user: Recipient,
+    assertHeld: () => void,
   ): Promise<DeliveryOutcome> {
     const current = await this.outbox.findById(claim.notification.id);
     if (current === null || current.sentAt !== null || current.failedAt !== null) {
       return { status: 'dropped', reason: 'discarded before send' };
     }
+
+    assertHeld();
 
     return this.send(claim, user, current);
   }

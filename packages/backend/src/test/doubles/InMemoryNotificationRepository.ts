@@ -142,8 +142,11 @@ export class InMemoryNotificationRepository implements NotificationRepository, N
     return row === undefined ? null : { ...row, payload: { ...row.payload } };
   }
 
-  async withHouseholdLock<T>(_householdId: unknown, work: () => Promise<T>): Promise<T> {
-    return work();
+  async withHouseholdLock<T>(
+    _householdId: unknown,
+    work: (assertHeld: () => void) => Promise<T>,
+  ): Promise<T> {
+    return work(() => undefined);
   }
 
   async findPendingBatch(limit: number): Promise<NotificationOutboxRow[]> {

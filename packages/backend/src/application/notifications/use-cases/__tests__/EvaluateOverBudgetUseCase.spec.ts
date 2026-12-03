@@ -74,7 +74,9 @@ describe('EvaluateOverBudgetUseCase', () => {
     const categories = createMock<CategoryRepository>();
     categories.findById.mockResolvedValue(makeCategory({ name: 'Groceries' }));
     notificationRepo = createMock<NotificationRepository>();
-    notificationRepo.withHouseholdLock.mockImplementation((_householdId, work) => work());
+    notificationRepo.withHouseholdLock.mockImplementation((_householdId, work) =>
+      work(() => undefined),
+    );
     notificationRepo.listMembersOfHousehold.mockResolvedValue([
       member(USER, 'Ann'),
       member(PARTNER, 'Bob'),

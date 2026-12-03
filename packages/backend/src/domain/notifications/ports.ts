@@ -50,7 +50,10 @@ export interface NotificationRepository {
   findById(id: NotificationEventId): Promise<NotificationOutboxRow | null>;
   findPendingBatch(limit: number): Promise<NotificationOutboxRow[]>;
   /** See the per-household notification lock: the dispatcher, the over-budget check and the personal toggle take it. */
-  withHouseholdLock<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T>;
+  withHouseholdLock<T>(
+    householdId: HouseholdId,
+    work: (assertHeld: () => void) => Promise<T>,
+  ): Promise<T>;
   /**
    * Claims a pending row (sent_at and failed_at unset) in one short transaction:
    * counts the attempt and reads the recipient, then commits. Returns null when
