@@ -143,6 +143,7 @@ function setup(stored: FxRate[] = storedRates()): {
   activityReader.read.mockResolvedValue(activity());
   const fxRepo = createMock<FxRateRepository>();
   fxRepo.getTable.mockResolvedValue(eurPln());
+  fxRepo.getLatestOnOrBefore.mockResolvedValue(new Map());
   fxRepo.listBetween.mockResolvedValue(stored);
 
   return {
@@ -216,6 +217,7 @@ describe('PlanActualsService', () => {
     ]);
     const fxRepo = createMock<FxRateRepository>();
     fxRepo.getTable.mockResolvedValue(eurPln());
+    fxRepo.getLatestOnOrBefore.mockResolvedValue(new Map());
     fxRepo.listBetween.mockResolvedValue(storedRates());
     const activityReader = createMock<PlanActivityReader>();
     activityReader.read.mockResolvedValue(activity());
@@ -237,7 +239,7 @@ describe('PlanActualsService', () => {
     await service.read(plan(), new Date('2026-10-20T12:00:00Z'));
 
     expect(fxRepo.listBetween).toHaveBeenCalledWith('2026-10-01', '2026-10-31');
-    expect(fxRepo.getTable).toHaveBeenCalledWith('2026-09-30', 36_500);
+    expect(fxRepo.getLatestOnOrBefore).toHaveBeenCalledWith('2026-09-30');
   });
 
   it('does not fail when a rate is missing: the amount is listed as unconverted', async () => {
@@ -275,13 +277,15 @@ describe('PlanActualsService', () => {
     await scoped.read(plan(), asOf);
     await scoped.read(plan({ id: PlanId.of('01900000-1e38-78c5-8214-74c7d1dc7342') }), asOf);
 
-    expect(fxRepo.getTable).toHaveBeenCalledTimes(2);
+    expect(fxRepo.getTable).toHaveBeenCalledTimes(1);
+    expect(fxRepo.getLatestOnOrBefore).toHaveBeenCalledTimes(1);
     expect(fxRepo.listBetween).toHaveBeenCalledTimes(1);
 
     await service.read(plan(), asOf);
     await service.read(plan(), asOf);
 
-    expect(fxRepo.getTable).toHaveBeenCalledTimes(6);
+    expect(fxRepo.getTable).toHaveBeenCalledTimes(3);
+    expect(fxRepo.getLatestOnOrBefore).toHaveBeenCalledTimes(3);
     expect(fxRepo.listBetween).toHaveBeenCalledTimes(3);
   });
 });

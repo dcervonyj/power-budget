@@ -33,6 +33,7 @@ function repo(table: FxRateTable): FxRateRepository {
   return {
     saveBatch: vi.fn<FxRateRepository['saveBatch']>(),
     getTable: vi.fn<FxRateRepository['getTable']>().mockResolvedValue(table),
+    getLatestOnOrBefore: vi.fn<FxRateRepository['getLatestOnOrBefore']>(),
     listBetween: vi.fn<FxRateRepository['listBetween']>(),
     getRate: vi.fn<FxRateRepository['getRate']>(),
     listQuoteCurrencies: vi.fn<FxRateRepository['listQuoteCurrencies']>(),

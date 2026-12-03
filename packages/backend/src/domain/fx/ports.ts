@@ -16,6 +16,8 @@ export interface FxRateRepository {
   saveBatch(rates: readonly NewFxRate[]): Promise<number>;
   /** Latest rate per pair published on or before asOf and at most maxAgeDays older. */
   getTable(asOf: IsoDate, maxAgeDays: number): Promise<FxRateTable>;
+  /** Latest rate per pair published on or before asOf, however old. */
+  getLatestOnOrBefore(asOf: IsoDate): Promise<FxRateTable>;
   /** Every stored rate with `from <= rateDate <= to` (both inclusive), in no particular order. */
   listBetween(from: IsoDate, to: IsoDate): Promise<FxRate[]>;
   getRate(base: CurrencyCode, quote: CurrencyCode, date: IsoDate): Promise<FxRate | null>;

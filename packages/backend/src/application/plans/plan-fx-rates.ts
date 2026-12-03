@@ -5,8 +5,6 @@ import { FX_CARRY_FORWARD_DAYS } from '../../domain/fx/index.js';
 import type { Plan } from '../../domain/plans/entities.js';
 
 const ONE_DAY_MS = 86_400_000;
-/** No age limit in practice: the nearest previous published rate is used however old it is. */
-const FX_ANY_AGE_DAYS = 36_500;
 
 export interface PlanFxRates {
   /** The day the plan amounts' rates are taken for: asOf, or the period end for a past plan. */
@@ -74,7 +72,7 @@ export class PlanFxRatesLoader {
       new Date(Date.parse(`${day}T00:00:00.000Z`) - ONE_DAY_MS).toISOString().slice(0, 10),
     );
 
-    return this.fxRepo.getTable(previousDay, FX_ANY_AGE_DAYS);
+    return this.fxRepo.getLatestOnOrBefore(previousDay);
   }
 
   protected fetchRates(from: IsoDate, to: IsoDate): Promise<FxRate[]> {

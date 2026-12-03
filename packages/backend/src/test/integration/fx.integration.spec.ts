@@ -113,6 +113,24 @@ describe('FX rates: repository, ingest and GET /fx-rates against Postgres', () =
       );
     });
 
+    it('getLatestOnOrBefore returns the latest rate per pair however old, never a later one', async () => {
+      await repo.saveBatch([
+        rate('PLN', '4.10', '2025-01-02'),
+        rate('PLN', '4.20', '2025-06-02'),
+        rate('PLN', '4.99', '2026-10-25'),
+        rate('USD', '1.05', '2024-03-04'),
+      ]);
+
+      const table = await repo.getLatestOnOrBefore(IsoDate.of('2026-10-21'));
+
+      expect(new Map([...table].map(([key, value]) => [key, value.rate]))).toEqual(
+        new Map([
+          ['EUR/PLN', '4.2'],
+          ['EUR/USD', '1.05'],
+        ]),
+      );
+    });
+
     it('listBetween returns every stored rate of the range, both ends included', async () => {
       await repo.saveBatch([
         rate('PLN', '4.35', '2026-10-15'),
