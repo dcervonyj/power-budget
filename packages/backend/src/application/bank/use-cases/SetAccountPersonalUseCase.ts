@@ -29,6 +29,17 @@ export class SetAccountPersonalUseCase {
   ) {}
 
   async execute(input: SetAccountPersonalInput): Promise<Account> {
+    // One lock with the dispatcher: a claimed email is either sent before the flag changes
+    // or finds its row discarded; it is never sent with the old amounts afterwards.
+    const account = await this.pendingEmails.withHouseholdLock(input.householdId, () =>
+      this.toggle(input),
+    );
+    await this.overBudget.evaluateHousehold({ householdId: input.householdId });
+
+    return account;
+  }
+
+  private async toggle(input: SetAccountPersonalInput): Promise<Account> {
     const account = await this.accountRepo.setPersonal(
       input.accountId,
       input.userId,
@@ -40,7 +51,6 @@ export class SetAccountPersonalUseCase {
     }
     // Emails queued before the change carry the old amounts: drop them, the re-check queues fresh ones.
     await this.pendingEmails.discardForHousehold(input.householdId);
-    await this.overBudget.evaluateHousehold({ householdId: input.householdId });
 
     return account;
   }

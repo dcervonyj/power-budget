@@ -62,6 +62,7 @@ import { SetAccountPersonalUseCase } from '../../application/bank/use-cases/SetA
 import { DrizzleAccountRepository } from '../../infrastructure/bank/DrizzleAccountRepository.js';
 import type { RawTransaction } from '../../domain/bank/entities.js';
 import { InMemoryEmailChannel } from '../doubles/InMemoryEmailChannel.js';
+import type { EmailChannel, EmailMessage } from '../../domain/notifications/ports.js';
 import { getDb, getPool, resetState, startContainers, stopContainers } from './setup.js';
 
 /**
@@ -88,6 +89,61 @@ interface Fixture {
   readonly decPersonalGroceries: PlannedItemId;
 }
 
+/** Send blocks until the test settles it, so a test controls what happens while a send is in flight. */
+interface Deferred {
+  readonly promise: Promise<void>;
+  readonly resolve: () => void;
+  readonly reject: (error: Error) => void;
+}
+
+function deferred(): Deferred {
+  const handlers = { resolve: () => undefined, reject: (error: Error) => void error };
+  const promise = new Promise<void>((resolve, reject) => {
+    handlers.resolve = resolve;
+    handlers.reject = reject;
+  });
+
+  return { promise, resolve: () => handlers.resolve(), reject: (error) => handlers.reject(error) };
+}
+
+class GatedEmailChannel implements EmailChannel {
+  readonly sent: EmailMessage[] = [];
+  private readonly entered = deferred();
+  private readonly gate = deferred();
+
+  get reached(): Promise<void> {
+    return this.entered.promise;
+  }
+
+  async send(message: EmailMessage): Promise<void> {
+    this.entered.resolve();
+    await this.gate.promise;
+    this.sent.push(message);
+  }
+
+  release(): void {
+    this.gate.resolve();
+  }
+
+  fail(error: Error): void {
+    this.gate.reject(error);
+  }
+}
+
+/** The same repository with the household lock turned into a no-op: the positive control of the lock tests. */
+class UnlockedNotificationRepository extends DrizzleNotificationRepository {
+  override async withHouseholdLock<T>(
+    _householdId: HouseholdId,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    return work();
+  }
+}
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 let fixtures: Pool;
 let appPool: Pool;
 let F: Fixture;
@@ -100,6 +156,8 @@ let bulkMap: BulkMapTransactionsUseCase;
 let updateItem: UpdatePlannedItemUseCase;
 let controlMap: MapTransactionUseCase;
 let setAccountPersonal: SetAccountPersonalUseCase;
+let buildToggle: (repo: DrizzleNotificationRepository) => SetAccountPersonalUseCase;
+let unlockedRepo: UnlockedNotificationRepository;
 
 function asHousehold<T>(fn: () => Promise<T>): Promise<T> {
   return runInDbScope({ kind: 'household', householdId: F.householdId, userId: F.ann }, fn);
@@ -305,11 +363,10 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
       },
     );
     saveSettings = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, evaluator);
-    setAccountPersonal = new SetAccountPersonalUseCase(
-      new DrizzleAccountRepository(db),
-      notificationRepo,
-      evaluator,
-    );
+    buildToggle = (repo) =>
+      new SetAccountPersonalUseCase(new DrizzleAccountRepository(db), repo, evaluator);
+    setAccountPersonal = buildToggle(notificationRepo);
+    unlockedRepo = new UnlockedNotificationRepository(adminDb);
     saveWithFailingCheck = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, {
       ...evaluator,
       evaluateHousehold: async () => false,
@@ -728,6 +785,125 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
 
     expect(await outboxKinds()).toEqual([]);
     expect(await dispatchPending()).toHaveLength(0);
+  });
+
+  async function firstPendingJob(): Promise<Job<DispatchNotificationJobPayload>> {
+    const { rows } = await fixtures.query<{ id: string }>(
+      `SELECT id FROM notifications_outbox WHERE sent_at IS NULL AND failed_at IS NULL ORDER BY created_at LIMIT 1`,
+    );
+
+    return createMock<Job<DispatchNotificationJobPayload>>({ data: { outboxId: rows[0]?.id } });
+  }
+
+  async function toggleWhileSending(
+    repo: DrizzleNotificationRepository,
+  ): Promise<{ toggledWhileSending: boolean; delivered: number }> {
+    await bulkMapAs(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent);
+    const gate = new GatedEmailChannel();
+    const sender = new DispatchNotificationProcessor(
+      repo,
+      gate,
+      new MjmlTemplateRenderer(TEMPLATE_DIR),
+    );
+    const dispatch = sender.process(await firstPendingJob());
+    await gate.reached;
+    let toggled = false;
+    const toggle = asHousehold(() =>
+      buildToggle(repo).execute({
+        userId: F.ann,
+        householdId: F.householdId,
+        accountId: F.accountId,
+        isPersonal: true,
+      }),
+    ).then(() => {
+      toggled = true;
+    });
+    await pause(400);
+    const toggledWhileSending = toggled;
+    gate.release();
+    await dispatch;
+    await toggle;
+
+    return { toggledWhileSending, delivered: gate.sent.length };
+  }
+
+  it('ACC-001 lock: a toggle waits for a send in flight, then re-checks, so no email keeps the personal amounts', async () => {
+    const result = await toggleWhileSending(notificationRepo);
+
+    expect(result).toEqual({ toggledWhileSending: false, delivered: 1 });
+    // The toggle ran after the send: nothing is left queued with the old amounts.
+    expect(await dispatchPending()).toHaveLength(0);
+    const { rows } = await fixtures.query<{ n: string }>(
+      `SELECT count(*) AS n FROM notifications_outbox WHERE sent_at IS NULL AND failed_at IS NULL`,
+    );
+    expect(rows[0]?.n).toBe('0');
+  });
+
+  it('ACC-001 lock, positive control: without the lock the toggle commits while the send is in flight', async () => {
+    const result = await toggleWhileSending(unlockedRepo);
+
+    expect(result.toggledWhileSending).toBe(true);
+  });
+
+  async function toggleBetweenClaimAndSend(repo: DrizzleNotificationRepository): Promise<number> {
+    await bulkMapAs(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent);
+    const sender = new DispatchNotificationProcessor(
+      repo,
+      email,
+      new MjmlTemplateRenderer(TEMPLATE_DIR),
+    );
+    const taken = deferred();
+    const mayCommit = deferred();
+    // The toggle holds the lock; the dispatcher claims the row meanwhile.
+    const toggle = notificationRepo.withHouseholdLock(F.householdId, async () => {
+      taken.resolve();
+      await mayCommit.promise;
+      await fixtures.query(`UPDATE bank_accounts SET is_personal = true WHERE id = $1`, [
+        F.accountId,
+      ]);
+      await notificationRepo.discardForHousehold(F.householdId);
+    });
+    await taken.promise;
+    const dispatch = sender.process(await firstPendingJob());
+    await pause(400);
+    mayCommit.resolve();
+    await toggle;
+    await dispatch;
+
+    return email.sent.length;
+  }
+
+  it('ACC-001 lock: a row claimed before the toggle commits is never sent', async () => {
+    expect(await toggleBetweenClaimAndSend(notificationRepo)).toBe(0);
+  });
+
+  it('ACC-001 lock, positive control: without the lock the claimed row is sent after the flag changed', async () => {
+    expect(await toggleBetweenClaimAndSend(unlockedRepo)).toBe(1);
+  });
+
+  it('ACC-001 lock: the lock is released when the send fails', async () => {
+    await bulkMapAs(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent);
+    const gate = new GatedEmailChannel();
+    const sender = new DispatchNotificationProcessor(
+      notificationRepo,
+      gate,
+      new MjmlTemplateRenderer(TEMPLATE_DIR),
+    );
+    const dispatch = sender.process(await firstPendingJob());
+    await gate.reached;
+    let acquired = false;
+    const waiting = notificationRepo.withHouseholdLock(F.householdId, async () => {
+      acquired = true;
+    });
+    await pause(400);
+    // Control: while the send is in flight the lock is held.
+    expect(acquired).toBe(false);
+
+    gate.fail(new Error('smtp down'));
+
+    await expect(dispatch).rejects.toThrow('smtp down');
+    await waiting;
+    expect(acquired).toBe(true);
   });
 
   it('positive control: without the evaluator wiring no email is queued', async () => {

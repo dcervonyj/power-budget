@@ -12,6 +12,7 @@ import type {
   ClaimedRecipient,
   NotificationClaim,
   NotificationRepository,
+  PendingOverBudgetEmails,
 } from '../../domain/notifications/ports.js';
 import { DrizzleNotificationClaim } from './DrizzleNotificationClaim.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
@@ -25,7 +26,9 @@ interface ExpiringConnectionSource extends Omit<ExpiringConnectionRow, 'expiresA
 }
 
 @Injectable()
-export class DrizzleNotificationRepository implements NotificationRepository {
+export class DrizzleNotificationRepository
+  implements NotificationRepository, PendingOverBudgetEmails
+{
   constructor(@Inject(DRIZZLE_DB) private readonly db: NodePgDatabase<typeof schema>) {}
 
   async findById(id: string): Promise<NotificationOutboxRow | null> {
@@ -47,6 +50,18 @@ export class DrizzleNotificationRepository implements NotificationRepository {
       .limit(limit);
 
     return rows.map((r) => this.toEntity(r));
+  }
+
+  async withHouseholdLock<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T> {
+    // The lock lives on this transaction's connection and is released at commit or rollback,
+    // so it is freed when `work` throws too. `work` itself uses other pooled connections.
+    return this.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${`household-notify:${householdId}`}))`,
+      );
+
+      return work();
+    });
   }
 
   async discardForHousehold(householdId: HouseholdId): Promise<void> {

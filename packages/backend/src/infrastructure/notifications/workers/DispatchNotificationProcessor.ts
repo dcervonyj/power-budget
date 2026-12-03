@@ -3,6 +3,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
 import {
   MAX_DISPATCH_ATTEMPTS,
+  type NotificationKind,
   type NotificationOutboxRow,
 } from '../../../domain/notifications/entities.js';
 import type {
@@ -75,6 +76,7 @@ interface Recipient {
 }
 
 const DEFAULT_LOCALE = 'en';
+const OVER_BUDGET_KINDS: readonly NotificationKind[] = ['over_budget_warning', 'over_budget'];
 
 export type DeliveryOutcome =
   | { readonly status: 'sent' }
@@ -134,17 +136,39 @@ export class DispatchNotificationProcessor extends WorkerHost {
       };
     }
 
+    const { householdId, kind } = notification;
+    if (householdId === null || !OVER_BUDGET_KINDS.includes(kind)) {
+      return this.send(claim, user, notification);
+    }
+
+    // Over-budget text carries household amounts that a personal-account toggle changes: send
+    // under the household lock the toggle also takes, and only if the row still exists.
+    return this.outbox.withHouseholdLock(householdId, () => this.sendIfStillQueued(claim, user));
+  }
+
+  private async sendIfStillQueued(
+    claim: NotificationClaim,
+    user: Recipient,
+  ): Promise<DeliveryOutcome> {
+    const current = await this.outbox.findById(claim.notification.id);
+    if (current === null || current.sentAt !== null || current.failedAt !== null) {
+      return { status: 'dropped', reason: 'discarded before send' };
+    }
+
+    return this.send(claim, user, current);
+  }
+
+  private async send(
+    claim: NotificationClaim,
+    user: Recipient,
+    notification: NotificationOutboxRow,
+  ): Promise<DeliveryOutcome> {
     try {
       const html = await this.templateRenderer.render(
         notification.kind,
         user.locale,
         this.buildVariables(notification.payload),
       );
-      // An over-budget email can be discarded (account marked personal) after the claim:
-      // re-read the row right before sending so a discarded one never goes out.
-      if ((await this.outbox.findById(notification.id)) === null) {
-        return { status: 'dropped', reason: 'discarded before send' };
-      }
       await this.emailChannel.send({
         to: user.email,
         subject: this.subjectOf(notification.kind, user.locale),

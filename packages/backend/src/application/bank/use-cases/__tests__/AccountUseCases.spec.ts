@@ -75,6 +75,7 @@ describe('SetAccountPersonalUseCase (ACC-001)', () => {
       const repo = createMock<AccountRepository>();
       const overBudget = createMock<OverBudgetEvaluator>();
       const pending = createMock<PendingOverBudgetEmails>();
+      pending.withHouseholdLock.mockImplementation((_householdId, work) => work());
       const updated: ManualAccount = { ...cash, isPersonal };
       repo.setPersonal.mockResolvedValue(updated);
       overBudget.evaluateHousehold.mockResolvedValue(true);
@@ -100,6 +101,7 @@ describe('SetAccountPersonalUseCase (ACC-001)', () => {
     const repo = createMock<AccountRepository>();
     const overBudget = createMock<OverBudgetEvaluator>();
     const pending = createMock<PendingOverBudgetEmails>();
+    pending.withHouseholdLock.mockImplementation((_householdId, work) => work());
     repo.setPersonal.mockResolvedValue(null);
 
     await expect(

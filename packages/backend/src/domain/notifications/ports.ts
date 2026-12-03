@@ -49,6 +49,8 @@ export interface NotificationOutbox {
 export interface NotificationRepository {
   findById(id: NotificationEventId): Promise<NotificationOutboxRow | null>;
   findPendingBatch(limit: number): Promise<NotificationOutboxRow[]>;
+  /** See {@link PendingOverBudgetEmails.withHouseholdLock}: the dispatcher holds it while it sends. */
+  withHouseholdLock<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T>;
   /**
    * Claims a pending row (sent_at and failed_at unset) in one short transaction:
    * counts the attempt and reads the recipient, then commits. Returns null when
@@ -72,6 +74,13 @@ export interface NotificationRepository {
  * account personal), so they must not reach the other members; the re-check queues new ones.
  */
 export interface PendingOverBudgetEmails {
+  /**
+   * Runs `work` while one per-household lock is held (released when `work` settles, also on
+   * failure). The dispatcher sends an over-budget email under it and the personal-account
+   * toggle changes the flag and discards queued emails under it, so the two never interleave:
+   * a toggle either waits for a send in flight, or the dispatcher finds the row discarded.
+   */
+  withHouseholdLock<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T>;
   discardForHousehold(householdId: HouseholdId): Promise<void>;
 }
 
