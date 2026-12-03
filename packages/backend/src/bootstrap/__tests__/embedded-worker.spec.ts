@@ -41,9 +41,7 @@ describe('startEmbeddedWorker', () => {
     expect(started).toBe(true);
     expect(deps.boot).toHaveBeenCalledTimes(1);
     expect(context.enableShutdownHooks).toHaveBeenCalledTimes(1);
-    expect(deps.log).toHaveBeenCalledWith(
-      'Embedded worker started (single-process free-tier topology)',
-    );
+    expect(deps.log).toHaveBeenCalledWith({ event: 'embedded_worker_started' });
   });
 
   it('reports starting, then running with a probe of the booted queue workers', async () => {

@@ -136,7 +136,7 @@ export class DrizzleNotificationOutbox implements NotificationOutbox {
     try {
       await this.dispatchQueue.schedule(outboxId);
     } catch (err) {
-      this.logger.warn(`Dispatch of ${outboxId} left to the outbox relay: ${errorKind(err)}`);
+      this.logger.warn({ event: 'outbox_dispatch_deferred', outboxId, errType: errorKind(err) });
     }
   }
 }

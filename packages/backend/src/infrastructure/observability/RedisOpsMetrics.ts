@@ -50,7 +50,7 @@ export class RedisOpsMetrics implements OpsMetrics, OpsMetricsReader {
   }
 
   private reportFailure(err: unknown): void {
-    this.logger.warn(`Counter not written: ${errorKind(err)}`);
+    this.logger.warn({ event: 'ops_counter_not_written', errType: errorKind(err) });
   }
 
   private label(value: string): string {

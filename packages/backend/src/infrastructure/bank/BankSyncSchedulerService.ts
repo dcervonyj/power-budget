@@ -36,9 +36,12 @@ export class BankSyncSchedulerService {
           scheduledAt,
         });
       } catch (err) {
-        this.logger.warn(
-          `Bank sync of connection ${target.connectionId} not enqueued for slot ${scheduledAt.toISOString()}: ${errorKind(err)}`,
-        );
+        this.logger.warn({
+          event: 'bank_sync_enqueue_failed',
+          connectionId: target.connectionId,
+          slot: scheduledAt.toISOString(),
+          errType: errorKind(err),
+        });
         failures.push(err);
       }
     }

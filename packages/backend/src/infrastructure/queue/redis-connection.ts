@@ -41,7 +41,7 @@ export function getSharedQueueConnection(url: string, role: QueueRole): Redis {
   });
   // An unhandled 'error' event would crash the process; ioredis keeps reconnecting.
   connection.on('error', (err: Error) => {
-    Logger.error(`Queue Redis connection error: ${errorKind(err)}`, 'QueueRedis');
+    Logger.error({ event: 'queue_redis_error', errType: errorKind(err) }, 'QueueRedis');
   });
   sharedConnections.set(key, connection);
 

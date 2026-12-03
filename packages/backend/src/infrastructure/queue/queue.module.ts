@@ -99,7 +99,11 @@ export class QueueModule implements OnApplicationShutdown {
     const failures: unknown[] = [];
     for (const [index, result] of results.entries()) {
       if (result.status === 'rejected') {
-        this.logger.error(`Closing "${targets[index]?.name}" failed: ${errorKind(result.reason)}`);
+        this.logger.error({
+          event: 'queue_close_failed',
+          queue: targets[index]?.name ?? 'unknown',
+          errType: errorKind(result.reason),
+        });
         failures.push(result.reason);
       }
     }

@@ -17,6 +17,8 @@ import type {
 import { mapEnableBankingError, type EnableBankingErrorBody } from './EnableBankingErrors.js';
 import { EnableBankingJwtSigner } from './EnableBankingJwtSigner.js';
 import { buildPsuHeaders, type EnableBankingPsuContext } from './EnableBankingPsuHeaders.js';
+import type { LogEvent } from '../../../domain/observability/log-events.js';
+import { errorType as errorKind } from '../../../domain/observability/error-types.js';
 import { redactSecrets } from './redact.js';
 
 export const ENABLE_BANKING_BASE_URL = 'https://api.enablebanking.com';
@@ -25,8 +27,8 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_TRANSACTION_PAGES = 500;
 
 export interface EnableBankingLogger {
-  debug(message: string): void;
-  warn(message: string): void;
+  debug(entry: LogEvent): void;
+  warn(entry: LogEvent): void;
 }
 
 export interface EnableBankingClientOptions {
@@ -200,7 +202,11 @@ export class EnableBankingClient {
     if (!response.ok) {
       throw await this.failure(response, label);
     }
-    this.logger?.debug(`${label} -> ${response.status}`);
+    this.logger?.debug({
+      event: 'eb_request',
+      route: redactSecrets(label),
+      statusCode: response.status,
+    });
 
     return response;
   }
@@ -219,7 +225,11 @@ export class EnableBankingClient {
       });
     } catch (error) {
       const reason = error instanceof Error ? error.name : 'unknown';
-      this.logger?.warn(redactSecrets(`${label} failed: ${reason}`));
+      this.logger?.warn({
+        event: 'eb_request_failed',
+        route: redactSecrets(label),
+        errType: errorKind(error),
+      });
 
       throw new BankTransientError(`network ${reason}`);
     }
@@ -228,9 +238,11 @@ export class EnableBankingClient {
   private async failure(response: Response, label: string): Promise<Error> {
     const errorCode = await this.errorCodeOf(response);
     const retryAfter = parseRetryAfter(response.headers.get('Retry-After'), this.now());
-    this.logger?.warn(
-      redactSecrets(`${label} -> ${response.status}${errorCode === null ? '' : ` ${errorCode}`}`),
-    );
+    this.logger?.warn({
+      event: 'eb_request_failed',
+      route: redactSecrets(label),
+      statusCode: response.status,
+    });
 
     return mapEnableBankingError(response.status, errorCode, retryAfter);
   }

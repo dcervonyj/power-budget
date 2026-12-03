@@ -109,7 +109,11 @@ describe('LearnMerchantRuleUseCase', () => {
       householdId,
     });
 
-    expect(warn).toHaveBeenCalledWith(`Merchant memory skipped for ${testUuid('tx-1')}: Error`);
+    expect(warn).toHaveBeenCalledWith({
+      event: 'merchant_memory_skipped',
+      transactionId: testUuid('tx-1'),
+      errType: 'Error',
+    });
   });
 
   it('upserts a rule with the category and plan kind of the mapped planned item', async () => {

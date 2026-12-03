@@ -1,3 +1,4 @@
+import type { LogEvent } from '../../../../domain/observability/log-events.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createMock, type DeepMocked } from '@golevelup/ts-vitest';
 import {
@@ -67,7 +68,7 @@ describe('EvaluateOverBudgetUseCase', () => {
   let thresholdRepo: DeepMocked<OverBudgetThresholdRepository>;
   let episodes: DeepMocked<OverBudgetEpisodeRepository>;
   let detector: DeepMocked<OverBudgetDetectorUseCase>;
-  let logError: ReturnType<typeof vi.fn<(message: string) => void>>;
+  let logError: ReturnType<typeof vi.fn<(entry: LogEvent) => void>>;
   let useCase: EvaluateOverBudgetUseCase;
 
   beforeEach(() => {
@@ -87,7 +88,7 @@ describe('EvaluateOverBudgetUseCase', () => {
     episodes = createMock<OverBudgetEpisodeRepository>();
     episodes.listByPlan.mockResolvedValue([{ plannedItemId: ITEM, episode: 0, pending: false }]);
     detector = createMock<OverBudgetDetectorUseCase>();
-    logError = vi.fn<(message: string) => void>();
+    logError = vi.fn<(entry: LogEvent) => void>();
     useCase = new EvaluateOverBudgetUseCase(
       planRepo,
       plannedItems,
@@ -292,7 +293,11 @@ describe('EvaluateOverBudgetUseCase', () => {
 
     await expect(useCase.evaluatePlan({ planId: PLAN, householdId: HH })).resolves.toBeUndefined();
 
-    expect(logError).toHaveBeenCalledWith(`Over-budget check of plan ${PLAN} failed: fx missing`);
+    expect(logError).toHaveBeenCalledWith({
+      event: 'over_budget_check_failed',
+      errType: 'Error',
+      planId: PLAN,
+    });
   });
 
   it('evaluateHousehold reports success once every active plan was checked', async () => {
@@ -308,9 +313,11 @@ describe('EvaluateOverBudgetUseCase', () => {
 
     await expect(useCase.evaluateHousehold({ householdId: HH })).resolves.toBe(false);
 
-    expect(logError).toHaveBeenCalledWith(
-      `Over-budget check of household ${HH} failed: fx missing`,
-    );
+    expect(logError).toHaveBeenCalledWith({
+      event: 'over_budget_check_failed',
+      errType: 'Error',
+      householdId: HH,
+    });
   });
 
   it('evaluateHousehold reports a failed plan lookup so the caller can retry', async () => {
@@ -318,7 +325,11 @@ describe('EvaluateOverBudgetUseCase', () => {
 
     await expect(useCase.evaluateHousehold({ householdId: HH })).resolves.toBe(false);
 
-    expect(logError).toHaveBeenCalledWith(`Over-budget check of household ${HH} failed: db down`);
+    expect(logError).toHaveBeenCalledWith({
+      event: 'over_budget_check_failed',
+      errType: 'Error',
+      householdId: HH,
+    });
   });
 
   it('evaluates the active plans overlapping the span of the imported dates', async () => {

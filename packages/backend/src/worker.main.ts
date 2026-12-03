@@ -1,3 +1,4 @@
+import './infrastructure/observability/error-frames.js';
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { WorkerModule } from './worker/worker.module';
@@ -9,10 +10,7 @@ async function bootstrap(): Promise<void> {
   const logger = new PinoNestLogger(createRootLogger({ level: config.logLevel, role: 'worker' }));
   const app = await NestFactory.createApplicationContext(WorkerModule, { logger });
   app.enableShutdownHooks();
-  logger.log(
-    'Worker started — consuming queues: bank-sync, notification-dispatch, period-close, ecb-fx',
-    'Bootstrap',
-  );
+  logger.log({ event: 'worker_started' }, 'Bootstrap');
 }
 
 bootstrap().catch((err) => {

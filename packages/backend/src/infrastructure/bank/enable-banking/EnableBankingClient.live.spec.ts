@@ -18,7 +18,10 @@ describe.skipIf(!enabled)('Enable Banking live JWT check', () => {
         enableBankingPrivateKeyPath:
           process.env['EB_LIVE_KEY_PATH'] ?? process.env['EB_PRIVATE_KEY_PATH'] ?? null,
       },
-      { debug: (m) => statuses.push(m), warn: (m) => statuses.push(m) },
+      {
+        debug: (m) => statuses.push(JSON.stringify(m)),
+        warn: (m) => statuses.push(JSON.stringify(m)),
+      },
     );
     expect(client).not.toBeNull();
 

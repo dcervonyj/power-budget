@@ -94,7 +94,8 @@ describe('PinoNestLogger', () => {
     for (const leaked of [JWT_TOKEN, 'abc123', 'hunter2', 'ann@example.com', '1090', '2874']) {
       expect(written).not.toContain(leaked);
     }
-    expect(lines[0]?.['msg']).toBe(
+    expect(lines[0]?.['msg']).toBe('unlisted_message');
+    expect(scrubLogText(secretText)).toBe(
       'Authorization: Bearer [jwt] | GET /auth/magic-link?token=[redacted]&x=1 | ' +
         'postgresql://[credentials]@db.internal:5432/pb | mail to [email] bounced | account [iban]',
     );
@@ -162,12 +163,14 @@ describe('PinoNestLogger', () => {
   it('adds the request id inside a request and none outside it', () => {
     const { lines, logger } = capture();
 
-    requestContext.run({ reqId: 'req-12345678' }, () => logger.log('inside', 'Ctx'));
-    logger.log('outside', 'Ctx');
+    requestContext.run({ reqId: 'req-12345678' }, () =>
+      logger.log({ event: 'api_listening' }, 'Ctx'),
+    );
+    logger.log({ event: 'worker_started' }, 'Ctx');
 
     expect(lines.map((line) => [line['msg'], line['reqId']])).toEqual([
-      ['inside', 'req-12345678'],
-      ['outside', undefined],
+      ['api_listening', 'req-12345678'],
+      ['worker_started', undefined],
     ]);
   });
 
@@ -184,7 +187,7 @@ describe('PinoNestLogger', () => {
     const { lines, logger } = capture();
     Logger.overrideLogger(logger);
     try {
-      new Logger('Alert').error({ event: 'missed_sync', windowHours: 24, name: 'Ann' });
+      new Logger('Alert').error({ event: 'readiness_check_failed', windowHours: 24, name: 'Ann' });
     } finally {
       Logger.overrideLogger(['error', 'warn']);
     }
@@ -192,9 +195,9 @@ describe('PinoNestLogger', () => {
     expect(lines[0]).toMatchObject({
       level: 'error',
       context: 'Alert',
-      event: 'missed_sync',
+      event: 'readiness_check_failed',
       windowHours: 24,
-      msg: 'missed_sync',
+      msg: 'readiness_check_failed',
     });
     expect(lines[0]).not.toHaveProperty('name');
   });

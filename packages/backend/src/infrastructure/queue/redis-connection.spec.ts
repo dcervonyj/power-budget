@@ -122,7 +122,10 @@ describe('queue connection error log', () => {
 
     connection.emit('error', new TypeError('connect failed for BLIK payment to Jan Kowalski'));
 
-    expect(logged).toHaveBeenCalledWith('Queue Redis connection error: TypeError', 'QueueRedis');
+    expect(logged).toHaveBeenCalledWith(
+      { event: 'queue_redis_error', errType: 'TypeError' },
+      'QueueRedis',
+    );
     vi.restoreAllMocks();
     connection.disconnect();
     await releaseSharedQueueConnection(config.redisUrl, 'api');

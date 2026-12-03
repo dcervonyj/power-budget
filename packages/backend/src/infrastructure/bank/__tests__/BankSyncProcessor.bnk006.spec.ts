@@ -316,7 +316,11 @@ describe('BankSyncProcessor hardening (BNK-006)', () => {
 
       await processor.process(job());
 
-      expect(warn).toHaveBeenCalledWith(`Account ${testUuid('acc-1')}: row 0 quarantined`);
+      expect(warn).toHaveBeenCalledWith({
+        event: 'bank_row_quarantined',
+        accountId: testUuid('acc-1'),
+        rowIndex: 0,
+      });
     });
   });
 

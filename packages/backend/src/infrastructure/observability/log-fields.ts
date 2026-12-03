@@ -1,7 +1,6 @@
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { LOGGABLE_ERROR_TYPES } from '../../domain/observability/error-types.js';
 import { checkCode, reasonCode } from '../../domain/observability/log-reasons.js';
+import { errorFrames } from './error-frames.js';
 /**
  * The only structured fields a log line may carry (OPS-001). Anything else is dropped, so a
  * new field needs a deliberate entry here. No user data: no email, name, IBAN, amount, token
@@ -31,6 +30,19 @@ export const ALLOWED_LOG_FIELDS: ReadonlySet<string> = new Set([
   'count',
   'errType',
   'errCode',
+  'accountId',
+  'transactionId',
+  'planId',
+  'userId',
+  'date',
+  'rowIndex',
+  'purged',
+  'failed',
+  'saved',
+  'rejected',
+  'exportId',
+  'slot',
+  'trigger',
 ]);
 
 const MAX_STRING_LENGTH = 1000;
@@ -68,94 +80,11 @@ export function scrubLogText(text: string): string {
     : scrubbed;
 }
 
-/** Where a stack frame may point: the app's own `src`/`dist/src` tree, `node_modules`, `node:` builtins. */
-const APP_ROOT = resolve(__dirname, '../..');
-const PATH_TAIL = /^[\w@.+/-]+$/;
-const FRAME_LOCATION = /^\s+at\s.*?([^\s()]+):(\d+):(\d+)\)?$/;
-
-/**
- * A path a frame may carry: under a known root, only safe characters (no space, so no sentence),
- * no `..`, and a file that exists on disk. Anything else is not logged. The result is relative to its root.
- */
-export function safeFramePath(raw: string): string | undefined {
-  const path = raw.replace(/^file:\/\//, '');
-  const modules = path.lastIndexOf('/node_modules/');
-  const tail = tailUnderRoot(path, modules);
-  const safe =
-    tail !== undefined &&
-    PATH_TAIL.test(tail) &&
-    !tail.includes('..') &&
-    (path.startsWith('node:') || fileExists(path));
-
-  return safe ? tail : undefined;
-}
-
-const FILE_EXISTS = new Map<string, boolean>();
-
-/** A description shaped like a path is never a real file; the answer is cached per path. */
-function fileExists(path: string): boolean {
-  const known = FILE_EXISTS.get(path);
-  if (known !== undefined) {
-    return known;
-  }
-  const exists = existsSync(path);
-  FILE_EXISTS.set(path, exists);
-
-  return exists;
-}
-
-function tailUnderRoot(path: string, modulesAt: number): string | undefined {
-  if (path.startsWith('node:')) {
-    return path;
-  }
-  if (modulesAt >= 0) {
-    return `node_modules/${path.slice(modulesAt + '/node_modules/'.length)}`;
-  }
-
-  return path.startsWith(`${APP_ROOT}/`) ? `app/${path.slice(APP_ROOT.length + 1)}` : undefined;
-}
-
-/**
- * Frames rebuilt from nothing but a known-root path of an existing file and line:col. A line that is not a frame, or
- * whose path is outside the known roots, is dropped, so no message text (frame-shaped or not)
- * can come through: the function name is never copied.
- */
-export function stackFrames(stack: string): string {
-  const frames: string[] = [];
-  for (const line of stack.split('\n')) {
-    const location = FRAME_LOCATION.exec(line);
-    const path = location?.[1] === undefined ? undefined : safeFramePath(location[1]);
-    if (path !== undefined) {
-      frames.push(`    at ${path}:${location?.[2] ?? ''}:${location?.[3] ?? ''}`);
-    }
-  }
-
-  return frames.join('\n');
-}
-
-/**
- * The frames of an error's own stack. The stack is kept only when its first line(s)
- * are exactly the current `name: message` (or `name`); otherwise (the message changed after the
- * stack was captured, so the header holds another, unknown text) it is dropped altogether.
- */
+/** The frames of an error's own stack, one `    at path:line:col` line each; see error-frames.ts. */
 export function errorStackFrames(err: Error): string {
-  const stack = err.stack ?? '';
-  const header = stackHeaders(err).find((candidate) => hasHeader(stack, candidate));
-
-  return header === undefined ? '' : stackFrames(stack.slice(header.length));
-}
-
-/** What V8 wrote as the stack's first line(s): `${name}: ${message}`, or `${name}` for no message. */
-function stackHeaders(err: Error): string[] {
-  const names = [err.name, err.constructor.name, 'Error'];
-
-  return names.map((name) => (err.message === '' ? name : `${name}: ${err.message}`));
-}
-
-function hasHeader(stack: string, header: string): boolean {
-  return (
-    stack.startsWith(header) && (stack.length === header.length || stack[header.length] === '\n')
-  );
+  return errorFrames(err)
+    .map((frame) => `    at ${frame.filename}:${frame.lineno}:${frame.colno}`)
+    .join('\n');
 }
 
 /** A logger context (`BankSyncProcessor`): a short identifier, which a stack or a message never is. */

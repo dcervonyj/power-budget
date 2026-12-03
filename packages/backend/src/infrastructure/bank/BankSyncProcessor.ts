@@ -118,7 +118,7 @@ export class BankSyncProcessor extends WorkerHost {
     if (connection.expiresAt !== null && connection.expiresAt.getTime() <= this.now().getTime()) {
       // The consent lapsed by date: the owner must consent again, no provider call can succeed.
       await this.connectionRepo.markReconnectRequired(connection.id, scope);
-      this.logger.warn(`Consent of connection ${connection.id} expired`);
+      this.logger.warn({ event: 'bank_consent_expired', connectionId: connection.id });
 
       return;
     }
@@ -128,7 +128,7 @@ export class BankSyncProcessor extends WorkerHost {
     // one is retried after the lease is released (F18).
     const lease = new Date(this.now().getTime() + BankSyncProcessor.SYNC_LOCK_MS);
     if (!(await this.connectionRepo.tryAcquireSyncLock(connection.id, lease, scope))) {
-      this.logger.warn(`Sync of connection ${connection.id} skipped: another sync is running`);
+      this.logger.warn({ event: 'bank_sync_skipped_locked', connectionId: connection.id });
       if (runOptions.attended) {
         // F18: the user is present now, so the attended work (discovery, PSU-headed refresh) must
         // not be dropped. A retryable error makes BullMQ run the job again after its backoff, with
@@ -162,7 +162,7 @@ export class BankSyncProcessor extends WorkerHost {
       // No unattended listing (F13/F17): the accounts are discovered by an attended sync only, so
       // this run makes no provider request and tells the owner an attended sync is needed.
       await this.connectionRepo.setNeedsAttendedSync(connectionId, true, scope);
-      this.logger.warn(`Connection ${connectionId} has no known account: needs an attended sync`);
+      this.logger.warn({ event: 'bank_needs_attended_sync', connectionId });
 
       return;
     }
@@ -243,9 +243,11 @@ export class BankSyncProcessor extends WorkerHost {
         this.metrics.syncRun(connection.provider, 'ok');
       }
       if (totalRejected > 0) {
-        this.logger.warn(
-          `Sync of connection ${connectionId}: ${totalRejected} new row(s) quarantined`,
-        );
+        this.logger.warn({
+          event: 'bank_rows_quarantined',
+          connectionId,
+          rejected: totalRejected,
+        });
       }
 
       this.checkExpiryReminder(connection);
@@ -266,7 +268,7 @@ export class BankSyncProcessor extends WorkerHost {
     if (err instanceof BankConsentEndedError) {
       // The owner must consent again: retries cannot help, so the connection stops syncing.
       await this.connectionRepo.markReconnectRequired(connection.id, scope);
-      this.logger.warn(`Consent of connection ${connection.id} ended (${err.reason})`);
+      this.logger.warn({ event: 'bank_consent_ended', connectionId: connection.id });
       throw new UnrecoverableError(message);
     }
     if (err instanceof BankRateLimitedError) {
@@ -565,7 +567,11 @@ export class BankSyncProcessor extends WorkerHost {
     }
     const reservation = await this.fetchLedger.reserveUnattended(entry);
     if (!reservation.granted) {
-      this.logger.warn(`Unattended access of account ${accountId} skipped: ${reservation.reason}`);
+      this.logger.warn({
+        event: 'bank_unattended_skipped',
+        accountId,
+        reason: reservation.reason,
+      });
 
       return null;
     }
@@ -586,7 +592,7 @@ export class BankSyncProcessor extends WorkerHost {
       scope,
     );
     for (const row of rejected) {
-      this.logger.warn(`Account ${accountId}: row ${row.index} quarantined`);
+      this.logger.warn({ event: 'bank_row_quarantined', accountId, rowIndex: row.index });
     }
 
     return added;
@@ -598,7 +604,7 @@ export class BankSyncProcessor extends WorkerHost {
     }
     if (!this.legacyPayloadLogged) {
       this.legacyPayloadLogged = true;
-      this.logger.warn('Sync job without trigger/attended (queued before BNK-003): scheduled');
+      this.logger.warn({ event: 'bank_sync_legacy_payload', trigger: 'scheduled' });
     }
 
     return { trigger: 'scheduled', attended: false };

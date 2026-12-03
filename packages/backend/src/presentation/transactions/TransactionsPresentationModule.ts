@@ -53,7 +53,7 @@ import { TransactionsController } from './TransactionsController.js';
           rules,
           items,
           () => new Date(),
-          (message) => new Logger(LearnMerchantRuleUseCase.name).warn(message),
+          (entry) => new Logger(LearnMerchantRuleUseCase.name).warn(entry),
         ),
     },
     {

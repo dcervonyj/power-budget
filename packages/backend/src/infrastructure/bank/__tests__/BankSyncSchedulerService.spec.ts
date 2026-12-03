@@ -28,9 +28,12 @@ describe('BankSyncSchedulerService', () => {
       ),
     ).rejects.toThrow();
 
-    expect(warned).toHaveBeenCalledWith(
-      `Bank sync of connection ${CONN_A} not enqueued for slot 2026-10-21T06:00:00.000Z: Error`,
-    );
+    expect(warned).toHaveBeenCalledWith({
+      event: 'bank_sync_enqueue_failed',
+      connectionId: CONN_A,
+      slot: '2026-10-21T06:00:00.000Z',
+      errType: 'Error',
+    });
   });
 
   it('enqueues every active connection with the 6-hour UTC slot as scheduledAt', async () => {

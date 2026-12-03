@@ -46,7 +46,10 @@ describe('error text never reaches a log message (OPS-001 F1)', () => {
     new RedisOpsMetrics(redis).emailSend('ok');
     await vi.waitFor(() => expect(warn).toHaveBeenCalled());
 
-    expect(warn).toHaveBeenCalledExactlyOnceWith('Counter not written: TypeError');
+    expect(warn).toHaveBeenCalledExactlyOnceWith({
+      event: 'ops_counter_not_written',
+      errType: 'TypeError',
+    });
   });
 
   it('HouseholdPurgeCronService logs a failed purge by type and passes no error object', async () => {
@@ -58,9 +61,11 @@ describe('error text never reaches a log message (OPS-001 F1)', () => {
 
     await new HouseholdPurgeCronService(useCase).runPurge();
 
-    expect(error).toHaveBeenCalledExactlyOnceWith(
-      `household purge failed for ${HOUSEHOLD_ID}: RangeError`,
-    );
+    expect(error).toHaveBeenCalledExactlyOnceWith({
+      event: 'household_purge_failed',
+      householdId: HOUSEHOLD_ID,
+      errType: 'RangeError',
+    });
   });
 
   it('FxCronService logs a failed ingest by type, without stack or message', async () => {
@@ -69,12 +74,11 @@ describe('error text never reaches a log message (OPS-001 F1)', () => {
 
     await new FxCronService(ingest).runDailyIngest(new Date('2026-10-20T15:00:00.000Z'));
 
-    expect(error.mock.calls).toEqual([
-      ['FX ingest failed for 2026-10-17: TypeError'],
-      ['FX ingest failed for 2026-10-18: TypeError'],
-      ['FX ingest failed for 2026-10-19: TypeError'],
-      ['FX ingest failed for 2026-10-20: TypeError'],
-    ]);
+    expect(error.mock.calls).toEqual(
+      ['2026-10-17', '2026-10-18', '2026-10-19', '2026-10-20'].map((date) => [
+        { event: 'fx_ingest_failed', date, errType: 'TypeError' },
+      ]),
+    );
   });
 
   describe('NotificationCronService', () => {
@@ -105,17 +109,20 @@ describe('error text never reaches a log message (OPS-001 F1)', () => {
     it('logs a failed relay schedule by type', async () => {
       await makeService([], true).relayOutbox();
 
-      expect(warn).toHaveBeenCalledExactlyOnceWith(
-        `Outbox ${OUTBOX_ID} not scheduled, left for the next relay: TypeError`,
-      );
+      expect(warn).toHaveBeenCalledExactlyOnceWith({
+        event: 'outbox_not_scheduled',
+        outboxId: OUTBOX_ID,
+        errType: 'TypeError',
+      });
     });
 
     it('logs the skipped digest members with the type the use case recorded', async () => {
       await makeService([{ userId: USER_ID, reason: 'TypeError' }], false).runWeeklyDigest();
 
-      expect(warn).toHaveBeenCalledExactlyOnceWith(
-        `weekly-digest skipped 1 member(s): ${USER_ID} (TypeError)`,
-      );
+      expect(warn).toHaveBeenCalledExactlyOnceWith({
+        event: 'weekly_digest_skipped',
+        count: 1,
+      });
     });
   });
 
@@ -143,8 +150,10 @@ describe('error text never reaches a log message (OPS-001 F1)', () => {
       payload: {},
     });
 
-    expect(warn).toHaveBeenCalledExactlyOnceWith(
-      `Dispatch of ${OUTBOX_ID} left to the outbox relay: TypeError`,
-    );
+    expect(warn).toHaveBeenCalledExactlyOnceWith({
+      event: 'outbox_dispatch_deferred',
+      outboxId: OUTBOX_ID,
+      errType: 'TypeError',
+    });
   });
 });

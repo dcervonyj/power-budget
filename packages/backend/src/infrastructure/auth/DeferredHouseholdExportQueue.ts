@@ -14,9 +14,7 @@ export class DeferredHouseholdExportQueue implements HouseholdExportQueuePort {
   private readonly logger = new Logger(DeferredHouseholdExportQueue.name);
 
   enqueue(payload: { exportId: HouseholdExportId; householdId: HouseholdId }): Promise<void> {
-    this.logger.warn(
-      `Household export ${payload.exportId} stays pending: no export processor yet (not enqueued)`,
-    );
+    this.logger.warn({ event: 'household_export_pending', exportId: payload.exportId });
 
     return Promise.resolve();
   }

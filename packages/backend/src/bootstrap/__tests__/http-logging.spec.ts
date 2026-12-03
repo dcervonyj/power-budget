@@ -22,12 +22,12 @@ describe('createHttpAdapter request logging (real Fastify)', () => {
   beforeAll(async () => {
     fastify.get('/health', async () => ({ status: 'ok' }));
     fastify.get('/auth/magic-link/:id', async () => {
-      appLogger.log('handled get', 'Handler');
+      appLogger.log({ event: 'api_listening' }, 'Handler');
 
       return {};
     });
     fastify.post('/transactions', async () => {
-      appLogger.log('handled post', 'Handler');
+      appLogger.log({ event: 'worker_started' }, 'Handler');
 
       return {};
     });
@@ -54,7 +54,7 @@ describe('createHttpAdapter request logging (real Fastify)', () => {
     const reqId = res.headers['x-request-id'];
     expect(reqId).toMatch(UUID);
     expect(linesSince(start)).toEqual([
-      expect.objectContaining({ msg: 'handled get', context: 'Handler', reqId }),
+      expect.objectContaining({ msg: 'api_listening', context: 'Handler', reqId }),
       {
         level: 'info',
         time: expect.stringMatching(/Z$/),
@@ -81,7 +81,7 @@ describe('createHttpAdapter request logging (real Fastify)', () => {
 
     const reqId = res.headers['x-request-id'];
     expect(linesSince(start).map((line) => [line['msg'], line['reqId']])).toEqual([
-      ['handled post', reqId],
+      ['worker_started', reqId],
       ['request', reqId],
     ]);
     expect(JSON.stringify(linesSince(start))).not.toMatch(/Kowalski|1200/);

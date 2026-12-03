@@ -1,3 +1,4 @@
+import type { LogEvent } from '../domain/observability/log-events.js';
 import type { INestApplicationContext, LoggerService } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { AppConfig } from '../config/AppConfig.js';
@@ -10,7 +11,7 @@ import {
 export interface EmbeddedWorkerDeps {
   /** Loads and boots the worker context; only called when START_WORKER=true. */
   readonly boot: () => Promise<INestApplicationContext>;
-  readonly log: (message: string) => void;
+  readonly log: (entry: LogEvent) => void;
   /** Whether every queue worker of the booted context is still running (readiness). */
   readonly workersRunning: (worker: INestApplicationContext) => boolean;
   readonly report: (state: EmbeddedWorkerState) => void;
@@ -26,7 +27,7 @@ export function embeddedWorkerDeps(logger: LoggerService): EmbeddedWorkerDeps {
 
       return NestFactory.createApplicationContext(WorkerModule, { logger });
     },
-    log: (message) => logger.log(message, 'EmbeddedWorker'),
+    log: (entry) => logger.log(entry, 'EmbeddedWorker'),
     workersRunning: (worker) => {
       return worker.get(QueueModule).workersRunning();
     },
@@ -58,7 +59,7 @@ export async function startEmbeddedWorker(
     deps.report({ status: 'failed' });
     throw err;
   }
-  deps.log('Embedded worker started (single-process free-tier topology)');
+  deps.log({ event: 'embedded_worker_started' });
 
   return true;
 }

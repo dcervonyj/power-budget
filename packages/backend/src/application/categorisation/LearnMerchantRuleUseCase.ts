@@ -1,3 +1,4 @@
+import type { LogEvent } from '../../domain/observability/log-events.js';
 import type { HouseholdId, PlannedItemId, UserId } from '@power-budget/core';
 import type {
   MerchantRuleRepository,
@@ -23,7 +24,7 @@ export class LearnMerchantRuleUseCase {
     private readonly rules: MerchantRuleRepository,
     private readonly plannedItems: PlannedItemResolver,
     private readonly now: () => Date,
-    private readonly warn: (message: string) => void,
+    private readonly warn: (entry: LogEvent) => void,
   ) {}
 
   /**
@@ -34,7 +35,11 @@ export class LearnMerchantRuleUseCase {
     try {
       await this.learn(input);
     } catch (error) {
-      this.warn(`Merchant memory skipped for ${input.transaction.id}: ${errorType(error)}`);
+      this.warn({
+        event: 'merchant_memory_skipped',
+        transactionId: input.transaction.id,
+        errType: errorType(error),
+      });
     }
   }
 

@@ -2,6 +2,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { LoggerService } from '@nestjs/common';
 import { pino, type DestinationStream, type Logger as PinoLogger } from 'pino';
 import {
+  FRAMEWORK_CONTEXTS,
+  LOG_EVENTS,
+  UNLISTED_MESSAGE,
+} from '../../domain/observability/log-events.js';
+import {
   allowedLogFields,
   errorCode,
   errorStackFrames,
@@ -88,14 +93,14 @@ export class PinoNestLogger implements LoggerService {
    * Nest appends the logger's context last; `error` may pass a stack before it, or instead of
    * it (no context given). A text that is not a short identifier is never a context: it is a
    * stack string, which is never logged (frames come only from Error objects, see
-   * errorStackFrames), and the message becomes `unhandled_error`.
+   * error-frames.ts), and the message becomes `unhandled_error`.
    */
   private write(level: WriteLevel, message: unknown, optionalParams: readonly unknown[]): void {
     const texts = optionalParams.filter(isText);
     const last = texts.at(-1);
     const context = last !== undefined && isLogContext(last) ? last : undefined;
     const stackText = level === 'error' || level === 'fatal' ? texts.find(isNotContext) : undefined;
-    const text = stackText === undefined ? this.textOf(message) : UNHANDLED_ERROR_TEXT;
+    const text = stackText === undefined ? this.textOf(message, context) : UNHANDLED_ERROR_TEXT;
     const fields = {
       ...(context === undefined ? {} : { context }),
       ...this.fieldsOf(message),
@@ -110,23 +115,36 @@ export class PinoNestLogger implements LoggerService {
     if (isRecord(message)) {
       const err = message['err'];
 
-      return { ...allowedLogFields(message), ...(err instanceof Error ? { err } : {}) };
+      const fields = allowedLogFields(message);
+      const event = message['event'];
+
+      return {
+        ...fields,
+        ...(typeof event === 'string' ? { event: this.textOf(message, undefined) } : {}),
+        ...(err instanceof Error ? { err } : {}),
+      };
     }
 
     return {};
   }
 
-  private textOf(message: unknown): string {
+  /**
+   * The message is logged only when it is a listed event, or a Nest framework context's own
+   * text (log-events.ts); a free-text message (`logger.error(user.name)`) is `unlisted_message`.
+   */
+  private textOf(message: unknown, context: string | undefined): string {
     if (message instanceof Error) {
       return errorType(message);
     }
     if (isRecord(message)) {
       const event = message['event'];
 
-      return typeof event === 'string' ? scrubLogText(event) : '';
+      return typeof event === 'string' && LOG_EVENTS.has(event) ? event : UNLISTED_MESSAGE;
     }
+    const text = String(message);
+    const framework = context !== undefined && FRAMEWORK_CONTEXTS.has(context);
 
-    return scrubLogText(String(message));
+    return LOG_EVENTS.has(text) || framework ? scrubLogText(text) : UNLISTED_MESSAGE;
   }
 }
 

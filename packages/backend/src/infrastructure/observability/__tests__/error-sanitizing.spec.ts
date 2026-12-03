@@ -154,7 +154,30 @@ describe('error sanitizing: no free text in a log line or a Sentry event', () =>
     expect(line).not.toContain('98765');
   });
 
-  it('r5 F5: a frame of a file that does not exist is dropped from the Sentry event', () => {
+  it('post5 F5/F7: a frame-shaped message line never becomes a frame (pino line and Sentry)', () => {
+    const verbatim = new Error(`x\n    at ${__filename}:98765:4321`);
+    expect(verbatim.stack).toContain('98765');
+    verbatim.message = 'x';
+
+    const line = logged((logger) => logger.error(verbatim));
+    const output = sentryOutput(verbatim);
+
+    expect(line).not.toContain('98765');
+    expect(output).not.toContain('98765');
+    expect(line).toContain(REAL_FRAME);
+    expect(output).toContain(REAL_FRAME);
+  });
+
+  it('post5 F5/F7: a nonexistent-file frame-shaped message is not a frame either', () => {
+    const err = new Error('x\n    at /real/app/file.js:98765:4321');
+    expect(err.stack).toContain('98765');
+    err.message = 'x';
+
+    expect(logged((logger) => logger.error(err))).not.toContain('98765');
+    expect(sentryOutput(err)).not.toContain('98765');
+  });
+
+  it('post5 F7: without the original Error the SDK frames are dropped from the Sentry event', () => {
     const event: ErrorEvent = {
       type: undefined,
       exception: {
@@ -175,7 +198,29 @@ describe('error sanitizing: no free text in a log line or a Sentry event', () =>
     const output = JSON.stringify(sanitizeSentryEvent(event));
 
     expect(output).not.toContain('kowalski');
-    expect(output).toContain('98765');
+    expect(output).not.toContain('98765');
+  });
+
+  it('post5 F1: a free-text message (logger.error / logger.log) is never logged', () => {
+    const line = logged((logger) => {
+      logger.error('kowalski', 'Ctx');
+      logger.log('kowalski');
+      logger.warn('kowalski', 'BankSyncProcessor');
+      logger.warn({ event: 'kowalski' });
+    });
+
+    expect(line).not.toContain('kowalski');
+    expect(line.match(/"msg":"unlisted_message"/g)).toHaveLength(4);
+  });
+
+  it('post5 F1: a listed event and a Nest framework line are logged (positive control)', () => {
+    const line = logged((logger) => {
+      logger.log({ event: 'api_listening' }, 'Bootstrap');
+      logger.log('Nest application successfully started', 'NestApplication');
+    });
+
+    expect(line).toContain('"msg":"api_listening"');
+    expect(line).toContain('"msg":"Nest application successfully started"');
   });
 
   it('keeps a real frame under the source root (positive control)', () => {

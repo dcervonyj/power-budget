@@ -30,16 +30,19 @@ export class FxCronService {
   private async ingestOne(date: IsoDate): Promise<void> {
     try {
       const result = await this.ingest.execute(date);
-      for (const warning of result.warnings) {
-        this.logger.warn(warning);
+      if (result.warnings.length > 0) {
+        this.logger.warn({ event: 'fx_provider_failed', date, count: result.warnings.length });
       }
       if (!result.alreadyComplete) {
-        this.logger.log(
-          `FX ${date}: saved ${result.saved}, missing [${result.missing.join(', ')}]`,
-        );
+        this.logger.log({
+          event: 'fx_ingested',
+          date,
+          saved: result.saved,
+          count: result.missing.length,
+        });
       }
     } catch (err) {
-      this.logger.error(`FX ingest failed for ${date}: ${errorKind(err)}`);
+      this.logger.error({ event: 'fx_ingest_failed', date, errType: errorKind(err) });
     }
   }
 }

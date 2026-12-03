@@ -37,10 +37,7 @@ export class NotificationCronService {
   async runWeeklyDigest(): Promise<void> {
     const { skipped } = await this.weeklyDigestUseCase.execute(DEFAULT_DIGEST_TIME_ZONE);
     if (skipped.length > 0) {
-      this.logger.warn(
-        `weekly-digest skipped ${skipped.length} member(s): ` +
-          skipped.map((member) => `${member.userId} (${member.reason})`).join('; '),
-      );
+      this.logger.warn({ event: 'weekly_digest_skipped', count: skipped.length });
     }
     await this.relayPendingToQueue();
   }
@@ -86,9 +83,7 @@ export class NotificationCronService {
     try {
       await this.dispatchQueue.schedule(outboxId);
     } catch (err) {
-      this.logger.warn(
-        `Outbox ${outboxId} not scheduled, left for the next relay: ${errorKind(err)}`,
-      );
+      this.logger.warn({ event: 'outbox_not_scheduled', outboxId, errType: errorKind(err) });
     }
   }
 }

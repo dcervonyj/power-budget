@@ -4,57 +4,45 @@ import {
   LOGGABLE_ERROR_TYPES,
   FALLBACK_ERROR_TYPE,
 } from '../../domain/observability/error-types.js';
-import { errorStackFrames, safeFramePath } from '../observability/log-fields.js';
+import { errorFrames } from '../observability/error-frames.js';
 
 /**
  * What leaves for Sentry (OPS-001): the same allow-list as a log line. An exception carries its
- * type (allow-listed, else `Error`) and frames rebuilt from a known-root path and line:col; the
- * message, the function names, the source context and the variables are dropped. After core's
- * generic scrub (tokens, emails, IBANs). The SDK parses frames out of the whole stack text, a
- * frame-shaped line of the message included: when the original Error is known, only the frames
- * of its own stack (after the message, see errorStackFrames) are kept.
+ * type (allow-listed, else `Error`) and nothing else: the message, the function names, the source
+ * context and the variables are dropped, and so are the SDK's frames: it parses them out of the
+ * stack text, whose first lines are the message (a frame-shaped message would pass as a frame).
+ * The frames come from the original Error's structured call sites (error-frames.ts); no original
+ * Error, no frames. After core's generic scrub (tokens, emails, IBANs).
  */
 export function sanitizeSentryEvent(event: ErrorEvent, hint?: EventHint): ErrorEvent {
   const scrubbed = scrubSentryEvent(event);
   delete scrubbed.message;
   delete scrubbed.logentry;
   if (scrubbed.exception?.values !== undefined) {
-    scrubbed.exception.values = scrubbed.exception.values.map((exception) =>
-      sanitizeException(exception, ownFrames(hint?.originalException)),
+    const own = ownFrames(hint?.originalException);
+    const last = scrubbed.exception.values.length - 1;
+    scrubbed.exception.values = scrubbed.exception.values.map((exception, index) =>
+      sanitizeException(exception, index === last ? own : []),
     );
   }
 
   return scrubbed;
 }
 
-/** `path:line:col` of the error's own frames; undefined when the original is not an Error. */
-function ownFrames(original: unknown): ReadonlySet<string> | undefined {
+/** Sentry lists frames oldest call first; V8 lists the innermost first. */
+function ownFrames(original: unknown): StackFrame[] {
   if (!(original instanceof Error)) {
-    return undefined;
+    return [];
   }
 
-  return new Set(errorStackFrames(original).split('\n').map(frameKey));
+  return [...errorFrames(original)].reverse();
 }
 
-function frameKey(line: string): string {
-  return line.trim().replace(/^at /, '');
-}
-
-function sanitizeException(exception: Exception, own?: ReadonlySet<string>): Exception {
+function sanitizeException(exception: Exception, frames: StackFrame[]): Exception {
   const type =
     exception.type !== undefined && LOGGABLE_ERROR_TYPES.has(exception.type)
       ? exception.type
       : FALLBACK_ERROR_TYPE;
-  const frames = exception.stacktrace?.frames ?? [];
 
-  return { type, stacktrace: { frames: frames.flatMap((frame) => sanitizeFrame(frame, own)) } };
-}
-
-function sanitizeFrame(frame: StackFrame, own?: ReadonlySet<string>): StackFrame[] {
-  const path = frame.filename === undefined ? undefined : safeFramePath(frame.filename);
-  if (path === undefined || own?.has(`${path}:${frame.lineno}:${frame.colno}`) === false) {
-    return [];
-  }
-
-  return [{ filename: path, lineno: frame.lineno, colno: frame.colno }];
+  return { type, stacktrace: { frames } };
 }
