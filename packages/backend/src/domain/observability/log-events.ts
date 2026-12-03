@@ -38,6 +38,7 @@ export const LOG_EVENTS: ReadonlySet<string> = new Set([
   'over_budget_check_failed',
   'eb_request',
   'eb_request_failed',
+  'nest_framework',
 ]);
 
 /** What a log site hands to a logger instead of a sentence: an event plus allow-listed fields. */
@@ -46,7 +47,7 @@ export interface LogEvent {
   readonly event: string;
 }
 
-/** Nest's own framework contexts: their start-up lines are fixed text, not data. */
+/** Nest's own framework contexts. A message under one is still checked, never trusted. */
 export const FRAMEWORK_CONTEXTS: ReadonlySet<string> = new Set([
   'NestFactory',
   'InstanceLoader',
@@ -55,4 +56,18 @@ export const FRAMEWORK_CONTEXTS: ReadonlySet<string> = new Set([
   'NestApplication',
 ]);
 
+/** The fixed strings Nest writes at boot (from a real boot log); anything else is not logged. */
+export const NEST_STATIC_MESSAGES: ReadonlySet<string> = new Set([
+  'Starting Nest application...',
+  'Nest application successfully started',
+]);
+
+/** Boot lines with a dynamic part (module, path): logged as `nest_framework`, text never. */
+export const NEST_DYNAMIC_LINES: readonly RegExp[] = [
+  /^[\w$]+ dependencies initialized$/,
+  /^Mapped \{[^\n]*\} route$/,
+  /^[\w$]+ \{[^\n]*\}:$/,
+];
+
+export const NEST_FRAMEWORK_EVENT = 'nest_framework';
 export const UNLISTED_MESSAGE = 'unlisted_message';

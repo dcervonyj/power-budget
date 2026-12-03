@@ -4,6 +4,9 @@ import { pino, type DestinationStream, type Logger as PinoLogger } from 'pino';
 import {
   FRAMEWORK_CONTEXTS,
   LOG_EVENTS,
+  NEST_DYNAMIC_LINES,
+  NEST_FRAMEWORK_EVENT,
+  NEST_STATIC_MESSAGES,
   UNLISTED_MESSAGE,
 } from '../../domain/observability/log-events.js';
 import {
@@ -12,7 +15,6 @@ import {
   errorStackFrames,
   errorType,
   isLogContext,
-  scrubLogText,
 } from './log-fields.js';
 
 /** The line text when a stack accompanies the message: the message is then an error's free text. */
@@ -129,8 +131,9 @@ export class PinoNestLogger implements LoggerService {
   }
 
   /**
-   * The message is logged only when it is a listed event, or a Nest framework context's own
-   * text (log-events.ts); a free-text message (`logger.error(user.name)`) is `unlisted_message`.
+   * The message is logged only when it is a listed event, or a fixed Nest boot string under a
+   * framework context (log-events.ts); a Nest boot line with a dynamic part is `nest_framework`;
+   * any other message (`logger.error(user.name)`) is `unlisted_message`.
    */
   private textOf(message: unknown, context: string | undefined): string {
     if (message instanceof Error) {
@@ -142,9 +145,24 @@ export class PinoNestLogger implements LoggerService {
       return typeof event === 'string' && LOG_EVENTS.has(event) ? event : UNLISTED_MESSAGE;
     }
     const text = String(message);
-    const framework = context !== undefined && FRAMEWORK_CONTEXTS.has(context);
+    if (LOG_EVENTS.has(text)) {
+      return text;
+    }
 
-    return LOG_EVENTS.has(text) || framework ? scrubLogText(text) : UNLISTED_MESSAGE;
+    return context !== undefined && FRAMEWORK_CONTEXTS.has(context)
+      ? this.frameworkText(text)
+      : UNLISTED_MESSAGE;
+  }
+
+  /** A fixed Nest boot string as is; a boot line with a dynamic part as the event; else unlisted. */
+  private frameworkText(text: string): string {
+    if (NEST_STATIC_MESSAGES.has(text)) {
+      return text;
+    }
+
+    return NEST_DYNAMIC_LINES.some((pattern) => pattern.test(text))
+      ? NEST_FRAMEWORK_EVENT
+      : UNLISTED_MESSAGE;
   }
 }
 
