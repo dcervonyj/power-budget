@@ -1795,6 +1795,29 @@ export interface components {
        */
       currency: string;
     };
+    HouseholdDashboardTransactionDto: {
+      /** @description Transaction ID */
+      transactionId: string;
+      /** @description Merchant name, when known */
+      merchantName: string | null;
+      /** @description Transaction description */
+      description: string;
+      /**
+       * @description Amount in the plan's base currency, minor units as a signed integer string
+       * @example -4250
+       */
+      amountMinor: string;
+      /**
+       * @description The plan's base currency (ISO 4217)
+       * @example PLN
+       */
+      currency: string;
+      /**
+       * @description Booking date (ISO 8601 date)
+       * @example 2026-09-10
+       */
+      bookedAt: string;
+    };
     HouseholdDashboardCategoryDto: {
       /** @description Category ID */
       categoryId: string;
@@ -1819,6 +1842,8 @@ export interface components {
       transactionCount: number;
       /** @description Transactions with no exchange rate on their booking date, summed per original currency and signed like the total. Not part of totalAmountMinor. Empty when everything converted */
       unconverted: components['schemas']['HouseholdDashboardUnconvertedDto'][];
+      /** @description The viewer's own transactions, plus those of every partner whose own level is full_detail. The account is never included */
+      transactions: components['schemas']['HouseholdDashboardTransactionDto'][];
     };
     HouseholdDashboardResponseDto: {
       /** @description Plan ID this dashboard is computed for */

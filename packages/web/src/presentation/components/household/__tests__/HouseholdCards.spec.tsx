@@ -45,6 +45,7 @@ function aggregate(
     currency: 'PLN',
     transactionCount,
     unconverted: [],
+    transactions: [],
   };
 }
 

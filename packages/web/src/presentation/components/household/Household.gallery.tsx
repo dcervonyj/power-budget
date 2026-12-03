@@ -147,6 +147,7 @@ function line(
     currency: 'PLN',
     transactionCount,
     unconverted: [],
+    transactions: [],
   };
 }
 

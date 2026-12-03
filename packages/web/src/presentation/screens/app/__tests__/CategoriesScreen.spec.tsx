@@ -228,6 +228,83 @@ describe('CategoriesScreen', () => {
     expect(row.querySelector('select')).toHaveValue('total_only');
   });
 
+  it('saves and shows the level chosen last when the answers arrive out of order', async () => {
+    const puts: Array<() => void> = [];
+    mockPut.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          puts.push(() => resolve(ok({ ...own, privacy: 'total_with_counts' })));
+        }),
+    );
+    mockPut.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          puts.push(() => resolve(ok({ ...own, privacy: 'total_only' })));
+        }),
+    );
+    renderScreen();
+    await screen.findByText('Hobbies');
+    const row = editRow('Hobbies');
+    const select = row.querySelector('select')!;
+
+    fireEvent.change(select, { target: { value: 'total_with_counts' } });
+    fireEvent.change(select, { target: { value: 'total_only' } });
+    // Only the first request is in flight; the more private choice waits its turn.
+    expect(mockPut).toHaveBeenCalledTimes(1);
+    expect(mockPut).toHaveBeenLastCalledWith('/categories/cat-own/privacy/me', {
+      level: 'total_with_counts',
+    });
+
+    puts[0]!();
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenCalledTimes(2);
+    });
+    expect(mockPut).toHaveBeenLastCalledWith('/categories/cat-own/privacy/me', {
+      level: 'total_only',
+    });
+    expect(select).toHaveValue('total_only');
+    puts[1]!();
+
+    await waitFor(() => {
+      expect(within(row).getAllByText('Totals only')).toHaveLength(2);
+    });
+    expect(select).toHaveValue('total_only');
+    expect(within(row).queryByText('Totals and counts')).toBeTruthy();
+    expect(within(row).getAllByText('Totals and counts')).toHaveLength(1);
+  });
+
+  it('keeps a privacy choice made while a rename of the same row is still in flight', async () => {
+    let finishRename: () => void = () => undefined;
+    mockPatch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRename = () => resolve(ok({ ...own, name: 'Rent', privacy: 'full_detail' }));
+        }),
+    );
+    mockPut.mockResolvedValueOnce(ok({ ...own, privacy: 'total_only' }));
+    renderScreen();
+    await screen.findByText('Hobbies');
+    const row = editRow('Hobbies');
+    const input = within(row).getByLabelText('Category name');
+
+    input.focus();
+    fireEvent.change(input, { target: { value: 'Rent' } });
+    input.blur();
+    fireEvent.change(row.querySelector('select')!, { target: { value: 'total_only' } });
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenCalledTimes(1);
+    });
+    finishRename();
+
+    await waitFor(() => {
+      expect(mockPatch).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(within(row).getByLabelText('Category name')).toHaveValue('Rent');
+    });
+    expect(row.querySelector('select')).toHaveValue('total_only');
+  });
+
   it('creates a category with the chosen kind', async () => {
     mockPost.mockResolvedValueOnce(ok(category({ id: 'cat-new', name: 'Salary', kind: 'income' })));
     renderScreen();

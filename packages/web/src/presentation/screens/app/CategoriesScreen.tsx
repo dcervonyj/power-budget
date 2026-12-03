@@ -29,8 +29,15 @@ function withPrivacy(list: CategoryDto[], id: string, privacy: CategoryPrivacyDt
   return list.map((category) => (category.id === id ? { ...category, privacy } : category));
 }
 
-function replaceCategory(list: CategoryDto[], next: CategoryDto): CategoryDto[] {
-  return list.map((category) => (category.id === next.id ? next : category));
+/**
+ * A rename or archive answer carries the privacy level as it was when the request ran.
+ * The row keeps its own level: the member may have changed it since (PRIV-001), and
+ * that change has its own queue and answer.
+ */
+function replaceKeepingPrivacy(list: CategoryDto[], next: CategoryDto): CategoryDto[] {
+  return list.map((category) =>
+    category.id === next.id ? { ...next, privacy: category.privacy } : category,
+  );
 }
 
 function applyChanges(list: CategoryDto[], id: string, changes: UpdateCategoryDto): CategoryDto[] {
@@ -82,7 +89,7 @@ export function CategoriesScreen(): React.JSX.Element {
       try {
         const updated = await categoriesApi.update(category.id, changes);
         referenceCatalogue.invalidate();
-        setCategories((prev) => replaceCategory(prev, updated));
+        setCategories((prev) => replaceKeepingPrivacy(prev, updated));
       } catch (err) {
         setCategories((prev) => revertChanges(prev, category, changes));
         setActionError(toActionError(err));

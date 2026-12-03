@@ -72,6 +72,14 @@ interface CategoryBody {
   readonly currency: string;
   readonly transactionCount: number;
   readonly unconverted: MoneyBody[];
+  readonly transactions: readonly {
+    readonly transactionId: string;
+    readonly merchantName: string | null;
+    readonly description: string;
+    readonly amountMinor: string;
+    readonly currency: string;
+    readonly bookedAt: string;
+  }[];
 }
 
 /**
@@ -88,6 +96,7 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
   let travelItem: string;
   let annaAccount: string;
   let bobAccount: string;
+  let bobGroceriesTx: string;
 
   beforeAll(async () => {
     await startContainers();
@@ -137,12 +146,12 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
     await insertTx(anna, annaAccount, '2026-09-07', -99900n, 'PLN', 'Ignored', true);
     const toSavings = await insertTx(anna, annaAccount, '2026-09-08', -30000n, 'PLN', 'Savings');
     await insertTx(anna, annaAccount, '2026-10-01', -7000n, 'PLN', 'Next month');
-    const bobGroceries = await insertTx(bob, bobAccount, '2026-09-10', -1000n, 'EUR', 'Bob secret');
+    bobGroceriesTx = await insertTx(bob, bobAccount, '2026-09-10', -1000n, 'EUR', 'Bob secret');
     await insertTx(bob, bobAccount, '2026-09-12', -2000n, 'EUR', 'Bob private taxi');
 
     await insertMapping(buy, groceriesItem, anna);
     await insertMapping(refund, groceriesItem, anna);
-    await insertMapping(bobGroceries, groceriesItem, bob);
+    await insertMapping(bobGroceriesTx, groceriesItem, bob);
     await getPool().query(
       `INSERT INTO transfers (id, household_id, tx_a_id, tx_b_id, marked_by)
        VALUES ($1, $2, $3, NULL, $4)`,
@@ -352,7 +361,24 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
         // Anna's own two; Bob's transaction stays hidden at the default total_only level.
         transactionCount: 2,
         unconverted: [],
+        transactions: expect.arrayContaining([
+          expect.objectContaining({ description: 'Market', amountMinor: '-20000' }),
+          expect.objectContaining({ description: 'Market refund', amountMinor: '5000' }),
+        ]),
       });
+      expect(groceries?.transactions).toHaveLength(2);
+    });
+
+    it("gives the partner his own count and Anna's total, never her transactions", async () => {
+      const res = await get<{ categories: CategoryBody[] }>(
+        bob,
+        `/households/${bob.householdId}/dashboard?planId=${planId}`,
+      );
+
+      expect(res.status).toBe(200);
+      expect(res.raw).not.toContain('Market');
+      const groceries = res.body.categories.find((c) => c.categoryId === GROCERIES);
+      expect(groceries).toMatchObject({ totalAmountMinor: '19200', transactionCount: 1 });
     });
 
     it('answers 200 and lists the amount with no rate apart from the category total', async () => {
@@ -371,18 +397,6 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
         currency: 'PLN',
         unconverted: [{ amountMinor: '500', currency: 'EUR' }],
       });
-    });
-
-    it("gives the partner his own count and Anna's total, never her transactions", async () => {
-      const res = await get<{ categories: CategoryBody[] }>(
-        bob,
-        `/households/${bob.householdId}/dashboard?planId=${planId}`,
-      );
-
-      expect(res.status).toBe(200);
-      expect(res.raw).not.toContain('Market');
-      const groceries = res.body.categories.find((c) => c.categoryId === GROCERIES);
-      expect(groceries).toMatchObject({ totalAmountMinor: '19200', transactionCount: 1 });
     });
   });
 
@@ -415,6 +429,10 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       }
 
       return { ...groceries, raw: res.raw };
+    }
+
+    function descriptions(category: CategoryBody): string[] {
+      return category.transactions.map((t) => t.description).sort();
     }
 
     async function storedLevels(): Promise<{ owner_user_id: string; level: string }[]> {
@@ -462,17 +480,31 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       expect(counted.transactionCount).toBe(3);
       expect(counted.totalAmountMinor).toBe('19250');
       expect(counted.raw).not.toContain('Bob secret');
+      expect(descriptions(counted)).toEqual(['Market', 'Market refund']);
 
       expect((await setLevel(bob, bob, 'full_detail')).status).toBe(200);
       const full = await groceriesFor(anna);
       expect(full.privacyLevel).toBe('full_detail');
       expect(full.transactionCount).toBe(3);
+      expect(descriptions(full)).toEqual(['Bob secret', 'Market', 'Market refund']);
+      const bobs = full.transactions.find((t) => t.description === 'Bob secret');
+      expect(bobs).toEqual({
+        transactionId: bobGroceriesTx,
+        merchantName: null,
+        description: 'Bob secret',
+        amountMinor: '-4250',
+        currency: 'PLN',
+        bookedAt: '2026-09-10',
+      });
+      expect(full.raw).not.toContain(bobAccount);
 
       expect((await setLevel(bob, bob, 'total_only')).status).toBe(200);
       const hidden = await groceriesFor(anna);
       expect(hidden.privacyLevel).toBe('total_only');
       expect(hidden.transactionCount).toBe(2);
       expect(hidden.totalAmountMinor).toBe('19250');
+      expect(descriptions(hidden)).toEqual(['Market', 'Market refund']);
+      expect(hidden.raw).not.toContain('Bob secret');
       expect(await storedLevels()).toEqual([{ owner_user_id: bob.userId, level: 'total_only' }]);
     });
 

@@ -4800,6 +4800,47 @@
         },
         "required": ["amountMinor", "currency"]
       },
+      "HouseholdDashboardTransactionDto": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "description": "Transaction ID"
+          },
+          "merchantName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Merchant name, when known"
+          },
+          "description": {
+            "type": "string",
+            "description": "Transaction description"
+          },
+          "amountMinor": {
+            "type": "string",
+            "description": "Amount in the plan's base currency, minor units as a signed integer string",
+            "example": "-4250"
+          },
+          "currency": {
+            "type": "string",
+            "description": "The plan's base currency (ISO 4217)",
+            "example": "PLN"
+          },
+          "bookedAt": {
+            "type": "string",
+            "description": "Booking date (ISO 8601 date)",
+            "example": "2026-09-10"
+          }
+        },
+        "required": [
+          "transactionId",
+          "merchantName",
+          "description",
+          "amountMinor",
+          "currency",
+          "bookedAt"
+        ]
+      },
       "HouseholdDashboardCategoryDto": {
         "type": "object",
         "properties": {
@@ -4836,6 +4877,13 @@
             "items": {
               "$ref": "#/components/schemas/HouseholdDashboardUnconvertedDto"
             }
+          },
+          "transactions": {
+            "description": "The viewer's own transactions, plus those of every partner whose own level is full_detail. The account is never included",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HouseholdDashboardTransactionDto"
+            }
           }
         },
         "required": [
@@ -4845,7 +4893,8 @@
           "totalAmountMinor",
           "currency",
           "transactionCount",
-          "unconverted"
+          "unconverted",
+          "transactions"
         ]
       },
       "HouseholdDashboardResponseDto": {
