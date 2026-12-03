@@ -13,6 +13,7 @@ const apiSpies = spyOnApiClient();
 const mockGet = apiSpies.get;
 const mockPost = apiSpies.post;
 const mockPatch = apiSpies.patch;
+const mockPut = apiSpies.put;
 
 function category(overrides: Partial<CategoryDto>): CategoryDto {
   return {
@@ -64,7 +65,7 @@ describe('CategoriesScreen', () => {
     mockGet.mockResolvedValue(ok([own, system]));
   });
 
-  it('lists archived categories too and shows system categories read-only', async () => {
+  it('lists archived categories too and keeps the name and archive state of system ones fixed', async () => {
     renderScreen();
 
     expect(await screen.findByText('Hobbies')).toBeTruthy();
@@ -72,9 +73,46 @@ describe('CategoriesScreen', () => {
     const systemRow = screen.getByTestId('category-row-cat-sys');
     expect(systemRow.textContent).toContain('Rent');
     expect(systemRow.textContent).toContain('Built-in');
-    expect(systemRow.querySelector('input')).toBeNull();
     expect(systemRow.querySelector('select')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit Rent' })).toBeNull();
+
+    editRow('Rent');
+
+    expect(systemRow.querySelector('input')).toBeNull();
+    expect(
+      within(systemRow).getByLabelText('What your partner sees of your transactions'),
+    ).toHaveValue('full_detail');
+  });
+
+  it("sets the member's own level on a system category", async () => {
+    mockPut.mockResolvedValueOnce(ok({ ...system, privacy: 'total_with_counts' }));
+    renderScreen();
+    await screen.findByText('Rent');
+
+    const row = editRow('Rent');
+    fireEvent.change(row.querySelector('select')!, { target: { value: 'total_with_counts' } });
+
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenCalledWith('/categories/cat-sys/privacy/me', {
+        level: 'total_with_counts',
+      });
+    });
+    expect(mockPatch).not.toHaveBeenCalled();
+    // The option and the row tag: the tag follows the level the API answered with.
+    expect(within(row).getAllByText('Totals and counts')).toHaveLength(2);
+  });
+
+  it('puts the level back and explains it when the API refuses the change', async () => {
+    mockPut.mockRejectedValueOnce(apiError(500));
+    renderScreen();
+    await screen.findByText('Hobbies');
+
+    const row = editRow('Hobbies');
+    fireEvent.change(row.querySelector('select')!, { target: { value: 'total_only' } });
+
+    await screen.findByRole('alert');
+    expect(row.querySelector('select')).toHaveValue('full_detail');
+    expect(within(row).getAllByText('Full detail')).toHaveLength(2);
+    expect(within(row).getAllByText('Totals only')).toHaveLength(1);
   });
 
   it('shows the privacy level of every category as words and marks archived ones', async () => {
@@ -112,8 +150,8 @@ describe('CategoriesScreen', () => {
     expect(screen.getByRole('button', { name: 'Edit Hobbies' })).toBeTruthy();
   });
 
-  it('sends a privacy change and keeps the API answer', async () => {
-    mockPatch.mockResolvedValueOnce(ok({ ...own, privacy: 'total_only' }));
+  it("sends a privacy change as the member's own level and keeps the API answer", async () => {
+    mockPut.mockResolvedValueOnce(ok({ ...own, privacy: 'total_only' }));
     renderScreen();
     await screen.findByText('Hobbies');
 
@@ -121,8 +159,11 @@ describe('CategoriesScreen', () => {
     fireEvent.change(row.querySelector('select')!, { target: { value: 'total_only' } });
 
     await waitFor(() => {
-      expect(mockPatch).toHaveBeenCalledWith('/categories/cat-own', { privacy: 'total_only' });
+      expect(mockPut).toHaveBeenCalledWith('/categories/cat-own/privacy/me', {
+        level: 'total_only',
+      });
     });
+    expect(mockPatch).not.toHaveBeenCalled();
   });
 
   it('archives a category from the editor', async () => {
@@ -169,7 +210,7 @@ describe('CategoriesScreen', () => {
 
   it('keeps a privacy change when an earlier rename on the same row is rejected', async () => {
     mockPatch.mockRejectedValueOnce(apiError(409));
-    mockPatch.mockResolvedValueOnce(ok({ ...own, privacy: 'total_only' }));
+    mockPut.mockResolvedValueOnce(ok({ ...own, privacy: 'total_only' }));
     renderScreen();
     await screen.findByText('Hobbies');
     const row = editRow('Hobbies');

@@ -620,22 +620,31 @@ export const categories = pgTable(
   ],
 );
 
-export const categoryPrivacy = pgTable('category_privacy', {
-  categoryId: uuid('category_id')
-    .$type<CategoryId>()
-    .primaryKey()
-    .references(() => categories.id),
-  householdId: uuid('household_id')
-    .$type<HouseholdId>()
-    .notNull()
-    .references(() => households.id),
-  updatedBy: uuid('updated_by')
-    .$type<UserId>()
-    .notNull()
-    .references(() => users.id),
-  level: varchar('level', { length: 30 }).notNull().default('full_detail'),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+/**
+ * What a member lets the rest of the household see of their OWN transactions in
+ * a category (PRIV-001). One row per household, category and owner; a member
+ * with no row is at the most private level (total_only).
+ */
+export const categoryPrivacy = pgTable(
+  'category_privacy',
+  {
+    categoryId: uuid('category_id')
+      .$type<CategoryId>()
+      .notNull()
+      .references(() => categories.id),
+    householdId: uuid('household_id')
+      .$type<HouseholdId>()
+      .notNull()
+      .references(() => households.id),
+    ownerUserId: uuid('owner_user_id')
+      .$type<UserId>()
+      .notNull()
+      .references(() => users.id),
+    level: varchar('level', { length: 30 }).notNull().default('total_only'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.householdId, t.categoryId, t.ownerUserId] })],
+);
 
 // ─── Currencies & FX ──────────────────────────────────────────────────────────
 

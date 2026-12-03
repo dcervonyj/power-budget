@@ -20,7 +20,7 @@ export class HouseholdDashboardCategoryDto {
   @ApiProperty({
     enum: ['full_detail', 'total_with_counts', 'total_only'],
     description:
-      "Level applied to the partner's transactions in this category (total_only when not configured); the viewer's own are always counted",
+      "Level the partner set for their own transactions in this category (total_only when not set; the most private one when partners differ); the viewer's own are always counted",
   })
   privacyLevel!: 'full_detail' | 'total_with_counts' | 'total_only';
 
@@ -38,7 +38,7 @@ export class HouseholdDashboardCategoryDto {
   @ApiProperty({
     type: Number,
     description:
-      "The viewer's own transactions, plus the partner's unless privacyLevel is total_only",
+      "The viewer's own transactions, plus those of every partner whose own level is not total_only",
   })
   transactionCount!: number;
 

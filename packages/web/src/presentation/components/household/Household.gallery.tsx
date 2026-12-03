@@ -81,6 +81,7 @@ function categoriesProps(overrides: Partial<CategoriesViewProps> = {}): Categori
     adding: false,
     onRetry: noop,
     onUpdate: noop,
+    onPrivacyChange: noop,
     onAdd: noopInvite,
     ...overrides,
   };

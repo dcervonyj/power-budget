@@ -9,6 +9,7 @@ import type { AuditLogger } from '../../domain/audit/ports.js';
 import { ListCategoriesUseCase } from '../../application/categories/use-cases/ListCategoriesUseCase.js';
 import { CreateCategoryUseCase } from '../../application/categories/use-cases/CreateCategoryUseCase.js';
 import { UpdateCategoryUseCase } from '../../application/categories/use-cases/UpdateCategoryUseCase.js';
+import { SetCategoryPrivacyUseCase } from '../../application/categories/use-cases/SetCategoryPrivacyUseCase.js';
 import { CategoriesController } from './CategoriesController.js';
 
 @Module({
@@ -37,6 +38,15 @@ import { CategoriesController } from './CategoriesController.js';
         privacy: DrizzleCategoryPrivacyRepository,
         audit: AuditLogger,
       ) => new UpdateCategoryUseCase(categories, privacy, audit),
+    },
+    {
+      provide: SetCategoryPrivacyUseCase,
+      inject: [DrizzleCategoryRepository, DrizzleCategoryPrivacyRepository, REDACTING_AUDIT_LOGGER],
+      useFactory: (
+        categories: DrizzleCategoryRepository,
+        privacy: DrizzleCategoryPrivacyRepository,
+        audit: AuditLogger,
+      ) => new SetCategoryPrivacyUseCase(categories, privacy, audit),
     },
   ],
 })

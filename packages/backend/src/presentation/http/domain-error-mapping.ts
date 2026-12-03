@@ -174,6 +174,11 @@ const BY_MESSAGE_CODE: Readonly<Record<string, HttpErrorMapping>> = {
     'category_duplicate',
     'An active category with this name already exists',
   ),
+  CATEGORY_PRIVACY_NOT_OWNER: mapping(
+    HttpStatus.FORBIDDEN,
+    'category_privacy_not_owner',
+    'Only the member can set the privacy of their own transactions',
+  ),
   CATEGORY_READ_ONLY: mapping(
     HttpStatus.FORBIDDEN,
     'category_read_only',

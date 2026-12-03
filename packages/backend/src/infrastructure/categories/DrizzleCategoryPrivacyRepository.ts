@@ -22,21 +22,28 @@ export class DrizzleCategoryPrivacyRepository implements CategoryPrivacyReposito
     return rows.map((row) => this.toEntity(row));
   }
 
-  /** Callers only pass categories owned by the household (system ones are read-only). */
+  /**
+   * The row is keyed by household, category and owner, so a write can only ever
+   * touch the owner's own level (the RLS policies of migration 0033 enforce the
+   * same for the request's user).
+   */
   async set(
     categoryId: CategoryId,
     level: CategoryPrivacyLevel,
-    by: UserId,
+    ownerUserId: UserId,
     scope: HouseholdScope,
   ): Promise<void> {
     const now = new Date();
     await this.db
       .insert(schema.categoryPrivacy)
-      .values({ categoryId, householdId: scope.householdId, level, updatedBy: by, updatedAt: now })
+      .values({ categoryId, householdId: scope.householdId, ownerUserId, level, updatedAt: now })
       .onConflictDoUpdate({
-        target: schema.categoryPrivacy.categoryId,
-        set: { level, updatedBy: by, updatedAt: now },
-        setWhere: eq(schema.categoryPrivacy.householdId, scope.householdId),
+        target: [
+          schema.categoryPrivacy.householdId,
+          schema.categoryPrivacy.categoryId,
+          schema.categoryPrivacy.ownerUserId,
+        ],
+        set: { level, updatedAt: now },
       });
   }
 
@@ -45,7 +52,7 @@ export class DrizzleCategoryPrivacyRepository implements CategoryPrivacyReposito
       categoryId: CategoryId.of(row.categoryId),
       householdId: HouseholdId.of(row.householdId),
       level: oneOf(LEVELS, row.level, 'category privacy level'),
-      updatedBy: UserId.of(row.updatedBy),
+      ownerUserId: UserId.of(row.ownerUserId),
       updatedAt: isoDateTimeOf(row.updatedAt),
     };
   }

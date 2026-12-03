@@ -63,7 +63,7 @@
   "screen.categories.error": "Failed to load categories. Please try again.",
   "screen.categories.loading": "Loading categories…",
   "screen.categories.privacy.fullDetail": "Full detail",
-  "screen.categories.privacy.label": "Privacy",
+  "screen.categories.privacy.ownLabel": "What your partner sees of your transactions",
   "screen.categories.rename.label": "Name",
   "screen.categories.title": "Categories",
   "screen.login.title": "Log in",

@@ -386,6 +386,155 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
     });
   });
 
+  describe('PUT /categories/:id/privacy/:userId (PRIV-001)', () => {
+    async function setLevel(
+      caller: Member,
+      owner: Member,
+      level: string,
+      categoryId: string = GROCERIES,
+    ): Promise<{ status: number; body: { code?: string; privacy?: string } }> {
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/categories/${categoryId}/privacy/${owner.userId}`,
+        headers: caller.auth,
+        payload: { level },
+      });
+
+      return { status: res.statusCode, body: res.json() };
+    }
+
+    async function groceriesFor(member: Member): Promise<CategoryBody & { raw: string }> {
+      const res = await get<{ categories: CategoryBody[] }>(
+        member,
+        `/households/${member.householdId}/dashboard?planId=${planId}`,
+      );
+      expect(res.status).toBe(200);
+      const groceries = res.body.categories.find((c) => c.categoryId === GROCERIES);
+      if (groceries === undefined) {
+        throw new Error('Groceries is missing from the household dashboard');
+      }
+
+      return { ...groceries, raw: res.raw };
+    }
+
+    async function storedLevels(): Promise<{ owner_user_id: string; level: string }[]> {
+      const { rows } = await getPool().query<{ owner_user_id: string; level: string }>(
+        'SELECT owner_user_id, level FROM category_privacy WHERE household_id = $1 ORDER BY level',
+        [anna.householdId],
+      );
+
+      return rows;
+    }
+
+    it("refuses a partner's attempt to widen the other member's level and changes nothing", async () => {
+      const attempt = await setLevel(anna, bob, 'full_detail');
+
+      expect(attempt.status).toBe(403);
+      expect(attempt.body.code).toBe('category_privacy_not_owner');
+      expect(await storedLevels()).toEqual([]);
+      const seen = await groceriesFor(anna);
+      expect(seen.privacyLevel).toBe('total_only');
+      expect(seen.transactionCount).toBe(2);
+      expect(seen.raw).not.toContain('Bob secret');
+    });
+
+    it("a member's own level never widens what they see of the partner (deep review M1)", async () => {
+      const own = await setLevel(anna, anna, 'full_detail');
+
+      expect(own.status).toBe(200);
+      expect(own.body.privacy).toBe('full_detail');
+      expect(await storedLevels()).toEqual([{ owner_user_id: anna.userId, level: 'full_detail' }]);
+      // Anna still sees Bob at his own (default) level ...
+      const annaView = await groceriesFor(anna);
+      expect(annaView.privacyLevel).toBe('total_only');
+      expect(annaView.transactionCount).toBe(2);
+      expect(annaView.raw).not.toContain('Bob secret');
+      // ... while Bob now sees Anna's two transactions counted, at the level she chose.
+      const bobView = await groceriesFor(bob);
+      expect(bobView.privacyLevel).toBe('full_detail');
+      expect(bobView.transactionCount).toBe(3);
+    });
+
+    it('shows the partner per level the owner set: counts, then back to the total only', async () => {
+      expect((await setLevel(bob, bob, 'total_with_counts')).status).toBe(200);
+      const counted = await groceriesFor(anna);
+      expect(counted.privacyLevel).toBe('total_with_counts');
+      expect(counted.transactionCount).toBe(3);
+      expect(counted.totalAmountMinor).toBe('19250');
+      expect(counted.raw).not.toContain('Bob secret');
+
+      expect((await setLevel(bob, bob, 'full_detail')).status).toBe(200);
+      const full = await groceriesFor(anna);
+      expect(full.privacyLevel).toBe('full_detail');
+      expect(full.transactionCount).toBe(3);
+
+      expect((await setLevel(bob, bob, 'total_only')).status).toBe(200);
+      const hidden = await groceriesFor(anna);
+      expect(hidden.privacyLevel).toBe('total_only');
+      expect(hidden.transactionCount).toBe(2);
+      expect(hidden.totalAmountMinor).toBe('19250');
+      expect(await storedLevels()).toEqual([{ owner_user_id: bob.userId, level: 'total_only' }]);
+    });
+
+    it('lists each member their own level only', async () => {
+      await setLevel(bob, bob, 'total_with_counts');
+
+      const annaList = await get<{ id: string; privacy: string }[]>(anna, '/categories');
+      const bobList = await get<{ id: string; privacy: string }[]>(bob, '/categories');
+
+      expect(annaList.body.find((c) => c.id === GROCERIES)?.privacy).toBe('total_only');
+      expect(bobList.body.find((c) => c.id === GROCERIES)?.privacy).toBe('total_with_counts');
+    });
+
+    it('no longer takes a level through PATCH /categories/:id', async () => {
+      const hobby = await createCategory(anna, 'Hobby');
+
+      const patched = await app.inject({
+        method: 'PATCH',
+        url: `/categories/${hobby}`,
+        headers: bob.auth,
+        payload: { privacy: 'full_detail' },
+      });
+
+      expect(patched.statusCode).toBe(400);
+      expect(await storedLevels()).toEqual([]);
+    });
+
+    it('takes `me` as the caller and rejects a malformed member id', async () => {
+      const mine = await app.inject({
+        method: 'PUT',
+        url: `/categories/${GROCERIES}/privacy/me`,
+        headers: bob.auth,
+        payload: { level: 'total_with_counts' },
+      });
+      const malformed = await app.inject({
+        method: 'PUT',
+        url: `/categories/${GROCERIES}/privacy/not-a-uuid`,
+        headers: bob.auth,
+        payload: { level: 'full_detail' },
+      });
+
+      expect(mine.statusCode).toBe(200);
+      expect(malformed.statusCode).toBe(400);
+      expect(await storedLevels()).toEqual([
+        { owner_user_id: bob.userId, level: 'total_with_counts' },
+      ]);
+    });
+
+    it("hides another household's category and rejects an unknown level", async () => {
+      const eve = await register('eve-d@example.com');
+      const hobby = await createCategory(anna, 'Hobby');
+
+      const foreign = await setLevel(eve, eve, 'full_detail', hobby);
+      const unknown = await setLevel(anna, anna, 'everything');
+
+      expect(foreign.status).toBe(404);
+      expect(foreign.body.code).toBe('category_not_found');
+      expect(unknown.status).toBe(400);
+      expect(await storedLevels()).toEqual([]);
+    });
+  });
+
   describe('GET /plans/:id/dashboard/unplanned', () => {
     it("lists only the caller's own transactions", async () => {
       const annaList = await get<UnplannedBody>(

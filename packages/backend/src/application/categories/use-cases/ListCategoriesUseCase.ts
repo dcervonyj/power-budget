@@ -1,4 +1,4 @@
-import type { HouseholdId } from '@power-budget/core';
+import type { HouseholdId, UserId } from '@power-budget/core';
 import type { CategoryView } from '../../../domain/categories/entities.js';
 import type {
   CategoryPrivacyRepository,
@@ -8,6 +8,8 @@ import { toCategoryViews } from '../category-views.js';
 
 export interface ListCategoriesInput {
   readonly householdId: HouseholdId;
+  /** The viewer: `privacy` in the result is their own level. */
+  readonly userId: UserId;
   readonly includeArchived: boolean;
 }
 
@@ -24,6 +26,6 @@ export class ListCategoriesUseCase {
       this.privacyRepo.listByHousehold(scope),
     ]);
 
-    return toCategoryViews(categories, privacy);
+    return toCategoryViews(categories, privacy, input.userId);
   }
 }

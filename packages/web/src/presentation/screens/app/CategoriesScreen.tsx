@@ -4,6 +4,7 @@ import { readApiError } from '@power-budget/shared-app';
 import type {
   CategoryDto,
   CategoryKindDto,
+  CategoryPrivacyDto,
   UpdateCategoryDto,
 } from '@power-budget/shared-app/contract';
 import { CategoriesView, type CategoryActionError } from './CategoriesView.js';
@@ -19,6 +20,10 @@ function toActionError(err: unknown): CategoryActionError {
     default:
       return 'failed';
   }
+}
+
+function withPrivacy(list: CategoryDto[], id: string, privacy: CategoryPrivacyDto): CategoryDto[] {
+  return list.map((category) => (category.id === id ? { ...category, privacy } : category));
 }
 
 function replaceCategory(list: CategoryDto[], next: CategoryDto): CategoryDto[] {
@@ -38,9 +43,6 @@ function revertChanges(
   const previous: UpdateCategoryDto = {};
   if (changes.name !== undefined) {
     previous.name = original.name;
-  }
-  if (changes.privacy !== undefined) {
-    previous.privacy = original.privacy;
   }
   if (changes.archived !== undefined) {
     previous.archived = original.archived;
@@ -86,6 +88,22 @@ export function CategoriesScreen(): React.JSX.Element {
     [],
   );
 
+  /** PRIV-001: the level is the signed-in member's own; the API never takes a partner's. */
+  const updatePrivacy = useCallback(
+    async (category: CategoryDto, privacy: CategoryPrivacyDto): Promise<void> => {
+      setActionError(null);
+      setCategories((prev) => withPrivacy(prev, category.id, privacy));
+      try {
+        const updated = await categoriesApi.setOwnPrivacy(category.id, privacy);
+        setCategories((prev) => withPrivacy(prev, category.id, updated.privacy));
+      } catch (err) {
+        setCategories((prev) => withPrivacy(prev, category.id, category.privacy));
+        setActionError(toActionError(err));
+      }
+    },
+    [],
+  );
+
   async function add(name: string, kind: CategoryKindDto): Promise<boolean> {
     setAdding(true);
     setActionError(null);
@@ -108,6 +126,10 @@ export function CategoriesScreen(): React.JSX.Element {
     void update(category, changes);
   }
 
+  function handlePrivacyChange(category: CategoryDto, privacy: CategoryPrivacyDto): void {
+    void updatePrivacy(category, privacy);
+  }
+
   function retry(): void {
     void fetchCategories();
   }
@@ -121,6 +143,7 @@ export function CategoriesScreen(): React.JSX.Element {
       adding={adding}
       onRetry={retry}
       onUpdate={handleUpdate}
+      onPrivacyChange={handlePrivacyChange}
       onAdd={add}
     />
   );
