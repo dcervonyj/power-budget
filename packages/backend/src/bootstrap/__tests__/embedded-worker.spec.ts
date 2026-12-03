@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import type { INestApplicationContext } from '@nestjs/common';
-import { announceEmbeddedWorker, startEmbeddedWorker } from '../embedded-worker.js';
+import { listenThenStartWorker, startEmbeddedWorker } from '../embedded-worker.js';
 import type { EmbeddedWorkerState } from '../../infrastructure/observability/worker-status.js';
 
 function makeDeps(boot: () => Promise<INestApplicationContext>) {
@@ -74,15 +74,35 @@ describe('startEmbeddedWorker', () => {
   });
 });
 
-describe('announceEmbeddedWorker (before the API listens)', () => {
+describe('listenThenStartWorker (the API start sequence)', () => {
   it.each([
-    [true, { status: 'starting' }],
-    [false, { status: 'disabled' }],
-  ] as const)('with START_WORKER=%s reports %j', (startWorker, expected) => {
-    const reported: EmbeddedWorkerState[] = [];
+    [true, 'starting'],
+    [false, 'disabled'],
+  ] as const)(
+    'with START_WORKER=%s readiness already reads %s when the port opens, before the worker boots',
+    async (startWorker, expected) => {
+      const events: string[] = [];
+      const { deps } = makeDeps(async () => {
+        events.push('worker-boot');
 
-    announceEmbeddedWorker({ startWorker }, { report: (state) => reported.push(state) });
+        return createMock<INestApplicationContext>();
+      });
+      let atListen: string | undefined;
+      const reported: EmbeddedWorkerState[] = [];
+      const recording = {
+        ...deps,
+        report: (state: EmbeddedWorkerState) => {
+          reported.push(state);
+        },
+      };
 
-    expect(reported).toEqual([expected]);
-  });
+      await listenThenStartWorker({ startWorker }, recording, async () => {
+        atListen = reported.at(-1)?.status;
+        events.push('listen');
+      });
+
+      expect(atListen).toBe(expected);
+      expect(events).toEqual(startWorker ? ['listen', 'worker-boot'] : ['listen']);
+    },
+  );
 });

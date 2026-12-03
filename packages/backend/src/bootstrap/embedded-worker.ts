@@ -35,17 +35,6 @@ export function embeddedWorkerDeps(logger: LoggerService): EmbeddedWorkerDeps {
 }
 
 /**
- * Called before the API accepts requests: with START_WORKER=true readiness must already read
- * `starting`, not the `disabled` default, or a probe in the boot gap would get a 200.
- */
-export function announceEmbeddedWorker(
-  config: Pick<AppConfig, 'startWorker'>,
-  deps: Pick<EmbeddedWorkerDeps, 'report'>,
-): void {
-  deps.report(config.startWorker ? { status: 'starting' } : { status: 'disabled' });
-}
-
-/**
  * Free-tier topology (ADR-002): a single container runs API + worker. Standalone worker
  * deployments use dist/src/worker.main.js instead. Returns whether a worker was started.
  * Each step is reported to the readiness check: `starting` while the context boots,
@@ -72,4 +61,20 @@ export async function startEmbeddedWorker(
   deps.log('Embedded worker started (single-process free-tier topology)');
 
   return true;
+}
+
+/**
+ * The API start sequence: readiness reads `starting` (START_WORKER=true) or `disabled` BEFORE
+ * the port accepts a request, so a probe in the boot gap never gets a 200 from a process whose
+ * worker is not up; then the embedded worker boots. `listen` opens the port.
+ */
+export async function listenThenStartWorker(
+  config: Pick<AppConfig, 'startWorker'>,
+  deps: EmbeddedWorkerDeps,
+  listen: () => Promise<void>,
+): Promise<boolean> {
+  deps.report(config.startWorker ? { status: 'starting' } : { status: 'disabled' });
+  await listen();
+
+  return startEmbeddedWorker(config, deps);
 }

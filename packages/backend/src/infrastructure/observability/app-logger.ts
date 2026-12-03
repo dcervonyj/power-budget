@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { LoggerService } from '@nestjs/common';
 import { pino, type DestinationStream, type Logger as PinoLogger } from 'pino';
-import { allowedLogFields, scrubLogText, stackFrames } from './log-fields.js';
+import { allowedLogFields, isLogContext, scrubLogText, stackFrames } from './log-fields.js';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -73,14 +73,20 @@ export class PinoNestLogger implements LoggerService {
     this.write('fatal', message, optionalParams);
   }
 
-  /** Nest appends the logger's context last; `error` may pass a stack before it. */
+  /**
+   * Nest appends the logger's context last; `error` may pass a stack before it, or instead of
+   * it (no context given). A text that is not a short identifier is never a context: it is a
+   * stack (frames kept) or dropped.
+   */
   private write(level: WriteLevel, message: unknown, optionalParams: readonly unknown[]): void {
     const texts = optionalParams.filter(isText);
-    const context = texts.at(-1);
-    const stack = level === 'error' || level === 'fatal' ? texts.at(-2) : undefined;
+    const last = texts.at(-1);
+    const context = last !== undefined && isLogContext(last) ? last : undefined;
+    const stackText = level === 'error' || level === 'fatal' ? texts.find(isNotContext) : undefined;
+    const stack = stackText === undefined ? '' : stackFrames(stackText);
     const fields = {
       ...(context === undefined ? {} : { context }),
-      ...(stack === undefined ? {} : { stack: stackFrames(stack) }),
+      ...(stack === '' ? {} : { stack }),
       ...this.fieldsOf(message),
     };
     this.root[level](fields, this.textOf(message));
@@ -130,6 +136,10 @@ function serializeError(err: unknown): Record<string, string> {
     errType: err.name,
     ...(err.stack === undefined ? {} : { stack: stackFrames(err.stack) }),
   };
+}
+
+function isNotContext(text: string): boolean {
+  return !isLogContext(text);
 }
 
 function isText(value: unknown): value is string {

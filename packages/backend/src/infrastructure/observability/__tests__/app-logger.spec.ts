@@ -115,6 +115,39 @@ describe('PinoNestLogger', () => {
     expect(lines[3]).toMatchObject({ reason: 'recipient_not_found' });
   });
 
+  it('keeps only well-formed frames of a stack: a message line starting with "at " is dropped', () => {
+    const { lines, logger } = capture();
+    const stack = [
+      'Error: payment failed',
+      'at BLIK payment to Jan Kowalski',
+      '    at BLIK payment to Jan Kowalski for flat rent',
+      '    at handler (/app/dist/file.js:10:5)',
+      '    at async run (file:///app/dist/run.js:3:9)',
+      '    at /app/dist/main.js:1:1',
+    ].join('\n');
+
+    logger.error('failed', stack, 'Ctx');
+
+    expect(lines[0]?.['stack']).toBe(
+      [
+        '    at handler (/app/dist/file.js:10:5)',
+        '    at async run (file:///app/dist/run.js:3:9)',
+        '    at /app/dist/main.js:1:1',
+      ].join('\n'),
+    );
+    expect(JSON.stringify(lines)).not.toMatch(/Kowalski|BLIK/);
+  });
+
+  it('never takes a stack for the context when the caller passes no context', () => {
+    const { lines, logger } = capture();
+
+    logger.error('failed', 'Error: BLIK to Jan Kowalski\n    at handler (/app/file.js:1:2)');
+
+    expect(lines[0]).not.toHaveProperty('context');
+    expect(lines[0]?.['stack']).toBe('    at handler (/app/file.js:1:2)');
+    expect(JSON.stringify(lines)).not.toMatch(/Kowalski|BLIK/);
+  });
+
   it('leaves plain text, ids and numbers untouched', () => {
     expect(scrubLogText('sync run 01900000-bc3f-7172-888b-8556e34db1e3 fetched 12 in 340 ms')).toBe(
       'sync run 01900000-bc3f-7172-888b-8556e34db1e3 fetched 12 in 340 ms',

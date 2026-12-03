@@ -69,14 +69,38 @@ export function scrubLogText(text: string): string {
     : scrubbed;
 }
 
-/** Stack frames only: the first lines of a stack repeat the error message, which is free text. */
+/** One V8 frame: `    at fn (file:1:2)`, `    at async fn (file:1:2)` or `    at file:1:2`. No other text fits. */
+const STACK_FRAME =
+  /^\s+at (?:(async )?([\w$.<>[\]]+(?: \[as [\w$]+\])?) \((\S+:\d+:\d+)\)|(\S+:\d+:\d+))$/;
+
+/**
+ * Only well-formed frames, rebuilt from their parts. A stack starts with the error message
+ * (free text, possibly many lines, any of which may begin with `at `); a line that is not
+ * exactly one frame is dropped, and the message is never copied.
+ */
 export function stackFrames(stack: string): string {
-  return scrubLogText(
-    stack
-      .split('\n')
-      .filter((line) => line.trimStart().startsWith('at '))
-      .join('\n'),
-  );
+  const frames: string[] = [];
+  for (const line of stack.split('\n')) {
+    const frame = STACK_FRAME.exec(line);
+    if (frame !== null) {
+      frames.push(rebuildFrame(frame));
+    }
+  }
+
+  return scrubLogText(frames.join('\n'));
+}
+
+/** A logger context (`BankSyncProcessor`): a short identifier, which a stack or a message never is. */
+export function isLogContext(text: string): boolean {
+  return /^[\w.$-]{1,64}$/.test(text);
+}
+
+function rebuildFrame(frame: RegExpExecArray): string {
+  const [, asyncPrefix, fn, location, bareLocation] = frame;
+
+  return bareLocation === undefined
+    ? `    at ${asyncPrefix ?? ''}${fn ?? ''} (${location ?? ''})`
+    : `    at ${bareLocation}`;
 }
 
 /** The kind of a thrown value (`TypeError`), never its message. */
