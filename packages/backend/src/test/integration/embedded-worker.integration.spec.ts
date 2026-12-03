@@ -248,11 +248,13 @@ describe('embedded worker start failure with the API already listening', () => {
 
     it('closes providers that finish building after the start failed (review F3)', async () => {
       await failStarts(LateProviderWorkerModule, 2);
+      await vi.waitFor(() => expect(built).toHaveLength(4));
+      await vi.waitFor(() => expect(TrackedResource.open.size).toBe(0));
 
-      expect(built.map((resource) => resource.name)).toEqual([
+      expect(built.map((resource) => resource.name).sort()).toEqual([
+        'slow connection',
         'slow connection',
         'slow dependant',
-        'slow connection',
         'slow dependant',
       ]);
       expect(built.map((resource) => resource.hooks)).toEqual(
@@ -278,6 +280,10 @@ describe('embedded worker start failure with the API already listening', () => {
     expect(status.state).toBe('disabled');
     expect(status.ready).toBe(true);
     expect(await probe('/health')).toMatchObject({ status: 200, body: { status: 'ok' } });
+    expect(await probe('/health/ready')).toMatchObject({
+      status: 200,
+      body: { status: 'ready', worker: 'disabled' },
+    });
   });
 
   it('keeps the API answering, reports not ready, and recovers on the retry', async () => {
@@ -314,6 +320,10 @@ describe('embedded worker start failure with the API already listening', () => {
     expect(await probe('/health')).toMatchObject({ status: 200, body: { status: 'ok' } });
     expect(status.state).toBe('failed');
     expect(status.ready).toBe(false);
+    expect(await probe('/health/ready')).toMatchObject({
+      status: 503,
+      body: { status: 'not_ready', worker: 'failed' },
+    });
 
     // The dependency comes back; the scheduled retry starts the worker.
     dependency.reachable = true;
@@ -325,6 +335,10 @@ describe('embedded worker start failure with the API already listening', () => {
     expect(workers).toHaveLength(1);
     expect(status.ready).toBe(true);
     expect(await probe('/health')).toMatchObject({ status: 200, body: { status: 'ok' } });
+    expect(await probe('/health/ready')).toMatchObject({
+      status: 200,
+      body: { status: 'ready', worker: 'running' },
+    });
   });
 
   it('a failure in a lifecycle hook of the worker is survived the same way', async () => {

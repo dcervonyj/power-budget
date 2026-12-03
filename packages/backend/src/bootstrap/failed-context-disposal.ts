@@ -51,78 +51,8 @@ export function withCapturedModules(
   };
 }
 
-/** Upper bound for waiting on providers still being built; a hung factory must not block the retry. */
-export const PENDING_PROVIDERS_TIMEOUT_MS = 30_000;
-
-function pendingProviders(modules: ModulesContainer): Promise<unknown>[] {
-  const pending: Promise<unknown>[] = [];
-  for (const moduleRef of modules.values()) {
-    for (const wrapper of moduleRef.providers.values()) {
-      const host = wrapper.getInstanceByContextId(STATIC_CONTEXT);
-      // Nest never clears isPending; a finished provider is isResolved, a failed one is dropped.
-      if (host.isPending === true && host.isResolved !== true && host.donePromise !== undefined) {
-        pending.push(host.donePromise);
-      }
-    }
-  }
-
-  return pending;
-}
-
 function turnOfEventLoop(): Promise<void> {
   return new Promise<void>((resolve) => setImmediate(resolve));
-}
-
-async function settledWithin(promises: Promise<unknown>[], timeoutMs: number): Promise<boolean> {
-  const timer = { handle: undefined as NodeJS.Timeout | undefined };
-  const timedOut = new Promise<boolean>((resolve) => {
-    timer.handle = setTimeout(() => resolve(false), timeoutMs);
-  });
-  const settled = Promise.allSettled(promises).then(() => true);
-  try {
-    return await Promise.race([settled, timedOut]);
-  } finally {
-    clearTimeout(timer.handle);
-  }
-}
-
-/**
- * Providers are built concurrently: the rejection that failed the boot can arrive while
- * other providers (async factories, and providers that depend on them) are still being built
- * and will be built after the failure. Wait until none is pending, so each of them is
- * disposed too. A pending provider that rejects is not built and needs no disposal.
- */
-async function waitForPendingProviders(modules: ModulesContainer | null): Promise<void> {
-  const deadline = Date.now() + PENDING_PROVIDERS_TIMEOUT_MS;
-  await turnOfEventLoop();
-  if (modules === null) {
-    return;
-  }
-  let pending = pendingProviders(modules);
-  while (pending.length > 0) {
-    const settled = await settledWithin(pending, Math.max(deadline - Date.now(), 0));
-    if (!settled) {
-      return;
-    }
-    await turnOfEventLoop();
-    pending = pendingProviders(modules);
-  }
-}
-
-/** Only instances Nest finished building: an unresolved provider is a bare prototype. */
-function resolvedInstances(modules: ModulesContainer): unknown[] {
-  const instances = new Set<unknown>();
-  for (const moduleRef of modules.values()) {
-    for (const wrapper of moduleRef.providers.values()) {
-      const host = wrapper.getInstanceByContextId(STATIC_CONTEXT);
-      if (host.isResolved === true && typeof host.instance === 'object' && host.instance !== null) {
-        instances.add(host.instance);
-      }
-    }
-  }
-
-  // Modules load dependencies first, so the reverse order shuts dependants down first.
-  return [...instances].reverse();
 }
 
 async function callHook(
@@ -147,24 +77,88 @@ async function callHook(
 /**
  * Shuts down what a failed context start left behind (queue workers, queues, crons, their
  * connections), so a retry does not add a second set next to it. Never rejects: a failing
- * hook is logged and the others still run. Providers still being built when the start
- * failed are awaited first (up to PENDING_PROVIDERS_TIMEOUT_MS).
+ * hook is logged and the others still run.
+ *
+ * Providers are built concurrently, so some are still being built when the start fails. They
+ * are not abandoned and not waited for: a continuation is attached to each pending provider,
+ * and whenever it finishes (after one turn, after minutes) its instance is disposed, exactly
+ * once. A pending provider that fails produced nothing and needs no disposal.
  */
+export class FailedContextDisposal {
+  private readonly disposed = new WeakSet<object>();
+  private readonly watched = new WeakSet<Promise<unknown>>();
+
+  constructor(
+    private readonly modules: ModulesContainer,
+    private readonly logError: (message: string, error: unknown) => void,
+  ) {}
+
+  /** Disposes what is built now, in dependants-first order, and watches what is still pending. */
+  async disposeBuilt(): Promise<void> {
+    const instances = this.claimBuilt();
+    for (const hook of SHUTDOWN_HOOKS) {
+      for (const instance of instances) {
+        await callHook(instance, hook, this.logError);
+      }
+    }
+  }
+
+  /** Called when a watched provider settled: disposes it (and anything new that is pending). */
+  private async onSettled(): Promise<void> {
+    const instances = this.claimBuilt();
+    for (const instance of instances) {
+      for (const hook of SHUTDOWN_HOOKS) {
+        await callHook(instance, hook, this.logError);
+      }
+    }
+  }
+
+  /** Marks built, not yet disposed instances as disposed and returns them; watches pending ones. */
+  private claimBuilt(): object[] {
+    const claimed = new Set<object>();
+    for (const moduleRef of this.modules.values()) {
+      for (const wrapper of moduleRef.providers.values()) {
+        const host = wrapper.getInstanceByContextId(STATIC_CONTEXT);
+        if (host.isResolved === true) {
+          if (typeof host.instance === 'object' && host.instance !== null) {
+            claimed.add(host.instance);
+          }
+        } else if (host.isPending === true && host.donePromise !== undefined) {
+          this.watch(host.donePromise);
+        }
+      }
+    }
+    const fresh = [...claimed].filter((instance) => !this.disposed.has(instance));
+    for (const instance of fresh) {
+      this.disposed.add(instance);
+    }
+
+    // Modules load dependencies first, so the reverse order shuts dependants down first.
+    return fresh.reverse();
+  }
+
+  private watch(promise: Promise<unknown>): void {
+    if (this.watched.has(promise)) {
+      return;
+    }
+    this.watched.add(promise);
+    promise
+      .then(() => this.onSettled())
+      .catch((error: unknown) =>
+        this.logError('Disposing a late provider of a failed start failed', error),
+      );
+  }
+}
+
+/** Waits one turn so providers that settle in the same pass as the failure are seen as built. */
 export async function disposeFailedContext(
   holder: BootingContextModules,
   logError: (message: string, error: unknown) => void,
 ): Promise<void> {
-  await waitForPendingProviders(holder.captured);
+  await turnOfEventLoop();
   const modules = holder.captured;
   if (modules === null) {
     return;
   }
-  const instances = resolvedInstances(modules);
-  for (const hook of SHUTDOWN_HOOKS) {
-    for (const instance of instances) {
-      if (typeof instance === 'object' && instance !== null) {
-        await callHook(instance, hook, logError);
-      }
-    }
-  }
+  await new FailedContextDisposal(modules, logError).disposeBuilt();
 }
