@@ -342,3 +342,88 @@ describe('BankConnectionsStore.reconnect', () => {
     expect(store.outcome).toBe('cancelled');
   });
 });
+
+describe('BankConnectionsStore double start', () => {
+  it('ignores a second connect while a consent is open', async () => {
+    const { store, post, open } = setup({ kind: 'closed' });
+    open.mockReturnValue(new Promise(() => undefined));
+
+    void store.connect(BANK);
+    await store.connect({ ...BANK, id: 'PL:PKO Bank Polski' });
+
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(store.connecting).toBe(true);
+  });
+
+  it('ignores a second refresh of the same connection while it is in flight', async () => {
+    const { store, post } = setup({ kind: 'closed' });
+    post.mockReturnValue(new Promise(() => undefined));
+
+    void store.refresh(ID);
+    await store.refresh(ID);
+
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(store.refreshingIds).toEqual([ID]);
+  });
+
+  it('marks the consent as completing once the browser has come back', async () => {
+    const { store, get } = setup({
+      kind: 'returned',
+      url: `${RETURN}?status=ok&code=abc&state=${ID}.m%7En.mac`,
+    });
+    get.mockReturnValue(new Promise(() => undefined));
+
+    void store.connect(BANK);
+    await vi.waitFor(() => {
+      expect(store.completing).toBe(true);
+    });
+
+    expect(store.connecting).toBe(true);
+  });
+});
+
+describe('BankConnectionsStore reload', () => {
+  it('keeps the loaded rows and the ready status while the list reloads', async () => {
+    const { store, get } = setup({ kind: 'closed' });
+    get.mockReturnValueOnce(
+      res([
+        {
+          id: ID,
+          bankId: 'PL:mBank',
+          provider: 'enable_banking',
+          status: 'active',
+          expiresAt: null,
+        },
+      ]),
+    );
+    await store.loadConnections();
+    get.mockReturnValue(new Promise(() => undefined));
+
+    void store.loadConnections();
+
+    expect(store.connectionsStatus).toBe('ready');
+    expect(store.connections).toHaveLength(1);
+  });
+
+  it('reports a failed reload as an error and keeps the rows', async () => {
+    const { store, get } = setup({ kind: 'closed' });
+    get.mockReturnValueOnce(
+      res([
+        {
+          id: ID,
+          bankId: 'PL:mBank',
+          provider: 'enable_banking',
+          status: 'active',
+          expiresAt: null,
+        },
+      ]),
+    );
+    await store.loadConnections();
+    get.mockRejectedValue(new Error('HTTP 500'));
+
+    await store.loadConnections();
+
+    expect(store.connectionsStatus).toBe('error');
+    expect(store.connections).toHaveLength(1);
+  });
+});

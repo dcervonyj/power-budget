@@ -47,7 +47,11 @@ export class BankConnectionsStore {
   catalogueStatus: LoadStatus = 'idle';
   /** A consent is open in the browser or being completed. */
   connecting = false;
+  /** The browser came back and the consent is being completed with the API. */
+  completing = false;
   outcome: ConsentOutcome | null = null;
+  /** Name of the bank of the last consent, for the success notice. */
+  outcomeBankName = '';
   /** Connections whose refresh is in flight (the card shows it as updating). */
   refreshingIds: string[] = [];
   /** The connection whose last manual refresh failed (the list stays on screen), else null. */
@@ -68,7 +72,10 @@ export class BankConnectionsStore {
 
   async loadConnections(): Promise<void> {
     const session = this.session;
-    this.connectionsStatus = 'loading';
+    // A reload keeps the rows on screen; only a load with nothing to show is "loading".
+    if (this.connections.length === 0) {
+      this.connectionsStatus = 'loading';
+    }
     try {
       const res = await this.http.get<BankConnectionDto[]>('/bank-connections');
       this.applyConnections(session, res.data);
@@ -96,7 +103,9 @@ export class BankConnectionsStore {
     this.catalogue = [];
     this.catalogueStatus = 'idle';
     this.connecting = false;
+    this.completing = false;
     this.outcome = null;
+    this.outcomeBankName = '';
     this.refreshingIds = [];
     this.failedRefreshId = null;
   }
@@ -107,6 +116,9 @@ export class BankConnectionsStore {
   }
 
   async refresh(id: string): Promise<void> {
+    if (this.refreshingIds.includes(id)) {
+      return;
+    }
     const session = this.session;
     this.failedRefreshId = null;
     this.refreshingIds = [...this.refreshingIds, id];
@@ -129,6 +141,9 @@ export class BankConnectionsStore {
    * result lands in `outcome`; on success the connection list is reloaded.
    */
   async connect(bank: Bank): Promise<void> {
+    if (this.connecting) {
+      return;
+    }
     const session = this.session;
     this.connecting = true;
     this.outcome = null;
@@ -138,7 +153,9 @@ export class BankConnectionsStore {
     }
     runInAction(() => {
       this.outcome = outcome;
+      this.outcomeBankName = bank.name;
       this.connecting = false;
+      this.completing = false;
     });
     if (outcome === 'ok') {
       await this.loadConnections();
@@ -147,6 +164,7 @@ export class BankConnectionsStore {
 
   dismissOutcome(): void {
     this.outcome = null;
+    this.outcomeBankName = '';
     this.failedRefreshId = null;
   }
 
@@ -169,6 +187,10 @@ export class BankConnectionsStore {
       if (result.kind === 'closed' || session !== this.session) {
         return 'cancelled';
       }
+
+      runInAction(() => {
+        this.completing = true;
+      });
 
       return await this.completeConsent(result.url, expected);
     } catch {
