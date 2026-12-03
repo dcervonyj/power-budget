@@ -1,0 +1,141 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { LoggerService } from '@nestjs/common';
+import { pino, type DestinationStream, type Logger as PinoLogger } from 'pino';
+import { allowedLogFields, scrubLogText } from './log-fields.js';
+
+export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+type WriteLevel = Exclude<LogLevel, 'silent'>;
+
+interface RequestContext {
+  readonly reqId: string;
+}
+
+/** The request a log line belongs to; set by the HTTP hooks (bootstrap/http-logging.ts). */
+export const requestContext = new AsyncLocalStorage<RequestContext>();
+
+export interface RootLoggerOptions {
+  readonly level: LogLevel;
+  /** `api` or `worker`; written on every line as `service`. */
+  readonly role: string;
+  /** Tests capture lines here; production writes to stdout. */
+  readonly destination?: DestinationStream;
+}
+
+/**
+ * One JSON line per event on stdout (OPS-001). Fastify and Nest share this instance. An
+ * error object is reduced to its type and scrubbed message and stack.
+ */
+export function createRootLogger(options: RootLoggerOptions): PinoLogger {
+  return pino(
+    {
+      level: options.level,
+      base: { service: `power-budget-${options.role}` },
+      timestamp: pino.stdTimeFunctions.isoTime,
+      formatters: { level: levelLabel },
+      serializers: { err: serializeError },
+      mixin: requestFields,
+    },
+    options.destination,
+  );
+}
+
+/**
+ * Nest's logger on top of pino: `new Logger(Context).warn('text')` becomes a JSON line with
+ * `context` and, inside a request, `reqId`. Text is scrubbed (log-fields.ts); an object
+ * message keeps its allow-listed fields only, and its `event` is the line's message.
+ */
+export class PinoNestLogger implements LoggerService {
+  constructor(private readonly root: PinoLogger) {}
+
+  log(message: unknown, ...optionalParams: unknown[]): void {
+    this.write('info', message, optionalParams);
+  }
+
+  error(message: unknown, ...optionalParams: unknown[]): void {
+    this.write('error', message, optionalParams);
+  }
+
+  warn(message: unknown, ...optionalParams: unknown[]): void {
+    this.write('warn', message, optionalParams);
+  }
+
+  debug(message: unknown, ...optionalParams: unknown[]): void {
+    this.write('debug', message, optionalParams);
+  }
+
+  verbose(message: unknown, ...optionalParams: unknown[]): void {
+    this.write('trace', message, optionalParams);
+  }
+
+  fatal(message: unknown, ...optionalParams: unknown[]): void {
+    this.write('fatal', message, optionalParams);
+  }
+
+  /** Nest appends the logger's context last; `error` may pass a stack before it. */
+  private write(level: WriteLevel, message: unknown, optionalParams: readonly unknown[]): void {
+    const texts = optionalParams.filter(isText);
+    const context = texts.at(-1);
+    const stack = level === 'error' || level === 'fatal' ? texts.at(-2) : undefined;
+    const fields = {
+      ...(context === undefined ? {} : { context }),
+      ...(stack === undefined ? {} : { stack: scrubLogText(stack) }),
+      ...this.fieldsOf(message),
+    };
+    this.root[level](fields, this.textOf(message));
+  }
+
+  private fieldsOf(message: unknown): Record<string, unknown> {
+    if (message instanceof Error) {
+      return { err: message };
+    }
+    if (isRecord(message)) {
+      return allowedLogFields(message);
+    }
+
+    return {};
+  }
+
+  private textOf(message: unknown): string {
+    if (message instanceof Error) {
+      return scrubLogText(message.message);
+    }
+    if (isRecord(message)) {
+      const event = message['event'];
+
+      return typeof event === 'string' ? scrubLogText(event) : '';
+    }
+
+    return scrubLogText(String(message));
+  }
+}
+
+function levelLabel(label: string): { level: string } {
+  return { level: label };
+}
+
+function requestFields(): Record<string, string> {
+  const context = requestContext.getStore();
+
+  return context === undefined ? {} : { reqId: context.reqId };
+}
+
+function serializeError(err: unknown): Record<string, string> {
+  if (!(err instanceof Error)) {
+    return { errType: typeof err, message: scrubLogText(String(err)) };
+  }
+
+  return {
+    errType: err.name,
+    message: scrubLogText(err.message),
+    ...(err.stack === undefined ? {} : { stack: scrubLogText(err.stack) }),
+  };
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

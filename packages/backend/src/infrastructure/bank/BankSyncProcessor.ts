@@ -32,6 +32,7 @@ import {
   isBankConnectorFailure,
 } from '../../domain/bank/errors.js';
 import { headlineBalance } from '../../domain/bank/balances.js';
+import { NO_OPS_METRICS, type OpsMetrics } from '../../domain/observability/ports.js';
 import { validPsu } from '../../domain/bank/psu.js';
 import { QUEUE_BANK_SYNC, WORKER_DRAIN_DELAY_SECONDS } from '../queue/queue.constants.js';
 import { bullmqBackoffStrategy } from '../queue/retry-config.js';
@@ -89,12 +90,16 @@ export class BankSyncProcessor extends WorkerHost {
     private readonly ingestUseCase: IngestBankTransactionsUseCase,
     private readonly fetchLedger: BankFetchLedgerRepository,
     private readonly now: () => Date = () => new Date(),
+    private readonly metrics: OpsMetrics = NO_OPS_METRICS,
   ) {
     super();
   }
 
   async process(job: Job<BankSyncJobPayload>): Promise<void> {
     const { connectionId, householdId, since } = job.data;
+    if (job.attemptsMade > 0) {
+      this.metrics.jobRetry(QUEUE_BANK_SYNC);
+    }
     // Without complete PSU headers the bank cannot see a present user, so the call is unattended.
     const psu = validPsu(job.data.psu);
     const requested = this.runOptions(job.data);
@@ -227,6 +232,7 @@ export class BankSyncProcessor extends WorkerHost {
           fetched: totalFetched,
           error: `partial: ${skipped} account(s) incomplete, no PSD2 quota`,
         });
+        this.metrics.syncRun(connection.provider, 'failed');
       } else {
         // The next run resumes from the start of the oldest fetch this run completed (F16).
         await this.syncRunRepo.finish(syncRunId, {
@@ -234,6 +240,7 @@ export class BankSyncProcessor extends WorkerHost {
           fetched: totalFetched,
           ...(fetchStarts.length > 0 ? { watermarkAt: this.earliest(fetchStarts) } : {}),
         });
+        this.metrics.syncRun(connection.provider, 'ok');
       }
       if (totalRejected > 0) {
         this.logger.warn(
@@ -245,6 +252,7 @@ export class BankSyncProcessor extends WorkerHost {
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       await this.syncRunRepo.finish(syncRunId, { ok: false, fetched: 0, error: message });
+      this.metrics.syncRun(connection.provider, 'failed');
       await this.handleFailure(err, connection, scope, message);
     }
   }

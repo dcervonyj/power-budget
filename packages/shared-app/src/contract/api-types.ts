@@ -21,6 +21,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/health/ready': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Readiness check: database, Redis and the embedded worker
+     * @description The URL an uptime monitor should watch. 503 when any dependency is down.
+     */
+    get: operations['HealthController_ready'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/internal/metrics': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Operational counters (operator token required) */
+    get: operations['MetricsController_read'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/auth/register': {
     parameters: {
       query?: never;
@@ -999,6 +1036,47 @@ export interface components {
       /** @example 2024-06-15T10:00:00.000Z */
       ts: string;
     };
+    ReadinessChecksDto: {
+      /**
+       * @example ok
+       * @enum {string}
+       */
+      database: 'ok' | 'down';
+      /**
+       * @example ok
+       * @enum {string}
+       */
+      redis: 'ok' | 'down';
+      /**
+       * @description `disabled`: this process runs no embedded worker (START_WORKER is not true).
+       * @example ok
+       * @enum {string}
+       */
+      worker: 'ok' | 'down' | 'disabled';
+    };
+    ReadinessStatusDto: {
+      /**
+       * @example ok
+       * @enum {string}
+       */
+      status: 'ok' | 'unavailable';
+      /** @example 2024-06-15T10:00:00.000Z */
+      ts: string;
+      checks: components['schemas']['ReadinessChecksDto'];
+    };
+    OpsMetricsDto: {
+      /** @example 2024-06-15T10:00:00.000Z */
+      ts: string;
+      /**
+       * @example {
+       *       "sync_runs.enable_banking.ok": 12,
+       *       "email_sends.failed": 1
+       *     }
+       */
+      counters: {
+        [key: string]: number;
+      };
+    };
     RegisterDto: {
       /** @example user@example.com */
       email: string;
@@ -1954,6 +2032,69 @@ export interface operations {
         content: {
           'application/json': components['schemas']['HealthStatusDto'];
         };
+      };
+    };
+  };
+  HealthController_ready: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every dependency is up */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReadinessStatusDto'];
+        };
+      };
+      /** @description A dependency is down */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReadinessStatusDto'];
+        };
+      };
+    };
+  };
+  MetricsController_read: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Counters by name */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OpsMetricsDto'];
+        };
+      };
+      /** @description Missing or wrong operator token */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Metrics are switched off (no METRICS_TOKEN) */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

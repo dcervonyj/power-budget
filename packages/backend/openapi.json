@@ -21,6 +21,68 @@
         "tags": ["health"]
       }
     },
+    "/health/ready": {
+      "get": {
+        "description": "The URL an uptime monitor should watch. 503 when any dependency is down.",
+        "operationId": "HealthController_ready",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Every dependency is up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessStatusDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A dependency is down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Readiness check: database, Redis and the embedded worker",
+        "tags": ["health"]
+      }
+    },
+    "/internal/metrics": {
+      "get": {
+        "operationId": "MetricsController_read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Counters by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsMetricsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong operator token"
+          },
+          "404": {
+            "description": "Metrics are switched off (no METRICS_TOKEN)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operational counters (operator token required)",
+        "tags": ["health"]
+      }
+    },
     "/auth/register": {
       "post": {
         "operationId": "AuthController_register",
@@ -2986,6 +3048,66 @@
           }
         },
         "required": ["status", "ts"]
+      },
+      "ReadinessChecksDto": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "enum": ["ok", "down"],
+            "example": "ok"
+          },
+          "redis": {
+            "type": "string",
+            "enum": ["ok", "down"],
+            "example": "ok"
+          },
+          "worker": {
+            "type": "string",
+            "enum": ["ok", "down", "disabled"],
+            "example": "ok",
+            "description": "`disabled`: this process runs no embedded worker (START_WORKER is not true)."
+          }
+        },
+        "required": ["database", "redis", "worker"]
+      },
+      "ReadinessStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["ok", "unavailable"],
+            "example": "ok"
+          },
+          "ts": {
+            "type": "string",
+            "example": "2024-06-15T10:00:00.000Z"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/ReadinessChecksDto"
+          }
+        },
+        "required": ["status", "ts", "checks"]
+      },
+      "OpsMetricsDto": {
+        "type": "object",
+        "properties": {
+          "ts": {
+            "type": "string",
+            "example": "2024-06-15T10:00:00.000Z"
+          },
+          "counters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "sync_runs.enable_banking.ok": 12,
+              "email_sends.failed": 1
+            }
+          }
+        },
+        "required": ["ts", "counters"]
       },
       "RegisterDto": {
         "type": "object",

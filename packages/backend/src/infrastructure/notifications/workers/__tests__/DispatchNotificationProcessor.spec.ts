@@ -15,6 +15,7 @@ import {
   SUBJECT_BY_KIND,
 } from '../DispatchNotificationProcessor.js';
 import { testUuid } from '../../../../test/doubles/testUuid.js';
+import { RecordingOpsMetrics } from '../../../../test/doubles/RecordingOpsMetrics.js';
 
 const ANN = UserId.of('01900000-0000-7000-8000-0000000000a1');
 const BOB = UserId.of('01900000-0000-7000-8000-0000000000b1');
@@ -273,5 +274,61 @@ describe('DispatchNotificationProcessor', () => {
         expect(channel.sent.map((mail) => mail.subject)).toEqual([expected]);
       },
     );
+  });
+
+  describe('counters (OPS-001)', () => {
+    const BOB_ROW = NotificationEventId.of('01900000-5b16-7bff-801e-7f18bc3813b4');
+
+    it('counts a delivered email as ok, and no retry on the first attempt', async () => {
+      const metrics = new RecordingOpsMetrics();
+
+      await new DispatchNotificationProcessor(outbox, email, new KindRenderer(), metrics).process(
+        jobFor(BOB_ROW),
+      );
+
+      expect(email.sent).toHaveLength(1);
+      expect(metrics.increments).toEqual(['email_sends.ok']);
+    });
+
+    it('counts a send the provider refused as failed', async () => {
+      const metrics = new RecordingOpsMetrics();
+      email.failNext(1);
+
+      await new DispatchNotificationProcessor(outbox, email, new KindRenderer(), metrics)
+        .process(jobFor(BOB_ROW))
+        .catch(() => undefined);
+
+      expect(email.sent).toEqual([]);
+      expect(metrics.increments).toEqual(['email_sends.failed']);
+    });
+
+    it('counts a retry when BullMQ runs the job again, then the send', async () => {
+      const metrics = new RecordingOpsMetrics();
+      const retried = createMock<Job<DispatchNotificationJobPayload>>({
+        data: { outboxId: BOB_ROW },
+        attemptsMade: 1,
+      });
+
+      await new DispatchNotificationProcessor(outbox, email, new KindRenderer(), metrics).process(
+        retried,
+      );
+
+      expect(metrics.increments).toEqual(['job_retries.notification-dispatch', 'email_sends.ok']);
+    });
+
+    it('counts nothing for a row that was already sent', async () => {
+      const metrics = new RecordingOpsMetrics();
+      const processorWithMetrics = new DispatchNotificationProcessor(
+        outbox,
+        email,
+        new KindRenderer(),
+        metrics,
+      );
+      await processorWithMetrics.process(jobFor(BOB_ROW));
+
+      await processorWithMetrics.process(jobFor(BOB_ROW));
+
+      expect(metrics.increments).toEqual(['email_sends.ok']);
+    });
   });
 });

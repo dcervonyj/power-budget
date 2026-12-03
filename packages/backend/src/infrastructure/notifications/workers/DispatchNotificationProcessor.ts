@@ -1,4 +1,5 @@
 import type { NotificationEventId } from '@power-budget/core';
+import { Logger } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
 import {
@@ -15,6 +16,7 @@ import {
   QUEUE_NOTIFICATION_DISPATCH,
   WORKER_DRAIN_DELAY_SECONDS,
 } from '../../queue/queue.constants.js';
+import { NO_OPS_METRICS, type OpsMetrics } from '../../../domain/observability/ports.js';
 import type { DispatchNotificationJobPayload } from '../BullMQNotificationDispatchQueue.js';
 
 type SubjectLocale = 'en' | 'uk' | 'ru' | 'pl';
@@ -95,16 +97,22 @@ export class NotificationBusyError extends Error {
   drainDelay: WORKER_DRAIN_DELAY_SECONDS,
 })
 export class DispatchNotificationProcessor extends WorkerHost {
+  private readonly logger = new Logger(DispatchNotificationProcessor.name);
+
   constructor(
     private readonly outbox: NotificationRepository,
     private readonly emailChannel: EmailChannel,
     private readonly templateRenderer: TemplateRenderer,
+    private readonly metrics: OpsMetrics = NO_OPS_METRICS,
   ) {
     super();
   }
 
   async process(job: Job<DispatchNotificationJobPayload>): Promise<void> {
     const { outboxId } = job.data;
+    if (job.attemptsMade > 0) {
+      this.metrics.jobRetry(QUEUE_NOTIFICATION_DISPATCH);
+    }
 
     const notification = await this.outbox.findById(outboxId);
     if (notification === null || notification.sentAt !== null || notification.failedAt !== null) {
@@ -147,8 +155,11 @@ export class DispatchNotificationProcessor extends WorkerHost {
         idempotencyKey: `notification-${notification.id}`,
       });
     } catch (err) {
+      this.metrics.emailSend('failed');
+
       return this.onDeliveryError(claim, this.toError(err));
     }
+    this.metrics.emailSend('ok');
 
     await claim.markSent();
 
@@ -171,13 +182,16 @@ export class DispatchNotificationProcessor extends WorkerHost {
       case 'sent':
         return;
       case 'dropped':
-        console.warn(`[DispatchNotification] ${outboxId} dropped: ${outcome.reason}`);
+        this.logger.warn({ event: 'notification_dropped', outboxId, reason: outcome.reason });
 
         return;
       case 'failed':
-        console.error(
-          `[DispatchNotification] ${outboxId} failed after ${MAX_DISPATCH_ATTEMPTS} attempts: ${outcome.error.message}`,
-        );
+        this.logger.error({
+          event: 'notification_failed',
+          outboxId,
+          attempt: MAX_DISPATCH_ATTEMPTS,
+          reason: outcome.error.message,
+        });
 
         return;
       case 'retry':

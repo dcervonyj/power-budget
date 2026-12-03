@@ -1,6 +1,7 @@
 import { resolveEmailConfig } from '../infrastructure/notifications/email-config.js';
 import { parseCorsOrigins, resolveTrustProxy } from '../bootstrap/http-security.js';
 import { resolveJwtSecret } from '../infrastructure/auth/jwt-secret.js';
+import { LOG_LEVELS, type LogLevel } from '../infrastructure/observability/app-logger.js';
 
 /**
  * One typed, validated view of the process environment, shared by the API and the
@@ -51,6 +52,10 @@ export interface AppConfig {
   readonly googleJwksUrl: string;
   readonly sentryDsn: string | null;
   readonly sentryRelease: string | null;
+  /** Minimum level written to stdout (`LOG_LEVEL`, default `info`). */
+  readonly logLevel: LogLevel;
+  /** Operator token of `GET /internal/metrics` (`METRICS_TOKEN`); null = the endpoint answers 404. */
+  readonly metricsToken: string | null;
 }
 
 export type AppEnv = Readonly<Record<string, string | undefined>>;
@@ -123,6 +128,8 @@ export function parseAppConfig(env: AppEnv, role: AppRole): AppConfig {
   const googleClientId = parseGoogleClientId(env['GOOGLE_OAUTH_CLIENT_ID'], problems);
   const googleJwksUrl = parseGoogleJwksUrl(env['GOOGLE_JWKS_URL'], nodeEnv, problems);
   const threshold = parseThreshold(env['AUDIT_REDACTION_THRESHOLD_MINOR'], problems);
+  const logLevel = parseLogLevel(env['LOG_LEVEL'], problems);
+  const metricsToken = parseMetricsToken(env['METRICS_TOKEN'], problems);
   attempt(() => parseCorsOrigins(env['CORS_ORIGINS']), null, problems);
   const email =
     role === 'worker'
@@ -169,6 +176,8 @@ export function parseAppConfig(env: AppEnv, role: AppRole): AppConfig {
     googleJwksUrl,
     sentryDsn: text(env['SENTRY_DSN']),
     sentryRelease: text(env['SENTRY_RELEASE']),
+    logLevel,
+    metricsToken,
   };
 }
 
@@ -277,6 +286,36 @@ function parseUrl(
     problems.push(`${name} must use one of the schemes: ${schemes.join(' ')}.`);
 
     return fallback;
+  }
+
+  return value;
+}
+
+const DEFAULT_LOG_LEVEL: LogLevel = 'info';
+const MIN_METRICS_TOKEN_LENGTH = 32;
+
+function parseLogLevel(raw: string | undefined, problems: string[]): LogLevel {
+  const value = text(raw);
+  if (value === null) {
+    return DEFAULT_LOG_LEVEL;
+  }
+  for (const level of LOG_LEVELS) {
+    if (level === value) {
+      return level;
+    }
+  }
+  problems.push(`LOG_LEVEL must be one of: ${LOG_LEVELS.join(' ')}, got "${value}".`);
+
+  return DEFAULT_LOG_LEVEL;
+}
+
+/** Never echoes the value. A short token would make the metrics endpoint guessable. */
+function parseMetricsToken(raw: string | undefined, problems: string[]): string | null {
+  const value = text(raw);
+  if (value !== null && value.length < MIN_METRICS_TOKEN_LENGTH) {
+    problems.push(
+      `METRICS_TOKEN must be at least ${MIN_METRICS_TOKEN_LENGTH} characters (for example \`openssl rand -hex 32\`); leave it empty to switch the metrics endpoint off.`,
+    );
   }
 
   return value;
