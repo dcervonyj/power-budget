@@ -102,6 +102,7 @@ describe('Notification E2E flow', () => {
       householdId: TEST_HOUSEHOLD_ID,
       planId: PlanId.of('01900000-0000-7000-8000-0000000000a1'),
       plannedItemId: PlannedItemId.of('01900000-0000-7000-8000-0000000000b1'),
+      episode: 0,
       categoryName: 'Food',
       planName: 'January Budget',
       actualAmountFormatted: '105.00',
@@ -139,6 +140,14 @@ describe('Notification E2E flow', () => {
 
       expect(repo.outbox[0]?.kind).toBe('over_budget_warning');
       expect(repo.outbox[0]?.dedupeKey).toBe(`${baseInput.planId}:${baseInput.plannedItemId}:80`);
+    });
+
+    it('REQ-003C: a changed planned amount gets its own dedupe key per episode', async () => {
+      const detector = new OverBudgetDetectorUseCase(enqueueNotification);
+
+      await detector.execute({ ...baseInput, threshold: 80, episode: 2 });
+
+      expect(repo.outbox[0]?.dedupeKey).toBe(`${baseInput.planId}:${baseInput.plannedItemId}:80:2`);
     });
   });
 });
