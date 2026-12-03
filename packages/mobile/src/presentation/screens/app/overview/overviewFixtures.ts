@@ -29,6 +29,8 @@ function line(
     actual: pln(actual),
     remaining: pln(planned - actual),
     progressBand,
+    unconvertedActual: [],
+    unconvertedPlanned: null,
   };
 }
 
@@ -59,6 +61,8 @@ export const D7_DASHBOARD: PlanDashboardResponseDto = {
   unplannedExpenses: pln(42500n),
   unplannedIncome: pln(0n),
   net: pln(597000n),
+  unconvertedIncome: [],
+  unconvertedExpenses: [],
   asOf: '2026-10-22',
 };
 

@@ -13,6 +13,7 @@ const NO_PROVIDER: FxRateProvider = { fetchForDate: () => Promise.resolve([]) };
 const NO_REPO: FxRateRepository = {
   saveBatch: () => Promise.resolve(0),
   getTable: () => Promise.resolve(new Map()),
+  listBetween: () => Promise.resolve([]),
   getRate: () => Promise.resolve(null),
   listQuoteCurrencies: () => Promise.resolve([]),
 };

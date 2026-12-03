@@ -70,6 +70,22 @@ export class DrizzleFxRateRepository implements FxRateRepository {
     return table;
   }
 
+  async listBetween(from: IsoDate, to: IsoDate): Promise<FxRate[]> {
+    const rows = await this.db
+      .select()
+      .from(schema.fxRates)
+      .where(and(gte(schema.fxRates.rateOnDate, from), lte(schema.fxRates.rateOnDate, to)));
+    const rates: FxRate[] = [];
+    for (const row of rows) {
+      const rate = this.toEntity(row);
+      if (rate !== null) {
+        rates.push(rate);
+      }
+    }
+
+    return rates;
+  }
+
   async getRate(base: CurrencyCode, quote: CurrencyCode, date: IsoDate): Promise<FxRate | null> {
     const rows = await this.db
       .select()

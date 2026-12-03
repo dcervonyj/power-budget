@@ -4529,6 +4529,23 @@
           "progressBand": {
             "type": "string",
             "enum": ["ok", "warning", "over"]
+          },
+          "unconvertedActual": {
+            "description": "Transactions with no exchange rate on their booking date, summed per original currency (spend positive on an expense line). Not part of `actual` or of any total. Empty when everything converted",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneyDto"
+            }
+          },
+          "unconvertedPlanned": {
+            "nullable": true,
+            "description": "The plan amount in its own currency when it has no exchange rate, else null. When set, `planned` and `remaining` are zero, the band is `ok` and the amount is not in the planned totals",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MoneyDto"
+              }
+            ]
           }
         },
         "required": [
@@ -4538,7 +4555,9 @@
           "planned",
           "actual",
           "remaining",
-          "progressBand"
+          "progressBand",
+          "unconvertedActual",
+          "unconvertedPlanned"
         ]
       },
       "PlanDashboardResponseDto": {
@@ -4592,6 +4611,20 @@
               }
             ]
           },
+          "unconvertedIncome": {
+            "description": "Income (planned and unplanned) with no exchange rate on its booking date, per original currency. Not part of any total. Each transaction converts at the latest rate published on or before its booking date, at most 7 days older",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneyDto"
+            }
+          },
+          "unconvertedExpenses": {
+            "description": "As unconvertedIncome, for expenses (spend positive)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneyDto"
+            }
+          },
           "asOf": {
             "type": "string",
             "example": "2024-06-15"
@@ -4610,6 +4643,8 @@
           "unplannedExpenses",
           "unplannedIncome",
           "net",
+          "unconvertedIncome",
+          "unconvertedExpenses",
           "asOf"
         ]
       },
@@ -4640,6 +4675,10 @@
           },
           "source": {
             "type": "string"
+          },
+          "unconverted": {
+            "type": "boolean",
+            "description": "True when there is no exchange rate into the plan's base currency on the booking date: the row is not part of the dashboard totals"
           }
         },
         "required": [
@@ -4649,7 +4688,8 @@
           "currency",
           "occurredOn",
           "accountId",
-          "source"
+          "source",
+          "unconverted"
         ]
       },
       "UnplannedTransactionPageDto": {
@@ -4680,6 +4720,22 @@
         },
         "required": ["ok"]
       },
+      "HouseholdDashboardUnconvertedDto": {
+        "type": "object",
+        "properties": {
+          "amountMinor": {
+            "type": "string",
+            "description": "Minor units as an integer string",
+            "example": "1500"
+          },
+          "currency": {
+            "type": "string",
+            "description": "Original currency (ISO 4217)",
+            "example": "USD"
+          }
+        },
+        "required": ["amountMinor", "currency"]
+      },
       "HouseholdDashboardCategoryDto": {
         "type": "object",
         "properties": {
@@ -4709,6 +4765,13 @@
           "transactionCount": {
             "type": "number",
             "description": "The viewer's own transactions, plus the partner's unless privacyLevel is total_only"
+          },
+          "unconverted": {
+            "description": "Transactions with no exchange rate on their booking date, summed per original currency and signed like the total. Not part of totalAmountMinor. Empty when everything converted",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HouseholdDashboardUnconvertedDto"
+            }
           }
         },
         "required": [
@@ -4717,7 +4780,8 @@
           "privacyLevel",
           "totalAmountMinor",
           "currency",
-          "transactionCount"
+          "transactionCount",
+          "unconverted"
         ]
       },
       "HouseholdDashboardResponseDto": {

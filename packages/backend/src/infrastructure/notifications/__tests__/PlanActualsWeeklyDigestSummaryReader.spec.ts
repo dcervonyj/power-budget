@@ -47,6 +47,8 @@ function view(): PlanActualsView {
     totalActualExpenses: { amountMinor: 1200n, currency: 'PLN' },
     unplannedExpenses: zero,
     unplannedIncome: zero,
+    unconvertedIncome: [],
+    unconvertedExpenses: [],
     net: zero,
     asOf: IsoDate.of('2026-10-19'),
   };

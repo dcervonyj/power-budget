@@ -17,8 +17,10 @@ import type { PlanFxRatesLoader } from './plan-fx-rates.js';
 
 /**
  * The single implementation of the plan dashboard numbers: it loads the
- * period's activity and hands it to core `computePlanActuals` with an FX
- * table, so mixed currencies are converted instead of summed.
+ * period's activity and hands it to core `computePlanActuals` with the FX
+ * rates, so mixed currencies are converted instead of summed: plan amounts at
+ * one snapshot, actual spending at the rate of each booking date. A missing
+ * rate never fails the read; the view lists what could not be converted.
  */
 export class PlanActualsService implements PlanActualsReader {
   constructor(
@@ -37,19 +39,16 @@ export class PlanActualsService implements PlanActualsReader {
     ]);
     const asOfDate = IsoDate.of(asOf.toISOString().slice(0, 10));
 
-    try {
-      return computePlanActuals({
-        plan: this.toCorePlan(plan, baseCurrency),
-        plannedItems: items,
-        transactions: this.transactionsOf(plan, activity, items),
-        mappings: activity.mappings,
-        transfers: activity.transfers,
-        fxTable: rates.table,
-        clock: () => asOfDate,
-      });
-    } catch (error) {
-      throw this.fxRates.translateError(error, rates);
-    }
+    return computePlanActuals({
+      plan: this.toCorePlan(plan, baseCurrency),
+      plannedItems: items,
+      transactions: this.transactionsOf(plan, activity, items),
+      mappings: activity.mappings,
+      transfers: activity.transfers,
+      fxTable: rates.table,
+      fxHistory: rates.history,
+      clock: () => asOfDate,
+    });
   }
 
   /** A reader for one cron run: the FX table of each rate date is loaded once for all plans. */

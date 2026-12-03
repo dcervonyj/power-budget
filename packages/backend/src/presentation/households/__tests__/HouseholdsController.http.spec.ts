@@ -92,6 +92,7 @@ describe('GET /households/:id/dashboard (HTTP)', () => {
       categoryId: CATEGORY,
       category: createMock<CategoryAggregate['category']>({ name: 'Groceries' }),
       totalAmount: { amountMinor: 9007199254740993n, currency: 'PLN' },
+      unconverted: [{ amountMinor: 9007199254740995n, currency: 'USD' }],
       transactionCount: 3,
       privacyLevel: 'total_with_counts',
     };
@@ -114,6 +115,7 @@ describe('GET /households/:id/dashboard (HTTP)', () => {
           totalAmountMinor: '9007199254740993',
           currency: 'PLN',
           transactionCount: 3,
+          unconverted: [{ amountMinor: '9007199254740995', currency: 'USD' }],
         },
       ],
     });

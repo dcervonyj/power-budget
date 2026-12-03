@@ -67,6 +67,8 @@ function makeMockView(
         actual: { amountMinor: 100000n, currency: 'PLN' },
         remaining: { amountMinor: 800000n, currency: 'PLN' },
         progressBand: 'ok',
+        unconvertedActual: [],
+        unconvertedPlanned: null,
       },
     ],
     expenseLines: [
@@ -78,6 +80,8 @@ function makeMockView(
         actual,
         remaining,
         progressBand: 'ok',
+        unconvertedActual: [],
+        unconvertedPlanned: null,
       },
     ],
     totalPlannedIncome: zero,
@@ -86,6 +90,8 @@ function makeMockView(
     totalActualExpenses: actual,
     unplannedExpenses: zero,
     unplannedIncome: zero,
+    unconvertedIncome: [],
+    unconvertedExpenses: [],
     net: zero,
     asOf: IsoDate.of('2024-01-31'),
   };

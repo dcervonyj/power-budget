@@ -113,6 +113,24 @@ describe('FX rates: repository, ingest and GET /fx-rates against Postgres', () =
       );
     });
 
+    it('listBetween returns every stored rate of the range, both ends included', async () => {
+      await repo.saveBatch([
+        rate('PLN', '4.35', '2026-10-15'),
+        rate('PLN', '4.37', '2026-10-16'),
+        rate('USD', '1.1253', '2026-10-16'),
+        rate('PLN', '4.3768', '2026-10-20'),
+        rate('PLN', '4.38', '2026-10-21'),
+      ]);
+
+      const rates = await repo.listBetween(IsoDate.of('2026-10-16'), IsoDate.of('2026-10-20'));
+
+      expect(rates.map((r) => `${r.quoteCurrency} ${r.rateDate} ${r.rate}`).sort()).toEqual([
+        'PLN 2026-10-16 4.37',
+        'PLN 2026-10-20 4.3768',
+        'USD 2026-10-16 1.1253',
+      ]);
+    });
+
     it('lists the quote currencies stored for an exact date', async () => {
       await repo.saveBatch([
         rate('PLN', '4.3768', '2026-10-20'),

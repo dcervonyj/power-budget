@@ -3,6 +3,7 @@ import { createMock } from '@golevelup/ts-vitest';
 import {
   BankAccountId,
   CategoryId,
+  FxRateId,
   HouseholdId,
   IsoDate,
   IsoDateTime,
@@ -12,7 +13,7 @@ import {
   TransactionMappingId,
   UserId,
 } from '@power-budget/core';
-import type { FxRateTable, Mapping, Transaction } from '@power-budget/core';
+import type { FxRate, Mapping, Transaction } from '@power-budget/core';
 import type { Category } from '../../../domain/categories/entities.js';
 import type {
   CategoryPrivacyRepository,
@@ -113,7 +114,7 @@ function mapping(txId: string, itemId: string): Mapping {
   };
 }
 
-function setup(table: FxRateTable = new Map()): {
+function setup(stored: FxRate[] = []): {
   useCase: GetHouseholdDashboardUseCase;
   planRepo: ReturnType<typeof createMock<PlanRepository>>;
 } {
@@ -155,7 +156,7 @@ function setup(table: FxRateTable = new Map()): {
     },
   ]);
   const fxRepo = createMock<FxRateRepository>();
-  fxRepo.getTable.mockResolvedValue(table);
+  fxRepo.listBetween.mockResolvedValue(stored);
 
   return {
     useCase: new GetHouseholdDashboardUseCase(
@@ -204,12 +205,44 @@ describe('GetHouseholdDashboardUseCase', () => {
     ).rejects.toThrow('PLAN_NOT_FOUND');
   });
 
-  it('turns a missing FX rate into FX_RATE_UNAVAILABLE', async () => {
+  const eurPlnOnBookingDay: FxRate = {
+    id: FxRateId.of('01900000-94c9-799f-880a-403271315132'),
+    baseCurrency: 'EUR',
+    quoteCurrency: 'PLN',
+    rate: '4',
+    rateDate: IsoDate.of('2026-10-09'),
+    source: 'ecb',
+    fetchedAt: IsoDateTime.of('2026-10-09T16:00:00Z'),
+  };
+
+  it('converts at the rate of the booking date', async () => {
+    const eurPlan = setup([eurPlnOnBookingDay]);
+    eurPlan.planRepo.findById.mockResolvedValue(plan({ baseCurrency: 'EUR' }));
+
+    const { categories } = await eurPlan.useCase.execute({
+      householdId: HH,
+      planId: PLAN,
+      viewerUserId: ANN,
+      asOf: AS_OF,
+    });
+
+    // 25.00 PLN booked on Saturday 10 Oct at Friday's 4.00
+    expect(categories[0]!.totalAmount).toEqual({ amountMinor: 625n, currency: 'EUR' });
+    expect(categories[0]!.unconverted).toEqual([]);
+  });
+
+  it('does not fail on a missing FX rate: the amounts are listed as unconverted', async () => {
     const eurPlan = setup();
     eurPlan.planRepo.findById.mockResolvedValue(plan({ baseCurrency: 'EUR' }));
 
-    await expect(
-      eurPlan.useCase.execute({ householdId: HH, planId: PLAN, viewerUserId: ANN, asOf: AS_OF }),
-    ).rejects.toThrow('FX_RATE_UNAVAILABLE: PLN/EUR for 2026-10-20');
+    const { categories } = await eurPlan.useCase.execute({
+      householdId: HH,
+      planId: PLAN,
+      viewerUserId: ANN,
+      asOf: AS_OF,
+    });
+
+    expect(categories[0]!.totalAmount).toEqual({ amountMinor: 0n, currency: 'EUR' });
+    expect(categories[0]!.unconverted).toEqual([{ amountMinor: 2_500n, currency: 'PLN' }]);
   });
 });

@@ -144,6 +144,17 @@ export interface UnplannedTransactionItem {
   readonly source: string;
 }
 
+/** A listed row plus whether it counts in the dashboard totals. */
+export interface UnplannedTransactionListItem extends UnplannedTransactionItem {
+  /** True when there is no exchange rate into the plan's base currency on the booking date. */
+  readonly unconverted: boolean;
+}
+
+export interface UnplannedTransactionList {
+  readonly items: UnplannedTransactionListItem[];
+  readonly nextCursor: string | null;
+}
+
 export interface UnplannedTransactionPage {
   readonly items: UnplannedTransactionItem[];
   readonly nextCursor: string | null;
