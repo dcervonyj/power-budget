@@ -35,7 +35,9 @@ const useStyles = makeStyles((glass) => ({
     fontFamily: BODY_FONT,
     fontSize: glass.type.body.mobile,
   },
+  fixed: { flexShrink: 0 },
   close: {
+    flexShrink: 0,
     width: TOUCH_TARGET,
     height: TOUCH_TARGET,
     alignItems: 'center',
@@ -82,7 +84,11 @@ export function OutcomeNotice({
     <GlassPanel>
       <View style={styles.row}>
         <View style={styles.body}>
-          {outcome === 'ok' ? <Icon name="check" size={ICON_SIZE} color={glass.colors.ok} /> : null}
+          {outcome === 'ok' ? (
+            <View style={styles.fixed}>
+              <Icon name="check" size={ICON_SIZE} color={glass.colors.ok} />
+            </View>
+          ) : null}
           <Text style={styles.text}>{message}</Text>
         </View>
         {close}

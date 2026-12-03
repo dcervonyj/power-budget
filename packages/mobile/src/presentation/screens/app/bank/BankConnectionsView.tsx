@@ -43,6 +43,7 @@ export interface BankConnectionsViewProps {
 const useStyles = makeStyles((glass) => ({
   page: { padding: glass.space.lg, gap: glass.space.md },
   card: { padding: glass.space.md, gap: glass.space.xs },
+  fixed: { flexShrink: 0 },
   identity: { flexDirection: 'row', alignItems: 'center', gap: glass.space.xs },
   name: { color: glass.colors.fg, fontFamily: LABEL_FONT, fontSize: glass.type.heading.mobile },
   status: { color: glass.colors.dim, fontFamily: BODY_FONT, fontSize: glass.type.small.mobile },
@@ -130,7 +131,9 @@ function ConnectionCard(props: ConnectionCardProps): React.JSX.Element {
     <GlassPanel>
       <View style={styles.card}>
         <View style={styles.identity}>
-          <Icon name="bank" size={BANK_ICON_SIZE} color={glass.colors.dim} />
+          <View style={styles.fixed}>
+            <Icon name="bank" size={BANK_ICON_SIZE} color={glass.colors.dim} />
+          </View>
           <Text accessibilityRole="header" style={styles.name}>
             {row.name}
           </Text>

@@ -47,7 +47,8 @@ const useStyles = makeStyles((glass) => ({
     fontFamily: LABEL_FONT,
     fontSize: glass.type.body.mobile,
   },
-  chevron: { transform: [{ rotate: '-90deg' }] },
+  fixed: { flexShrink: 0 },
+  chevron: { flexShrink: 0, transform: [{ rotate: '-90deg' }] },
   note: { color: glass.colors.dim, fontFamily: BODY_FONT, fontSize: glass.type.small.mobile },
 }));
 
@@ -117,7 +118,9 @@ export function AddBankView(props: AddBankViewProps): React.JSX.Element {
             }}
             style={[styles.row, props.connecting && styles.rowBusy]}
           >
-            <Icon name="bank" size={ROW_ICON_SIZE} color={glass.colors.dim} />
+            <View style={styles.fixed}>
+              <Icon name="bank" size={ROW_ICON_SIZE} color={glass.colors.dim} />
+            </View>
             <Text style={styles.name}>{item.name}</Text>
             <View style={styles.chevron}>
               <Icon name="chevron-down" size={ROW_ICON_SIZE} color={glass.colors.dim} />
