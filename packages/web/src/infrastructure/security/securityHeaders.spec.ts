@@ -45,6 +45,29 @@ describe('security headers', () => {
     expect(directive(csp, 'frame-ancestors')).toBe("frame-ancestors 'none'");
   });
 
+  it('never allows inline or eval scripts in production', () => {
+    const csp = buildContentSecurityPolicy({
+      apiUrl: 'https://api.example.com',
+      sentryDsn: 'https://key@o1.ingest.sentry.io/42',
+      dev: false,
+    });
+
+    expect(directive(csp, 'script-src')).not.toContain('unsafe');
+    expect(directive(csp, 'default-src')).toBe("default-src 'self'");
+    expect(directive(csp, 'object-src')).toBe("object-src 'none'");
+    expect(directive(csp, 'base-uri')).toBe("base-uri 'self'");
+    expect(directive(csp, 'form-action')).toBe("form-action 'self'");
+  });
+
+  it('sends the hardening headers next to the policy', () => {
+    const headers = buildSecurityHeaders({ apiUrl: 'https://api.example.com', dev: false });
+
+    expect(headers['X-Content-Type-Options']).toBe('nosniff');
+    expect(headers['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
+    expect(headers['Permissions-Policy']).toBe('camera=(), microphone=(), geolocation=()');
+    expect(headers['X-Frame-Options']).toBe('DENY');
+  });
+
   it('renders a Cloudflare Pages _headers file for every path', () => {
     const file = renderHeadersFile(
       buildSecurityHeaders({ apiUrl: 'https://api.example.com', dev: false }),

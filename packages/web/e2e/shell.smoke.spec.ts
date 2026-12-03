@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type Page, type Route } from './support/cspTest.js';
 import { FULL_STACK, STACK } from './support/stack.js';
 
 // DSN-017: the app shell (header nav, bottom tab bar, account menu) and the auth layout against a

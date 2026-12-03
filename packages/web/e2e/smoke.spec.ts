@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './support/cspTest.js';
 
 // These tests are tagged @smoke and run in CI even without a live backend
 // They test static behavior: page loads, redirects, etc.
