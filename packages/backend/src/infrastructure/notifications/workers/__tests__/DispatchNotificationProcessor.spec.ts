@@ -2,7 +2,10 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import type { Job } from 'bullmq';
 import { NotificationEventId, UserId } from '@power-budget/core';
-import type { TemplateRenderer } from '../../../../domain/notifications/ports.js';
+import type {
+  NotificationClaim,
+  TemplateRenderer,
+} from '../../../../domain/notifications/ports.js';
 import {
   MAX_DISPATCH_ATTEMPTS,
   type NotificationKind,
@@ -25,13 +28,12 @@ class KindRenderer implements TemplateRenderer {
   }
 }
 
-class DiscardingRenderer implements TemplateRenderer {
-  constructor(private readonly outbox: InMemoryNotificationRepository) {}
+class DiscardingAfterClaimRepository extends InMemoryNotificationRepository {
+  override async claimForDispatch(id: NotificationEventId): Promise<NotificationClaim | null> {
+    const claim = await super.claimForDispatch(id);
+    this.outbox.splice(0, this.outbox.length);
 
-  async render(): Promise<string> {
-    this.outbox.outbox.splice(0, this.outbox.outbox.length);
-
-    return '<p>stale</p>';
+    return claim;
   }
 }
 
@@ -241,11 +243,15 @@ describe('DispatchNotificationProcessor', () => {
 
   it('does not send a row discarded after the claim', async () => {
     const id = NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db');
-    const discarding = new DispatchNotificationProcessor(
-      outbox,
-      email,
-      new DiscardingRenderer(outbox),
-    );
+    const repo = new DiscardingAfterClaimRepository({ next: () => id });
+    repo.addUser(ANN, { email: 'ann@example.com', displayName: 'Ann', locale: 'pl' });
+    await repo.enqueue({
+      recipientUserId: ANN,
+      kind: 'over_budget',
+      dedupeKey: 'k-1',
+      payload: { name: 'Ann' },
+    });
+    const discarding = new DispatchNotificationProcessor(repo, email, new KindRenderer());
 
     await discarding.process(jobFor(id));
 

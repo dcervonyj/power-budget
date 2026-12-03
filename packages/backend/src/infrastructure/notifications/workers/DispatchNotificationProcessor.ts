@@ -137,8 +137,11 @@ export class DispatchNotificationProcessor extends WorkerHost {
     }
 
     const { householdId, kind } = notification;
-    if (householdId === null || !OVER_BUDGET_KINDS.includes(kind)) {
+    if (!OVER_BUDGET_KINDS.includes(kind)) {
       return this.send(claim, user, notification);
+    }
+    if (householdId === null) {
+      return this.sendIfStillQueued(claim, user);
     }
 
     // Over-budget text carries household amounts that a personal-account toggle changes: send
