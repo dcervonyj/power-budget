@@ -14,6 +14,7 @@ import type {
   NotificationOutboxRow,
   WeeklyDigestSummary,
 } from './entities.js';
+import type { NotificationFailureReason } from './email-failure.js';
 
 /** The account a claimed row addresses, read in the claim transaction. */
 export interface ClaimedRecipient {
@@ -33,7 +34,7 @@ export interface NotificationClaim {
   /** The user behind `notification.recipientUserId`; null for an address-only row or a missing user. */
   readonly recipient: ClaimedRecipient | null;
   markSent(): Promise<void>;
-  markFailed(): Promise<void>;
+  markFailed(reason: NotificationFailureReason): Promise<void>;
 }
 
 /**
@@ -93,6 +94,10 @@ export interface EmailMessage {
   readonly from?: string;
 }
 
+/**
+ * Rejects with EmailSendError when the provider answered with an error, so the
+ * dispatcher can tell a permanent refusal from a transient one (classifyEmailFailure).
+ */
 export interface EmailChannel {
   send(message: EmailMessage): Promise<void>;
 }

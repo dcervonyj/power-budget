@@ -1,37 +1,111 @@
-import type { INestApplicationContext } from '@nestjs/common';
+import type { INestApplicationContext, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { AppConfig } from '../config/AppConfig.js';
+import type { EmbeddedWorkerStatus } from '../health/EmbeddedWorkerStatus.js';
 
 export interface EmbeddedWorkerDeps {
   /** Loads and boots the worker context; only called when START_WORKER=true. */
   readonly boot: () => Promise<INestApplicationContext>;
   readonly log: (message: string) => void;
+  readonly logError: (message: string, error: unknown) => void;
+  /** Runs `run` once after `delayMs` (setTimeout in production). */
+  readonly schedule: (run: () => void, delayMs: number) => void;
 }
 
-async function bootWorkerContext(): Promise<INestApplicationContext> {
+/** Wait before start attempt 2, 3, ...; the last delay repeats for as long as the start fails. */
+export const WORKER_START_RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 60_000, 300_000];
+
+export function workerStartRetryDelayMs(failedAttempts: number): number {
+  const index = Math.min(Math.max(failedAttempts, 1), WORKER_START_RETRY_DELAYS_MS.length) - 1;
+  const delay = WORKER_START_RETRY_DELAYS_MS[index];
+  if (delay === undefined) {
+    throw new Error(`No worker start retry delay for ${failedAttempts} failed attempts`);
+  }
+
+  return delay;
+}
+
+/**
+ * `abortOnError: false` is what keeps the API alive: with Nest's default a failed context
+ * init calls process.exit(1) inside NestFactory, before the caller sees any error.
+ */
+export function createWorkerBoot(
+  loadModule: () => Promise<Type<unknown>>,
+): () => Promise<INestApplicationContext> {
+  return async () =>
+    NestFactory.createApplicationContext(await loadModule(), {
+      logger: ['log', 'warn', 'error'],
+      abortOnError: false,
+    });
+}
+
+async function loadWorkerModule(): Promise<Type<unknown>> {
   // Lazy import: with START_WORKER=false the worker module graph (processors, crons,
   // mjml, a second Redis/Postgres connection set) is never loaded (CLN-056 / PERF-05).
   const { WorkerModule } = await import('../worker/worker.module.js');
 
-  return NestFactory.createApplicationContext(WorkerModule, {
-    logger: ['log', 'warn', 'error'],
-  });
+  return WorkerModule;
+}
+
+function scheduleUnref(run: () => void, delayMs: number): void {
+  // unref: a pending retry must not hold a process that is shutting down.
+  setTimeout(run, delayMs).unref();
+}
+
+const DEFAULT_DEPS: EmbeddedWorkerDeps = {
+  boot: createWorkerBoot(loadWorkerModule),
+  log: console.log,
+  logError: console.error,
+  schedule: scheduleUnref,
+};
+
+/**
+ * One start attempt. A failure is logged and reported as not ready, and the next attempt
+ * is scheduled with backoff. Never rejects: the API that is already listening keeps serving.
+ * A context that failed half-way cannot be closed (Nest returns no handle), so whatever it
+ * opened before the failure stays open until the process ends.
+ */
+async function attemptStart(
+  status: EmbeddedWorkerStatus,
+  deps: EmbeddedWorkerDeps,
+  attempt: number,
+): Promise<boolean> {
+  try {
+    const worker = await deps.boot();
+    worker.enableShutdownHooks();
+  } catch (error) {
+    const delayMs = workerStartRetryDelayMs(attempt);
+    status.set('failed');
+    deps.logError(
+      `Embedded worker failed to start (attempt ${attempt}); the API keeps serving, next attempt in ${delayMs} ms`,
+      error,
+    );
+    deps.schedule(() => void attemptStart(status, deps, attempt + 1), delayMs);
+
+    return false;
+  }
+  status.set('running');
+  deps.log('Embedded worker started (single-process free-tier topology)');
+
+  return true;
 }
 
 /**
  * Free-tier topology (ADR-002): a single container runs API + worker. Standalone worker
- * deployments use dist/src/worker.main.js instead. Returns whether a worker was started.
+ * deployments use dist/src/worker.main.js instead. Resolves whether the worker is running
+ * after the first attempt; later attempts run in the background and update `status`.
  */
 export async function startEmbeddedWorker(
   config: Pick<AppConfig, 'startWorker'>,
-  deps: EmbeddedWorkerDeps = { boot: bootWorkerContext, log: console.log },
+  status: EmbeddedWorkerStatus,
+  deps: EmbeddedWorkerDeps = DEFAULT_DEPS,
 ): Promise<boolean> {
   if (!config.startWorker) {
+    status.set('disabled');
+
     return false;
   }
-  const worker = await deps.boot();
-  worker.enableShutdownHooks();
-  deps.log('Embedded worker started (single-process free-tier topology)');
+  status.set('starting');
 
-  return true;
+  return attemptStart(status, deps, 1);
 }

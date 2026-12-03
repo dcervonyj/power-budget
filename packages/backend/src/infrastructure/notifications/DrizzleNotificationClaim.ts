@@ -5,6 +5,7 @@ import {
   SECRET_PAYLOAD_KEYS,
   type NotificationOutboxRow,
 } from '../../domain/notifications/entities.js';
+import type { NotificationFailureReason } from '../../domain/notifications/email-failure.js';
 import type { ClaimedRecipient, NotificationClaim } from '../../domain/notifications/ports.js';
 import * as schema from '../../../drizzle/schema.js';
 
@@ -26,7 +27,12 @@ export class DrizzleNotificationClaim implements NotificationClaim {
   async markSent(): Promise<void> {
     await this.db
       .update(schema.notificationsOutbox)
-      .set({ sentAt: new Date(), failedAt: null, payload: this.payloadWithoutSecrets() })
+      .set({
+        sentAt: new Date(),
+        failedAt: null,
+        failureReason: null,
+        payload: this.payloadWithoutSecrets(),
+      })
       .where(
         and(
           eq(schema.notificationsOutbox.id, NotificationEventId.of(this.notification.id)),
@@ -35,10 +41,10 @@ export class DrizzleNotificationClaim implements NotificationClaim {
       );
   }
 
-  async markFailed(): Promise<void> {
+  async markFailed(reason: NotificationFailureReason): Promise<void> {
     await this.db
       .update(schema.notificationsOutbox)
-      .set({ failedAt: new Date(), payload: this.payloadWithoutSecrets() })
+      .set({ failedAt: new Date(), failureReason: reason, payload: this.payloadWithoutSecrets() })
       .where(this.stillPending());
   }
 

@@ -7,6 +7,7 @@ import type {
   UserId,
 } from '@power-budget/core';
 import type { LocaleCode } from '../auth/entities.js';
+import type { NotificationFailureReason } from './email-failure.js';
 
 export type NotificationKind =
   | 'over_budget_warning'
@@ -23,7 +24,7 @@ export type NotificationKind =
  */
 export const SECRET_PAYLOAD_KEYS: readonly string[] = ['link', 'token'];
 
-/** Sends per outbox row before it is marked failed for good. */
+/** Sends per outbox row before it is marked failed for good; a permanent error fails it at once. */
 export const MAX_DISPATCH_ATTEMPTS = 5;
 
 export interface NotificationOutboxRow {
@@ -40,6 +41,8 @@ export interface NotificationOutboxRow {
   readonly createdAt: Date;
   readonly sentAt: Date | null;
   readonly failedAt: Date | null;
+  /** Set together with failedAt; null while pending, once sent, and on rows failed before OPS-002. */
+  readonly failureReason: NotificationFailureReason | null;
   readonly attempts: number;
 }
 

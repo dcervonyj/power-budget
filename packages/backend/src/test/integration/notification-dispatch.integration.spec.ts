@@ -3,13 +3,21 @@ import { join } from 'node:path';
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
 import { Queue, Worker, type Job } from 'bullmq';
 import { createMock } from '@golevelup/ts-vitest';
-import { eq } from 'drizzle-orm';
+import { eq, isNotNull } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import { HouseholdId, UserId } from '@power-budget/core';
 import { getDb, getPool, resetState, startContainers, stopContainers } from './setup.js';
 import { insertTestHousehold, insertTestUser } from './test-helpers.js';
 import * as schema from '../../../drizzle/schema.js';
 import type { NotificationKind } from '../../domain/notifications/entities.js';
+import {
+  EMAIL_CODE_INVALID_RECIPIENT,
+  EmailSendError,
+} from '../../domain/notifications/email-failure.js';
+import type { RunWeeklyDigestUseCase } from '../../application/notifications/use-cases/RunWeeklyDigestUseCase.js';
+import type { RunReconnectRemindersUseCase } from '../../application/notifications/use-cases/RunReconnectRemindersUseCase.js';
+import type { RetryPendingOverBudgetEvaluationsUseCase } from '../../application/notifications/use-cases/RetryPendingOverBudgetEvaluationsUseCase.js';
+import { NotificationCronService } from '../../infrastructure/notifications/crons/NotificationCronService.js';
 import type { EmailMessage } from '../../domain/notifications/ports.js';
 import { DrizzleNotificationRepository } from '../../infrastructure/notifications/DrizzleNotificationRepository.js';
 import { DrizzleNotificationOutbox } from '../../infrastructure/notifications/DrizzleNotificationOutbox.js';
@@ -359,11 +367,12 @@ describe('notification dispatch against real Postgres + Redis', () => {
     const second = await repo.claimForDispatch(id);
 
     await first?.markSent();
-    await second?.markFailed();
+    await second?.markFailed('attempts_exhausted');
 
     const stored = await row(id);
     expect(stored?.sentAt).not.toBeNull();
     expect(stored?.failedAt).toBeNull();
+    expect(stored?.failureReason).toBeNull();
   });
 
   it('a delivered send is recorded sent when a later attempt failed the row first', async () => {
@@ -372,12 +381,14 @@ describe('notification dispatch against real Postgres + Redis', () => {
     const earlier = await repo.claimForDispatch(id);
     const later = await repo.claimForDispatch(id);
 
-    await later?.markFailed();
+    await later?.markFailed('provider_rejected');
+    expect((await row(id))?.failureReason).toBe('provider_rejected');
     await earlier?.markSent();
 
     const stored = await row(id);
     expect(stored?.sentAt).not.toBeNull();
     expect(stored?.failedAt).toBeNull();
+    expect(stored?.failureReason).toBeNull();
   });
 
   it('an earlier attempt cannot fail a row a later attempt has claimed', async () => {
@@ -386,11 +397,116 @@ describe('notification dispatch against real Postgres + Redis', () => {
     const earlier = await repo.claimForDispatch(id);
     await repo.claimForDispatch(id);
 
-    await earlier?.markFailed();
+    await earlier?.markFailed('attempts_exhausted');
 
     const stored = await row(id);
     expect(stored?.failedAt).toBeNull();
+    expect(stored?.failureReason).toBeNull();
     expect(stored?.sentAt).toBeNull();
+  });
+
+  describe('permanent send failures (OPS-002)', () => {
+    /** The relay cron schedules this many pending rows per tick (NotificationCronService). */
+    const RELAY_BATCH = 100;
+    const BAD_ROWS = RELAY_BATCH + 5;
+
+    function relayCron(): NotificationCronService {
+      return new NotificationCronService(
+        createMock<RunWeeklyDigestUseCase>(),
+        createMock<RunReconnectRemindersUseCase>(),
+        createMock<RetryPendingOverBudgetEvaluationsUseCase>(),
+        repo,
+        new BullMQNotificationDispatchQueue(queue, 10),
+      );
+    }
+
+    async function failedRows(): Promise<schema.SelectNotificationOutbox[]> {
+      return getDb()
+        .select()
+        .from(schema.notificationsOutbox)
+        .where(isNotNull(schema.notificationsOutbox.failedAt));
+    }
+
+    it('a backlog of permanently failing rows longer than one relay batch is failed once each, and the rows behind it are sent', async () => {
+      const email = new InMemoryEmailChannel();
+      const badAddresses: string[] = [];
+      for (let index = 0; index < BAD_ROWS; index++) {
+        const user = await insertTestUser(getDb(), { email: `bad-${index}@invalid.example` });
+        badAddresses.push(user.email);
+        email.rejectAddress(
+          user.email,
+          new EmailSendError(
+            `Resend error: Invalid \`to\` field. ${user.email}`,
+            422,
+            EMAIL_CODE_INVALID_RECIPIENT,
+          ),
+        );
+        await enqueue(user.id, 'over_budget', { name: 'Bad' });
+      }
+      const good: string[] = [];
+      for (const name of ['Ann', 'Bob', 'Eve']) {
+        const user = await insertTestUser(getDb(), { displayName: name });
+        good.push(await enqueue(user.id, 'over_budget', { name }));
+      }
+      const cron = relayCron();
+      startWorker(email);
+
+      // Tick 1: the batch is filled by the oldest rows, all of them permanently failing.
+      await cron.relayOutbox();
+      await waitFor(async () => (await failedRows()).length === RELAY_BATCH);
+      expect(email.sent).toEqual([]);
+
+      // Tick 2: the failed rows left the pending set, so the rest of the backlog and the good rows fit.
+      await cron.relayOutbox();
+      await waitFor(async () => (await Promise.all(good.map(isSent))).every(Boolean));
+      await waitFor(async () => (await failedRows()).length === BAD_ROWS);
+
+      const failed = await failedRows();
+      expect(new Set(failed.map((stored) => stored.failureReason))).toEqual(
+        new Set(['invalid_recipient']),
+      );
+      expect(new Set(failed.map((stored) => stored.attempts))).toEqual(new Set([1]));
+      expect(failed.every((stored) => stored.sentAt === null)).toBe(true);
+      // One send per bad row: no retry of a permanent error.
+      expect(
+        email.calls
+          .map((call) => call.to)
+          .filter((to) => to.endsWith('@invalid.example'))
+          .sort(),
+      ).toEqual([...badAddresses].sort());
+      expect(email.sent).toHaveLength(good.length);
+      expect(await repo.findPendingBatch(RELAY_BATCH)).toEqual([]);
+      // Nothing is left in the queue to retry.
+      expect(await queue.getJobCounts('delayed', 'waiting', 'active', 'failed')).toMatchObject({
+        delayed: 0,
+        waiting: 0,
+        active: 0,
+        failed: 0,
+      });
+    });
+
+    it('a transient provider error keeps the row pending without a reason, and the BullMQ retry sends it', async () => {
+      const ann = await insertTestUser(getDb(), { displayName: 'Ann' });
+      const id = await enqueue(ann.id, 'over_budget', { name: 'Ann' });
+      const email = new GatedEmailChannel();
+      email.failNext(1);
+      startWorker(email);
+
+      await new BullMQNotificationDispatchQueue(queue, 2_000).schedule(id);
+      email.release();
+      await waitFor(async () => (await row(id))?.attempts === 1 && email.calls.length === 1);
+
+      // Between the failed attempt and the retry (2 s backoff) the row is pending, not failed.
+      const pending = await row(id);
+      expect(pending?.failedAt).toBeNull();
+      expect(pending?.failureReason).toBeNull();
+      expect(pending?.sentAt).toBeNull();
+
+      await waitFor(() => isSent(id));
+      const sent = await row(id);
+      expect(sent?.attempts).toBe(2);
+      expect(sent?.failureReason).toBeNull();
+    });
   });
 
   it('throws NotificationBusyError while another claim holds the row', async () => {
