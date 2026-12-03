@@ -108,9 +108,8 @@ export function CategoriesScreen(): React.JSX.Element {
       setActionError(null);
       setCategories((prev) => withPrivacy(prev, category.id, privacy));
       const outcome = await ownPrivacyWrites.request(category, privacy);
-      if (outcome === null) {
-        return;
-      }
+      // Every call of a category gets the same outcome, also a screen opened while a
+      // write of an earlier one is still pending.
       setCategories((prev) => withPrivacy(prev, category.id, outcome.level));
       if (outcome.failed) {
         setActionError(toActionError(outcome.failure));

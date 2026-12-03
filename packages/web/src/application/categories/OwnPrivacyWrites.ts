@@ -20,6 +20,8 @@ interface CategoryQueue {
   confirmed: CategoryPrivacyDto;
   failure: unknown;
   failed: boolean;
+  /** Settles when nothing is waiting or in flight; every caller of the category gets it. */
+  outcome: Promise<OwnPrivacyOutcome>;
 }
 
 /**
@@ -34,31 +36,38 @@ export class OwnPrivacyWrites {
   constructor(private readonly api: OwnPrivacyApi) {}
 
   /**
-   * Queues `level` for the category. Resolves with the outcome when this call started
-   * the sending and everything queued meanwhile has been sent; resolves with `null`
-   * when a running call already covers the change.
+   * Queues `level` for the category. Every call for the same category, including one made
+   * by a screen opened after an earlier one was closed, resolves with the same outcome:
+   * where the category stands once everything queued has been sent.
    */
-  async request(
+  request(
     category: Pick<CategoryDto, 'id' | 'privacy'>,
     level: CategoryPrivacyDto,
-  ): Promise<OwnPrivacyOutcome | null> {
+  ): Promise<OwnPrivacyOutcome> {
     const running = this.queues.get(category.id);
     if (running !== undefined) {
       running.wanted = level;
 
-      return null;
+      return running.outcome;
     }
     const queue: CategoryQueue = {
       wanted: level,
       confirmed: category.privacy,
       failure: null,
       failed: false,
+      outcome: Promise.resolve({ level: category.privacy, failure: null, failed: false }),
     };
     this.queues.set(category.id, queue);
+    queue.outcome = this.run(category.id, queue);
+
+    return queue.outcome;
+  }
+
+  private async run(categoryId: string, queue: CategoryQueue): Promise<OwnPrivacyOutcome> {
     try {
-      await this.drain(category.id, queue);
+      await this.drain(categoryId, queue);
     } finally {
-      this.queues.delete(category.id);
+      this.queues.delete(categoryId);
     }
 
     return { level: queue.confirmed, failure: queue.failure, failed: queue.failed };

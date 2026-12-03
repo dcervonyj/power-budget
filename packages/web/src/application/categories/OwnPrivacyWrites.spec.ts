@@ -48,9 +48,10 @@ describe('OwnPrivacyWrites', () => {
     expect(sent).toEqual(['c1:total_with_counts', 'c1:total_only']);
     calls[1]!.resolve();
 
-    expect(await second).toBeNull();
-    expect(await third).toBeNull();
-    expect(await first).toEqual({ level: 'total_only', failure: null, failed: false });
+    const outcome = { level: 'total_only', failure: null, failed: false };
+    expect(await second).toEqual(outcome);
+    expect(await third).toEqual(outcome);
+    expect(await first).toEqual(outcome);
   });
 
   it('ends on the later level when the first request fails and the second succeeds', async () => {
@@ -89,6 +90,22 @@ describe('OwnPrivacyWrites', () => {
     calls[0]!.reject(failure);
 
     expect(await only).toEqual({ level: 'full_detail', failure, failed: true });
+  });
+
+  it('gives a call that joins a running queue the same outcome, also when the write fails', async () => {
+    const { api, calls } = makeApi();
+    const writes = new OwnPrivacyWrites(api);
+    const failure = new Error('boom');
+
+    const opener = writes.request(cat, 'total_with_counts');
+    const joiner = writes.request(cat, 'total_only');
+    calls[0]!.reject(failure);
+    await flush();
+    calls[1]!.reject(failure);
+
+    const expected = { level: 'full_detail', failure, failed: true };
+    expect(await joiner).toEqual(expected);
+    expect(await opener).toEqual(expected);
   });
 
   it('does not make two categories wait for each other', async () => {
