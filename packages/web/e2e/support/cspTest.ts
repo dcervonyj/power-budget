@@ -66,4 +66,4 @@ async function recordViolations(context: BrowserContext, sink: CspViolation[]): 
   }, REPORT_BINDING);
 }
 
-export type { APIResponse, Page, Route, TestInfo } from '@playwright/test';
+export type { APIRequestContext, APIResponse, Page, Route, TestInfo } from '@playwright/test';

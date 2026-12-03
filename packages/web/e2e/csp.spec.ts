@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { test, expect, type Route } from './support/cspTest.js';
+import { test, expect, type APIRequestContext, type Route } from './support/cspTest.js';
 import { FULL_STACK, STACK } from './support/stack.js';
 import { BackendApi, signInWithTokens, uniqueEmail } from './support/api.js';
 
@@ -55,6 +55,14 @@ function directives(csp: string): Map<string, string[]> {
       return [name, sources];
     }),
   );
+}
+
+async function googleReachable(request: APIRequestContext): Promise<boolean> {
+  try {
+    return (await request.get(`${GOOGLE_GSI}client`, { timeout: 10_000 })).ok();
+  } catch {
+    return false;
+  }
 }
 
 test.describe('security headers of the served build', () => {
@@ -217,7 +225,10 @@ test.describe('journeys under the production policy', () => {
   // about what Google's code needs from the policy. The API of the e2e stack has no Google
   // client id, so its two Google answers are given here; Google refuses the unknown client id
   // inside its own frame, after the policy has let the script, stylesheet and frame through.
-  test('renders the real Google sign-in button', async ({ page }) => {
+  test('renders the real Google sign-in button', async ({ page, request }) => {
+    // The probe runs in Node, outside the page and its policy: it only tells a network without
+    // Google apart from a policy that blocks Google.
+    test.skip(!(await googleReachable(request)), 'accounts.google.com is not reachable');
     await page.route(`${STACK.apiUrl}/auth/google/**`, answerGoogleChallenge);
     const script = page.waitForResponse(`${GOOGLE_GSI}client`);
     const style = page.waitForResponse(`${GOOGLE_GSI}style`);
