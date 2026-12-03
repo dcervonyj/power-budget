@@ -3,6 +3,7 @@ import type { UserId } from '@power-budget/core';
 import {
   SECRET_PAYLOAD_KEYS,
   type ExpiringConnectionRow,
+  type StaleConnectionRow,
   type HouseholdMemberRow,
   type NewAddressNotification,
   type NewNotificationOutbox,
@@ -170,6 +171,10 @@ export class InMemoryNotificationRepository implements NotificationRepository, N
   }
 
   async findExpiringConnections(): Promise<ExpiringConnectionRow[]> {
+    return [];
+  }
+
+  async findStaleConnections(): Promise<StaleConnectionRow[]> {
     return [];
   }
 

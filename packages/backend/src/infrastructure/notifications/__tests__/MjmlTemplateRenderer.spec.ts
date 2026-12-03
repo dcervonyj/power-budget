@@ -71,6 +71,22 @@ describe('MjmlTemplateRenderer', () => {
     },
   );
 
+  it.each(LOCALES)(
+    'renders the sync_missed template in %s with the connection and the window',
+    async (locale) => {
+      const html = await renderer.render('sync_missed', locale, {
+        name: 'Ann <owner>',
+        connectionName: 'PKO & Co',
+        windowHours: '24',
+      });
+
+      expect(html).toContain('Ann &lt;owner&gt;');
+      expect(html).toContain('<strong>PKO &amp; Co</strong>');
+      expect(html).toMatch(/<strong>24 [^<]+<\/strong>/);
+      expect(html).not.toContain('{{');
+    },
+  );
+
   it('ships a template in every locale for every notification kind', () => {
     const files = readdirSync(TEMPLATE_DIR);
     const expected = Object.keys(SUBJECT_BY_KIND).flatMap((kind) =>

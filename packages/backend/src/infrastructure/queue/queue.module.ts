@@ -48,6 +48,17 @@ export class QueueModule implements OnApplicationShutdown {
     await releaseSharedQueueConnection(this.config.redisUrl, this.config.role);
   }
 
+  /** Readiness (OPS-001): every registered queue worker is still running (not closed, not closing). */
+  workersRunning(): boolean {
+    for (const worker of this.workers()) {
+      if (!worker.isRunning()) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
   private workers(): Worker[] {
     const workers: Worker[] = [];
     for (const wrapper of this.discovery.getProviders()) {

@@ -1,0 +1,27 @@
+<mjml>
+  <mj-head>
+    <mj-title>Синхронизация с банком не работает</mj-title>
+    <mj-attributes>
+      <mj-all font-family="Arial, sans-serif" />
+      <mj-text font-size="16px" line-height="1.5" color="#333333" />
+    </mj-attributes>
+  </mj-head>
+  <mj-body background-color="#f4f4f4">
+    <mj-section background-color="#ffffff" padding="20px">
+      <mj-column>
+        <mj-text font-size="22px" font-weight="bold" color="#d97706">Синхронизация с банком не работает</mj-text>
+        <mj-divider border-color="#d97706" border-width="2px" />
+        <mj-text>Здравствуйте, {{name}}!</mj-text>
+        <mj-text>
+          Power Budget больше <strong>{{windowHours}} часов</strong> не может синхронизировать банковское подключение <strong>{{connectionName}}</strong>. Новые транзакции не загружаются.
+        </mj-text>
+        <mj-text>
+          Откройте подключение и запустите синхронизацию. Если банк попросит, подключите банк заново.
+        </mj-text>
+        <mj-text color="#888888" font-size="13px">
+          Войдите в Power Budget → Настройки → Банковские подключения. Это письмо приходит не чаще раза в день, пока синхронизация не работает.
+        </mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

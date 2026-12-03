@@ -3,22 +3,25 @@ import { initSentry } from './infrastructure/sentry/initSentry.js';
 import { NestFactory } from '@nestjs/core';
 import type { INestApplication } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module.js';
 import { SentryExceptionFilter } from './infrastructure/sentry/SentryExceptionFilter.js';
 import { configureHttpSecurity } from './bootstrap/http-security.js';
 import { loadAppConfig } from './config/load-app-config.js';
-import { startEmbeddedWorker } from './bootstrap/embedded-worker.js';
+import { embeddedWorkerDeps, startEmbeddedWorker } from './bootstrap/embedded-worker.js';
+import { createHttpAdapter } from './bootstrap/http-logging.js';
+import { createRootLogger, PinoNestLogger } from './infrastructure/observability/app-logger.js';
 
 async function bootstrap() {
   // Fails fast, listing every missing/invalid variable (weak JWT_SECRET, wildcard CORS, ...).
   const config = loadAppConfig('api');
   initSentry(config);
 
-  // request.ip (the per-IP rate-limit key) comes from X-Forwarded-For only for
-  // the trusted proxy hops (TRUST_PROXY, default: private-range proxies).
-  const adapter = new FastifyAdapter({ trustProxy: config.trustProxy });
+  // One JSON line per event; Fastify and Nest share the logger, request ids included (OPS-001).
+  const rootLogger = createRootLogger({ level: config.logLevel, role: 'api' });
+  const logger = new PinoNestLogger(rootLogger);
+  const adapter = createHttpAdapter(config, rootLogger);
   const nestApp: INestApplication = await NestFactory.create(AppModule, adapter, {
+    logger,
     // Webhook signature checks (Resend/Svix) need the exact request bytes.
     rawBody: true,
   });
@@ -42,11 +45,11 @@ async function bootstrap() {
 
   const port = config.port;
   await app.listen(port, '0.0.0.0');
-  console.log(`API listening on port ${port}`);
+  logger.log({ event: 'api_listening', port }, 'Bootstrap');
 
   // Free-tier topology (ADR-002): a single container runs API + worker.
   // Standalone worker deployments use dist/src/worker.main.js instead.
-  await startEmbeddedWorker(config);
+  await startEmbeddedWorker(config, embeddedWorkerDeps(logger));
 }
 
 bootstrap().catch((err: unknown) => {

@@ -120,6 +120,7 @@ describe('worker topology', () => {
         'bank-sync-schedule',
         'fx-daily-ingest',
         'household-purge',
+        'missed-sync-check',
         'outbox-relay',
         'over-budget-retry',
         'period-close',

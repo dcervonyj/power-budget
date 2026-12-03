@@ -16,6 +16,13 @@ import { DispatchNotificationProcessor } from './workers/DispatchNotificationPro
 import { NotificationCronService } from './crons/NotificationCronService.js';
 import { EnqueueNotificationUseCase } from '../../application/notifications/use-cases/EnqueueNotificationUseCase.js';
 import { RunWeeklyDigestUseCase } from '../../application/notifications/use-cases/RunWeeklyDigestUseCase.js';
+import { DetectMissedSyncsUseCase } from '../../application/notifications/use-cases/DetectMissedSyncsUseCase.js';
+import type { AlertLog, OpsMetrics } from '../../domain/observability/ports.js';
+import {
+  ALERT_LOG,
+  ObservabilityModule,
+  OPS_METRICS,
+} from '../observability/ObservabilityModule.js';
 import { RunReconnectRemindersUseCase } from '../../application/notifications/use-cases/RunReconnectRemindersUseCase.js';
 
 /**
@@ -23,7 +30,14 @@ import { RunReconnectRemindersUseCase } from '../../application/notifications/us
  * reconnect-reminder and outbox-relay crons. Imported by WorkerModule only.
  */
 @Module({
-  imports: [QueueModule, NotificationsModule, OverBudgetModule, PlansModule, SystemModule],
+  imports: [
+    QueueModule,
+    NotificationsModule,
+    OverBudgetModule,
+    PlansModule,
+    SystemModule,
+    ObservabilityModule,
+  ],
   providers: [
     {
       provide: ResendEmailChannel,
@@ -69,12 +83,28 @@ import { RunReconnectRemindersUseCase } from '../../application/notifications/us
     },
     {
       provide: DispatchNotificationProcessor,
-      inject: [DrizzleNotificationRepository, ResendEmailChannel, MjmlTemplateRenderer],
+      inject: [
+        DrizzleNotificationRepository,
+        ResendEmailChannel,
+        MjmlTemplateRenderer,
+        OPS_METRICS,
+      ],
       useFactory: (
         repo: DrizzleNotificationRepository,
         email: ResendEmailChannel,
         renderer: MjmlTemplateRenderer,
-      ) => new DispatchNotificationProcessor(repo, email, renderer),
+        metrics: OpsMetrics,
+      ) => new DispatchNotificationProcessor(repo, email, renderer, metrics),
+    },
+    {
+      provide: DetectMissedSyncsUseCase,
+      inject: [DrizzleNotificationRepository, EnqueueNotificationUseCase, ALERT_LOG, CLOCK],
+      useFactory: (
+        repo: DrizzleNotificationRepository,
+        enqueue: EnqueueNotificationUseCase,
+        alerts: AlertLog,
+        clock: Clock,
+      ) => new DetectMissedSyncsUseCase(repo, enqueue, alerts, clock),
     },
     NotificationCronService,
   ],

@@ -13,6 +13,7 @@ export type NotificationKind =
   | 'over_budget'
   | 'weekly_digest'
   | 'reconnect_reminder'
+  | 'sync_missed'
   | 'magic_link'
   | 'email_verification'
   | 'household_invite';
@@ -105,6 +106,13 @@ export interface ReconnectReminderPayload {
   readonly daysUntilExpiry: number;
 }
 
+/** Sent to a connection's owner when it had no successful sync within the expected window (OPS-001). */
+export interface SyncMissedPayload {
+  readonly name: string;
+  readonly connectionName: string;
+  readonly windowHours: number;
+}
+
 export interface HouseholdMemberRow {
   readonly householdId: HouseholdId;
   readonly userId: UserId;
@@ -123,6 +131,19 @@ export interface ExpiringConnectionRow {
   readonly locale: string;
   readonly bankId: string;
   readonly expiresAt: Date;
+  readonly emailBouncing: boolean;
+}
+
+/** An active connection without a successful sync since the asked instant. */
+export interface StaleConnectionRow {
+  readonly connectionId: BankConnectionId;
+  readonly householdId: HouseholdId;
+  readonly userId: UserId;
+  readonly displayName: string;
+  readonly provider: string;
+  readonly bankId: string;
+  /** When the last successful sync finished; null when the connection never synced. */
+  readonly lastSuccessAt: Date | null;
   readonly emailBouncing: boolean;
 }
 

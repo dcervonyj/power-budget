@@ -10,13 +10,15 @@ import { PlansCronService } from './crons/PlansCronService.js';
 import { PlanActualsService } from '../../application/plans/PlanActualsService.js';
 import { ClosePeriodSnapshotUseCase } from '../../application/plans/use-cases/ClosePeriodSnapshotUseCase.js';
 import { PeriodCloseUseCase } from '../../application/plans/use-cases/PeriodCloseUseCase.js';
+import type { OpsMetrics } from '../../domain/observability/ports.js';
+import { ObservabilityModule, OPS_METRICS } from '../observability/ObservabilityModule.js';
 
 /**
  * Worker-only: the period-close processor plus the
  * daily period-close cron. Imported by WorkerModule only.
  */
 @Module({
-  imports: [DatabaseModule, QueueModule, PlansModule],
+  imports: [DatabaseModule, QueueModule, PlansModule, ObservabilityModule],
   providers: [
     DrizzleLeftoverSnapshotRepository,
     {
@@ -36,8 +38,9 @@ import { PeriodCloseUseCase } from '../../application/plans/use-cases/PeriodClos
     },
     {
       provide: PeriodCloseProcessor,
-      inject: [PeriodCloseUseCase],
-      useFactory: (useCase: PeriodCloseUseCase) => new PeriodCloseProcessor(useCase),
+      inject: [PeriodCloseUseCase, OPS_METRICS],
+      useFactory: (useCase: PeriodCloseUseCase, metrics: OpsMetrics) =>
+        new PeriodCloseProcessor(useCase, metrics),
     },
     PlansCronService,
   ],

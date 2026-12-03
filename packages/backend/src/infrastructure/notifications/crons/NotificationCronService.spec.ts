@@ -12,6 +12,7 @@ import {
 } from '../../../application/notifications/use-cases/RunWeeklyDigestUseCase.js';
 import type { RunReconnectRemindersUseCase } from '../../../application/notifications/use-cases/RunReconnectRemindersUseCase.js';
 import type { RetryPendingOverBudgetEvaluationsUseCase } from '../../../application/notifications/use-cases/RetryPendingOverBudgetEvaluationsUseCase.js';
+import type { DetectMissedSyncsUseCase } from '../../../application/notifications/use-cases/DetectMissedSyncsUseCase.js';
 import { NotificationCronService } from './NotificationCronService.js';
 
 function makeService(pendingIds: NotificationEventId[]): {
@@ -19,6 +20,7 @@ function makeService(pendingIds: NotificationEventId[]): {
   digest: ReturnType<typeof createMock<RunWeeklyDigestUseCase>>;
   queue: ReturnType<typeof createMock<NotificationDispatchQueue>>;
   retry: ReturnType<typeof createMock<RetryPendingOverBudgetEvaluationsUseCase>>;
+  missedSyncs: ReturnType<typeof createMock<DetectMissedSyncsUseCase>>;
 } {
   const digest = createMock<RunWeeklyDigestUseCase>();
   digest.execute.mockResolvedValue({ skipped: [] });
@@ -30,12 +32,15 @@ function makeService(pendingIds: NotificationEventId[]): {
   );
   const queue = createMock<NotificationDispatchQueue>();
   queue.schedule.mockResolvedValue(undefined);
+  const missedSyncs = createMock<DetectMissedSyncsUseCase>();
+  missedSyncs.execute.mockResolvedValue(1);
 
   return {
-    service: new NotificationCronService(digest, reminders, retry, repo, queue),
+    service: new NotificationCronService(digest, reminders, retry, repo, queue, missedSyncs),
     digest,
     queue,
     retry,
+    missedSyncs,
   };
 }
 
@@ -89,5 +94,19 @@ describe('NotificationCronService', () => {
 
     expect(digest.execute).toHaveBeenCalledTimes(1);
     expect(digest.execute.mock.calls[0]?.[0]).toBe(DEFAULT_DIGEST_TIME_ZONE);
+  });
+
+  it('checks for missed syncs, then relays the owner emails it queued', async () => {
+    const { service, missedSyncs, queue } = makeService([
+      NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db'),
+    ]);
+
+    await service.runMissedSyncCheck();
+
+    expect(missedSyncs.execute).toHaveBeenCalledTimes(1);
+    expect(queue.schedule.mock.calls).toEqual([['01900000-81f9-798c-8571-3fded10a77db']]);
+    expect(missedSyncs.execute.mock.invocationCallOrder[0]).toBeLessThan(
+      queue.schedule.mock.invocationCallOrder[0] ?? 0,
+    );
   });
 });

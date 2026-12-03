@@ -12,6 +12,7 @@ import type {
   NewAddressNotification,
   NewNotificationOutbox,
   NotificationOutboxRow,
+  StaleConnectionRow,
   WeeklyDigestSummary,
 } from './entities.js';
 
@@ -60,6 +61,11 @@ export interface NotificationRepository {
   listAllHouseholdMembers(): Promise<HouseholdMemberRow[]>;
   listMembersOfHousehold(householdId: HouseholdId): Promise<HouseholdMemberRow[]>;
   findExpiringConnections(thresholdDate: Date): Promise<ExpiringConnectionRow[]>;
+  /**
+   * Active connections whose last successful sync finished before `notSyncedSince`, and
+   * active connections created before it that never synced successfully.
+   */
+  findStaleConnections(notSyncedSince: Date): Promise<StaleConnectionRow[]>;
   setEmailBouncing(email: string): Promise<void>;
   findUserById(
     userId: UserId,

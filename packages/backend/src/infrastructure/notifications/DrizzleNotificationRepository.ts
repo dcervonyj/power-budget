@@ -1,12 +1,13 @@
 import { NotificationEventId } from '@power-budget/core';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, lte, max, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { HouseholdId, UserId } from '@power-budget/core';
 import type {
   ExpiringConnectionRow,
   HouseholdMemberRow,
   NotificationOutboxRow,
+  StaleConnectionRow,
 } from '../../domain/notifications/entities.js';
 import type {
   ClaimedRecipient,
@@ -118,6 +119,45 @@ export class DrizzleNotificationRepository implements NotificationRepository {
       );
 
     return rows.flatMap(this.toExpiringConnection, this);
+  }
+
+  async findStaleConnections(notSyncedSince: Date): Promise<StaleConnectionRow[]> {
+    // A run's updated_at is when it finished; last_successful_at is the data watermark, which
+    // can lie before the run.
+    const lastSuccess = this.db
+      .select({
+        connectionId: schema.syncRuns.connectionId,
+        finishedAt: max(schema.syncRuns.updatedAt).as('finished_at'),
+      })
+      .from(schema.syncRuns)
+      .where(eq(schema.syncRuns.status, 'success'))
+      .groupBy(schema.syncRuns.connectionId)
+      .as('last_success');
+
+    return this.db
+      .select({
+        connectionId: schema.bankConnections.id,
+        householdId: schema.bankConnections.householdId,
+        userId: schema.bankConnections.userId,
+        displayName: schema.users.displayName,
+        provider: schema.bankConnections.provider,
+        bankId: schema.bankConnections.bankId,
+        lastSuccessAt: lastSuccess.finishedAt,
+        emailBouncing: schema.users.emailBouncing,
+      })
+      .from(schema.bankConnections)
+      .innerJoin(schema.users, eq(schema.bankConnections.userId, schema.users.id))
+      .leftJoin(lastSuccess, eq(lastSuccess.connectionId, schema.bankConnections.id))
+      .where(
+        and(
+          eq(schema.bankConnections.status, 'active'),
+          lt(
+            sql`coalesce(${lastSuccess.finishedAt}, ${schema.bankConnections.createdAt})`,
+            notSyncedSince.toISOString(),
+          ),
+        ),
+      )
+      .orderBy(schema.bankConnections.id);
   }
 
   async setEmailBouncing(email: string): Promise<void> {

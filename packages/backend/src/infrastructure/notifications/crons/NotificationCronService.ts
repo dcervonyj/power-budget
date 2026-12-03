@@ -6,6 +6,7 @@ import {
   RunWeeklyDigestUseCase,
 } from '../../../application/notifications/use-cases/RunWeeklyDigestUseCase.js';
 import { RunReconnectRemindersUseCase } from '../../../application/notifications/use-cases/RunReconnectRemindersUseCase.js';
+import { DetectMissedSyncsUseCase } from '../../../application/notifications/use-cases/DetectMissedSyncsUseCase.js';
 import { RetryPendingOverBudgetEvaluationsUseCase } from '../../../application/notifications/use-cases/RetryPendingOverBudgetEvaluationsUseCase.js';
 import type {
   NotificationDispatchQueue,
@@ -29,6 +30,8 @@ export class NotificationCronService {
     private readonly notificationRepo: NotificationRepository,
     @Inject(BullMQNotificationDispatchQueue)
     private readonly dispatchQueue: NotificationDispatchQueue,
+    @Inject(DetectMissedSyncsUseCase)
+    private readonly detectMissedSyncs: DetectMissedSyncsUseCase,
   ) {}
 
   /** Monday 08:00 Europe/Warsaw (not server time) — enqueue weekly digest for all household members */
@@ -48,6 +51,16 @@ export class NotificationCronService {
   @Cron('0 9 * * *', { name: 'reconnect-reminders', timeZone: DEFAULT_DIGEST_TIME_ZONE })
   async runReconnectReminders(): Promise<void> {
     await this.reconnectRemindersUseCase.execute();
+    await this.relayPendingToQueue();
+  }
+
+  /**
+   * 30 minutes after each 6-hourly sync slot (UTC) — alert on active connections without a
+   * successful sync in the expected window (OPS-001), then relay the owner emails.
+   */
+  @Cron('30 */6 * * *', { name: 'missed-sync-check', timeZone: 'UTC' })
+  async runMissedSyncCheck(): Promise<void> {
+    await this.detectMissedSyncs.execute();
     await this.relayPendingToQueue();
   }
 

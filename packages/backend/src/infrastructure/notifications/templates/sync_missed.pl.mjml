@@ -1,0 +1,27 @@
+<mjml>
+  <mj-head>
+    <mj-title>Synchronizacja z bankiem nie działa</mj-title>
+    <mj-attributes>
+      <mj-all font-family="Arial, sans-serif" />
+      <mj-text font-size="16px" line-height="1.5" color="#333333" />
+    </mj-attributes>
+  </mj-head>
+  <mj-body background-color="#f4f4f4">
+    <mj-section background-color="#ffffff" padding="20px">
+      <mj-column>
+        <mj-text font-size="22px" font-weight="bold" color="#d97706">Synchronizacja z bankiem nie działa</mj-text>
+        <mj-divider border-color="#d97706" border-width="2px" />
+        <mj-text>Cześć {{name}},</mj-text>
+        <mj-text>
+          Power Budget od ponad <strong>{{windowHours}} godzin</strong> nie może zsynchronizować połączenia bankowego <strong>{{connectionName}}</strong>. Nowe transakcje nie są importowane.
+        </mj-text>
+        <mj-text>
+          Otwórz połączenie i uruchom synchronizację. Jeśli bank o to poprosi, połącz bank ponownie.
+        </mj-text>
+        <mj-text color="#888888" font-size="13px">
+          Zaloguj się do Power Budget → Ustawienia → Połączenia bankowe. Ta wiadomość przychodzi najwyżej raz dziennie, dopóki synchronizacja nie działa.
+        </mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>
