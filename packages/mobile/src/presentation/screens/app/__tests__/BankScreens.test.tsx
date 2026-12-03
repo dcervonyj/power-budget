@@ -303,7 +303,7 @@ describe('BankConnectionsScreen list stays', () => {
     http.get.mockReturnValue(ok([connection({})]));
     http.post.mockReturnValue(post.promise);
     await listScreen();
-    await fireEvent.press(await screen.findByLabelText('Refresh PKO Bank Polski'));
+    await fireEvent.press(await screen.findByLabelText('Refresh now: PKO Bank Polski'));
 
     expect(screen.queryByText('Refresh now')).toBeNull();
     expect(screen.queryAllByTestId('skeleton')).toHaveLength(0);
@@ -340,7 +340,7 @@ describe('BankConnectionsScreen statuses', () => {
     await listScreen();
 
     expect(await screen.findByText('Reconnect needed')).toBeTruthy();
-    expect(screen.getByLabelText('Reconnect PKO Bank Polski')).toBeTruthy();
+    expect(screen.getByLabelText('Reconnect: PKO Bank Polski')).toBeTruthy();
   });
 
   it('shows a consent that ends within a week as renewal due with the days left', async () => {
@@ -364,7 +364,7 @@ describe('BankConnectionsScreen statuses', () => {
     http.get.mockReturnValue(ok([connection({})]));
     await listScreen();
 
-    expect(await screen.findByLabelText('Refresh PKO Bank Polski')).toBeTruthy();
+    expect(await screen.findByLabelText('Refresh now: PKO Bank Polski')).toBeTruthy();
     expect(screen.getByRole('header', { name: 'PKO Bank Polski' })).toBeTruthy();
   });
 });

@@ -68,10 +68,10 @@ export function useBankLabels(): BankLabels {
       return text('banks.list.expires', 'Access valid until {date}', { date });
     },
     reconnectLabel(name) {
-      return text('banks.list.reconnectLabel', 'Reconnect {name}', { name });
+      return text('banks.list.reconnectLabel', 'Reconnect: {name}', { name });
     },
     refreshLabel(name) {
-      return text('banks.list.refreshLabel', 'Refresh {name}', { name });
+      return text('banks.list.refreshLabel', 'Refresh now: {name}', { name });
     },
     addCompleting() {
       return text('banks.add.completing', 'Finishing the connection…');
