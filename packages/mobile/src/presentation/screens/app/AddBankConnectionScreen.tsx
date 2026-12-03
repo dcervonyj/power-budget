@@ -40,7 +40,9 @@ const AddBankContainer = observer(function AddBankContainer({
       status={bankConnectionsStore.catalogueStatus}
       banks={bankConnectionsStore.catalogue}
       connecting={bankConnectionsStore.connecting}
+      completing={bankConnectionsStore.completing}
       outcome={bankConnectionsStore.outcome}
+      outcomeBankName={bankConnectionsStore.outcomeBankName}
       onPick={(bank) => {
         void pick(bank);
       }}

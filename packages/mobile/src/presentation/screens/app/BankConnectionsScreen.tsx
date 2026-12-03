@@ -24,15 +24,22 @@ const BankConnectionsContainer = observer(function BankConnectionsContainer({
 }): React.JSX.Element {
   useEffect(() => {
     void bankConnectionsStore.loadConnections();
+
+    // Leaving the screen closes the notice, so coming back does not show an old result again.
+    return () => {
+      bankConnectionsStore.dismissOutcome();
+    };
   }, []);
 
   return (
     <BankConnectionsView
       status={bankConnectionsStore.connectionsStatus}
       connections={bankConnectionsStore.connections}
+      now={new Date()}
       outcome={bankConnectionsStore.outcome}
+      outcomeBankName={bankConnectionsStore.outcomeBankName}
       refreshingIds={bankConnectionsStore.refreshingIds}
-      refreshFailed={bankConnectionsStore.failedRefreshId !== null}
+      refreshFailedId={bankConnectionsStore.failedRefreshId}
       onRetryRefresh={() => {
         const id = bankConnectionsStore.failedRefreshId;
         if (id !== null) {
@@ -40,6 +47,7 @@ const BankConnectionsContainer = observer(function BankConnectionsContainer({
         }
       }}
       connecting={bankConnectionsStore.connecting}
+      completing={bankConnectionsStore.completing}
       onReconnect={(row) => {
         void bankConnectionsStore.reconnect(row);
       }}

@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Text } from 'react-native';
+import { FlatList, Pressable, Text, View } from 'react-native';
 import type { Bank, LoadStatus } from '../../../../application/bank/BankConnectionsStore.js';
 import { Input } from '../../../components/Input.js';
-import { BODY_FONT, TOUCH_TARGET } from '../../../glass/controls/fonts.js';
+import { Icon } from '../../../glass/atoms/Icon.js';
+import { LABEL_FONT, BODY_FONT, TOUCH_TARGET } from '../../../glass/controls/fonts.js';
 import { GlassPanel } from '../../../glass/material/GlassPanel.js';
 import { ErrorBanner } from '../../../glass/overlays/ErrorBanner.js';
 import { SkeletonList } from '../../../glass/overlays/Skeleton.js';
-import { makeStyles } from '../../../theme/index.js';
+import { makeStyles, useGlass } from '../../../theme/index.js';
 import { matchingBanks } from './matchingBanks.js';
 import { useBankLabels } from './useBankLabels.js';
 import { OutcomeNotice } from './OutcomeNotice.js';
@@ -16,7 +17,11 @@ export interface AddBankViewProps {
   readonly status: LoadStatus;
   readonly banks: readonly Bank[];
   readonly connecting: boolean;
+  readonly completing: boolean;
   readonly outcome: ConsentOutcome | null;
+  readonly outcomeBankName: string;
+  /** Search text to start with (the gallery shows a search without a match). */
+  readonly initialSearch?: string;
   readonly onPick: (bank: Bank) => void;
   readonly onRetry: () => void;
   readonly onDismissOutcome: () => void;
@@ -24,23 +29,43 @@ export interface AddBankViewProps {
 
 const useStyles = makeStyles((glass) => ({
   page: { padding: glass.space.lg, gap: glass.space.md },
-  row: { minHeight: TOUCH_TARGET, justifyContent: 'center', padding: glass.space.md },
-  name: { color: glass.colors.fg, fontFamily: BODY_FONT, fontSize: glass.type.body.mobile },
+  header: { gap: glass.space.md },
+  separator: { height: glass.space.md },
+  row: {
+    minHeight: TOUCH_TARGET,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: glass.space.sm,
+    padding: glass.space.md,
+  },
+  rowBusy: { opacity: 0.5 },
+  name: {
+    flex: 1,
+    color: glass.colors.fg,
+    fontFamily: LABEL_FONT,
+    fontSize: glass.type.body.mobile,
+  },
+  chevron: { transform: [{ rotate: '-90deg' }] },
   note: { color: glass.colors.dim, fontFamily: BODY_FONT, fontSize: glass.type.small.mobile },
 }));
 
 /** The banks a user can connect, with a search; picking one starts the consent. */
 export function AddBankView(props: AddBankViewProps): React.JSX.Element {
   const styles = useStyles();
+  const glass = useGlass();
   const labels = useBankLabels();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(props.initialSearch ?? '');
   // Choices belong to a successful current load: after a failed reload nothing stale is offered.
   const banks = props.status === 'ready' ? matchingBanks(props.banks, search) : [];
-
-  return (
-    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
+  const header = (
+    <View style={styles.header}>
       {props.outcome === null ? null : (
-        <OutcomeNotice outcome={props.outcome} labels={labels} onDismiss={props.onDismissOutcome} />
+        <OutcomeNotice
+          outcome={props.outcome}
+          bankName={props.outcomeBankName}
+          labels={labels}
+          onDismiss={props.onDismissOutcome}
+        />
       )}
       {props.status === 'error' ? (
         <ErrorBanner message={labels.addLoadError()} onRetry={props.onRetry} />
@@ -52,27 +77,64 @@ export function AddBankView(props: AddBankViewProps): React.JSX.Element {
         </>
       ) : null}
       {props.status === 'ready' ? (
-        <Input label={labels.addSearch()} value={search} onChangeText={setSearch} />
+        <Input
+          label={labels.addSearch()}
+          placeholder={labels.addSearch()}
+          value={search}
+          onChangeText={setSearch}
+        />
       ) : null}
-      {props.connecting ? <Text style={styles.note}>{labels.addConnecting()}</Text> : null}
+      {props.connecting ? (
+        <Text style={styles.note}>
+          {props.completing ? labels.addCompleting() : labels.addConnecting()}
+        </Text>
+      ) : null}
       {props.status === 'ready' && banks.length === 0 ? (
         <Text style={styles.note}>{labels.addEmpty()}</Text>
       ) : null}
-      {banks.map((bank) => (
-        <GlassPanel key={`${bank.provider}:${bank.id}`}>
+    </View>
+  );
+
+  return (
+    <FlatList
+      contentContainerStyle={styles.page}
+      keyboardShouldPersistTaps="handled"
+      data={banks}
+      keyExtractor={keyOf}
+      ListHeaderComponent={header}
+      renderItem={({ item }) => (
+        <GlassPanel>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={labels.pick(bank.name)}
+            accessibilityLabel={labels.pick(item.name)}
+            accessibilityState={{ disabled: props.connecting }}
             disabled={props.connecting}
             onPress={() => {
-              props.onPick(bank);
+              props.onPick(item);
             }}
-            style={styles.row}
+            style={[styles.row, props.connecting && styles.rowBusy]}
           >
-            <Text style={styles.name}>{bank.name}</Text>
+            <Icon name="bank" size={ROW_ICON_SIZE} color={glass.colors.dim} />
+            <Text style={styles.name}>{item.name}</Text>
+            <View style={styles.chevron}>
+              <Icon name="chevron-down" size={ROW_ICON_SIZE} color={glass.colors.dim} />
+            </View>
           </Pressable>
         </GlassPanel>
-      ))}
-    </ScrollView>
+      )}
+      ItemSeparatorComponent={Gap}
+    />
   );
+}
+
+const ROW_ICON_SIZE = 20;
+
+function keyOf(bank: Bank): string {
+  return `${bank.provider}:${bank.id}`;
+}
+
+function Gap(): React.JSX.Element {
+  const styles = useStyles();
+
+  return <View style={styles.separator} />;
 }

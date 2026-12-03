@@ -1,10 +1,14 @@
 import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
+import { consentStateOf } from '@power-budget/shared-app';
+import type { ConsentState } from '@power-budget/shared-app';
 import type {
   BankConnectionRow,
   ConsentOutcome,
   LoadStatus,
 } from '../../../../application/bank/BankConnectionsStore.js';
+import { Icon } from '../../../glass/atoms/Icon.js';
+import type { IconName } from '../../../glass/atoms/iconPaths.js';
 import { StatusTag } from '../../../glass/atoms/StatusTag.js';
 import { BODY_FONT, LABEL_FONT } from '../../../glass/controls/fonts.js';
 import { GlassPanel } from '../../../glass/material/GlassPanel.js';
@@ -12,18 +16,21 @@ import { EmptyState } from '../../../glass/overlays/EmptyState.js';
 import { ErrorBanner } from '../../../glass/overlays/ErrorBanner.js';
 import { SkeletonList } from '../../../glass/overlays/Skeleton.js';
 import { Button } from '../../../components/Button.js';
-import { makeStyles } from '../../../theme/index.js';
+import { makeStyles, useGlass } from '../../../theme/index.js';
 import { OutcomeNotice } from './OutcomeNotice.js';
 import { useBankLabels } from './useBankLabels.js';
 
 export interface BankConnectionsViewProps {
   readonly status: LoadStatus;
   readonly connections: readonly BankConnectionRow[];
+  readonly now: Date;
   readonly outcome: ConsentOutcome | null;
+  readonly outcomeBankName: string;
   readonly refreshingIds: readonly string[];
-  readonly refreshFailed: boolean;
+  readonly refreshFailedId: string | null;
   readonly onRetryRefresh: () => void;
   readonly connecting: boolean;
+  readonly completing: boolean;
   readonly onReconnect: (row: BankConnectionRow) => void;
   readonly onRefresh: (id: string) => void;
   readonly onAdd: () => void;
@@ -34,7 +41,9 @@ export interface BankConnectionsViewProps {
 const useStyles = makeStyles((glass) => ({
   page: { padding: glass.space.lg, gap: glass.space.md },
   card: { padding: glass.space.md, gap: glass.space.xs },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: glass.space.xs },
   name: { color: glass.colors.fg, fontFamily: LABEL_FONT, fontSize: glass.type.heading.mobile },
+  status: { color: glass.colors.dim, fontFamily: BODY_FONT, fontSize: glass.type.small.mobile },
   note: { color: glass.colors.dim, fontFamily: BODY_FONT, fontSize: glass.type.small.mobile },
 }));
 
@@ -42,49 +51,63 @@ const useStyles = makeStyles((glass) => ({
 export function BankConnectionsView(props: BankConnectionsViewProps): React.JSX.Element {
   const styles = useStyles();
   const labels = useBankLabels();
+  const failedRow = props.connections.find((row) => row.id === props.refreshFailedId);
+  const empty = props.connections.length === 0;
 
   return (
     <ScrollView contentContainerStyle={styles.page} testID="bank-connections">
       {props.outcome === null ? null : (
-        <OutcomeNotice outcome={props.outcome} labels={labels} onDismiss={props.onDismissOutcome} />
+        <OutcomeNotice
+          outcome={props.outcome}
+          bankName={props.outcomeBankName}
+          labels={labels}
+          onDismiss={props.onDismissOutcome}
+        />
       )}
-      {props.refreshFailed ? (
-        <ErrorBanner message={labels.refreshError()} onRetry={props.onRetryRefresh} />
-      ) : null}
+      {failedRow === undefined ? null : (
+        <ErrorBanner message={labels.refreshError(failedRow.name)} onRetry={props.onRetryRefresh} />
+      )}
       {props.status === 'error' ? (
         <ErrorBanner message={labels.loadError()} onRetry={props.onRetry} />
       ) : null}
-      {props.status === 'loading' || props.status === 'idle' ? <SkeletonList /> : null}
-      {props.status === 'ready' && props.connections.length === 0 ? (
+      {empty && (props.status === 'loading' || props.status === 'idle') ? <SkeletonList /> : null}
+      {empty && props.status === 'ready' ? (
         <EmptyState
           title={labels.emptyTitle()}
           subtitle={labels.emptySubtitle()}
-          action={{ label: labels.add(), onPress: props.onAdd }}
+          action={{ label: labels.emptyAction(), onPress: props.onAdd }}
         />
       ) : null}
-      {props.status === 'ready' && props.connections.length > 0 ? (
+      {empty ? null : (
         <>
+          {props.connecting ? (
+            <Text style={styles.status}>
+              {props.completing ? labels.addCompleting() : labels.addConnecting()}
+            </Text>
+          ) : null}
           {props.connections.map((row) => (
             <ConnectionCard
               key={row.id}
               row={row}
+              now={props.now}
               refreshing={props.refreshingIds.includes(row.id)}
               busy={props.connecting}
               onReconnect={props.onReconnect}
               onRefresh={props.onRefresh}
             />
           ))}
-          <Button variant="primary" onPress={props.onAdd}>
+          <Button variant="primary" disabled={props.connecting} onPress={props.onAdd}>
             {labels.add()}
           </Button>
         </>
-      ) : null}
+      )}
     </ScrollView>
   );
 }
 
 interface ConnectionCardProps {
   readonly row: BankConnectionRow;
+  readonly now: Date;
   readonly refreshing: boolean;
   readonly busy: boolean;
   readonly onReconnect: (row: BankConnectionRow) => void;
@@ -94,32 +117,31 @@ interface ConnectionCardProps {
 function ConnectionCard(props: ConnectionCardProps): React.JSX.Element {
   const { row } = props;
   const styles = useStyles();
+  const glass = useGlass();
   const labels = useBankLabels();
+  const state = consentStateOf(row, props.now);
+  const consent = labels.consent(state, row.expiresAt);
+  const needsReconnect = state.kind !== 'active' && state.kind !== 'disconnected';
 
   return (
     <GlassPanel>
       <View style={styles.card}>
-        <Text style={styles.name}>{row.name}</Text>
+        <View style={styles.identity}>
+          <Icon name="bank" size={BANK_ICON_SIZE} color={glass.colors.dim} />
+          <Text accessibilityRole="header" style={styles.name}>
+            {row.name}
+          </Text>
+        </View>
         <StatusTag
-          kind={row.status === 'active' ? 'ok' : 'over'}
-          label={labels.status(row.status)}
+          kind={tagKindOf(state)}
+          icon={tagIconOf(state)}
+          label={labels.status(state.kind)}
         />
-        {row.expiresAt === null ? null : (
-          <Text style={styles.note}>{labels.expires(row.expiresAt)}</Text>
-        )}
-        {row.status === 'active' ? (
-          <Button
-            variant="secondary"
-            disabled={props.refreshing}
-            onPress={() => {
-              props.onRefresh(row.id);
-            }}
-          >
-            {props.refreshing ? labels.refreshing() : labels.refresh()}
-          </Button>
-        ) : (
+        {consent === null ? null : <Text style={styles.note}>{consent}</Text>}
+        {needsReconnect ? (
           <Button
             variant="primary"
+            accessibilityLabel={labels.reconnectLabel(row.name)}
             disabled={props.busy}
             onPress={() => {
               props.onReconnect(row);
@@ -127,8 +149,51 @@ function ConnectionCard(props: ConnectionCardProps): React.JSX.Element {
           >
             {labels.reconnect()}
           </Button>
+        ) : null}
+        {state.kind === 'disconnected' ? null : (
+          <Button
+            variant="secondary"
+            accessibilityLabel={labels.refreshLabel(row.name)}
+            loading={props.refreshing}
+            disabled={props.busy}
+            onPress={() => {
+              props.onRefresh(row.id);
+            }}
+          >
+            {labels.refresh()}
+          </Button>
         )}
       </View>
     </GlassPanel>
   );
+}
+
+const BANK_ICON_SIZE = 24;
+
+function tagKindOf(state: ConsentState): 'ok' | 'over' | 'neutral' {
+  switch (state.kind) {
+    case 'active':
+      return 'ok';
+    case 'disconnected':
+      return 'neutral';
+    case 'expiring':
+    case 'expired':
+    case 'reconnect':
+      return 'over';
+  }
+}
+
+function tagIconOf(state: ConsentState): IconName {
+  switch (state.kind) {
+    case 'active':
+      return 'check';
+    case 'expiring':
+      return 'clock';
+    case 'expired':
+      return 'link-off';
+    case 'reconnect':
+      return 'warning';
+    case 'disconnected':
+      return 'lock';
+  }
 }
