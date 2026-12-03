@@ -89,6 +89,11 @@ export interface PlanActivityQuery {
   readonly householdId: HouseholdId;
   /** Inclusive range on the booking date. */
   readonly period: PlanPeriod;
+  /**
+   * ACC-001: transactions of a personal account are loaded only for this user (its owner).
+   * Null for shared numbers (household plans, household emails): no personal account counts.
+   */
+  readonly personalAccountsOf: UserId | null;
 }
 
 /** Household transactions of a period with what the core functions need to count them. */
@@ -153,6 +158,8 @@ export interface UnplannedTransactionQuery {
   readonly householdId: HouseholdId;
   /** Only this user's own transactions are listed (accounts are private to their owner). */
   readonly ownerUserId: UserId;
+  /** ACC-001: false for a shared (household) plan, whose totals leave personal accounts out. */
+  readonly includePersonalAccounts: boolean;
   readonly periodStart: IsoDate;
   readonly periodEnd: IsoDate;
   readonly direction: 'income' | 'expense';

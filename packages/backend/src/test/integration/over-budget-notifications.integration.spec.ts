@@ -58,6 +58,8 @@ import { PlanActualsService } from '../../application/plans/PlanActualsService.j
 import { PlanFxRatesLoader } from '../../application/plans/plan-fx-rates.js';
 import { noopOverBudgetEvaluator } from '../doubles/NoopOverBudgetEvaluator.js';
 import type { AuditLogPort } from '../../domain/plans/ports.js';
+import { SetAccountPersonalUseCase } from '../../application/bank/use-cases/SetAccountPersonalUseCase.js';
+import { DrizzleAccountRepository } from '../../infrastructure/bank/DrizzleAccountRepository.js';
 import type { RawTransaction } from '../../domain/bank/entities.js';
 import { InMemoryEmailChannel } from '../doubles/InMemoryEmailChannel.js';
 import { getDb, getPool, resetState, startContainers, stopContainers } from './setup.js';
@@ -97,6 +99,7 @@ let mapUseCase: MapTransactionUseCase;
 let bulkMap: BulkMapTransactionsUseCase;
 let updateItem: UpdatePlannedItemUseCase;
 let controlMap: MapTransactionUseCase;
+let setAccountPersonal: SetAccountPersonalUseCase;
 
 function asHousehold<T>(fn: () => Promise<T>): Promise<T> {
   return runInDbScope({ kind: 'household', householdId: F.householdId, userId: F.ann }, fn);
@@ -302,6 +305,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
       },
     );
     saveSettings = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, evaluator);
+    setAccountPersonal = new SetAccountPersonalUseCase(new DrizzleAccountRepository(db), evaluator);
     saveWithFailingCheck = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, {
       ...evaluator,
       evaluateHousehold: async () => false,
@@ -676,6 +680,32 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     expect(mails[0]?.html).toContain('Budget alert: 1% of plan reached');
     expect(mails[0]?.html).not.toContain('almost used');
     expect(mails[1]?.html).toContain('has reached 120% of the planned amount');
+  });
+
+  it('ACC-001: a personal account sends no household email, still emails its owner for a personal plan, and sharing it again sends the household email', async () => {
+    async function setPersonal(isPersonal: boolean): Promise<void> {
+      await asHousehold(() =>
+        setAccountPersonal.execute({
+          userId: F.ann,
+          householdId: F.householdId,
+          accountId: F.accountId,
+          isPersonal,
+        }),
+      );
+    }
+    await setPersonal(true);
+
+    await bulkMapAs(await ingestRow('2026-11-03', 'h-1', 900), F.novHouseholdRent);
+    expect(await dispatchPending()).toHaveLength(0);
+
+    await mapTo(await ingestRow('2026-11-04', 'p-1', 900), F.novPersonalGroceries);
+    expect((await dispatchPending()).map((mail) => mail.to)).toEqual([`ann-${F.ann}@example.com`]);
+
+    await setPersonal(false);
+    const sent = await dispatchPending();
+    expect(sent.map((mail) => mail.to).sort()).toEqual(
+      [`ann-${F.ann}@example.com`, `ann-${F.ann}@example.com`, `bob-${F.bob}@example.com`].sort(),
+    );
   });
 
   it('positive control: without the evaluator wiring no email is queued', async () => {

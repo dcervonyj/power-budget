@@ -295,6 +295,9 @@ export const bankAccounts = pgTable(
       .references(() => bankConnections.id),
     externalId: varchar('external_id', { length: 255 }),
     name: varchar('name', { length: 255 }).notNull(),
+    // ACC-001: a personal account stays out of shared totals, shared plan actuals and household
+    // emails; only its owner sees its transactions and amounts.
+    isPersonal: boolean('is_personal').notNull().default(false),
     iban: varchar('iban', { length: 34 }),
     currency: char('currency', { length: 3 }).notNull(),
     // BNK-006: null = the balance was never fetched (unknown, never shown as 0).

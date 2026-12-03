@@ -1,5 +1,5 @@
 import { Inject } from '@nestjs/common';
-import { and, eq, gte, inArray, lte, notInArray, or } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte, ne, notInArray, or } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import {
   BankAccountId,
@@ -51,6 +51,9 @@ export class DrizzlePlanActivityReader implements PlanActivityReader {
       notInArray(schema.transactions.status, [...UNCOUNTED_TRANSACTION_STATUSES]),
       // A row in a currency the app does not support is never counted (and never throws).
       inArray(schema.transactions.currency, SUPPORTED_CURRENCY_CODES),
+      // ACC-001: a personal account never leaves the database for anyone but its owner, so
+      // its mappings and totals cannot leak through a shared aggregate.
+      notInArray(schema.transactions.accountId, this.hiddenPersonalAccounts(query)),
     );
     const periodTxIds = this.db
       .select({ id: schema.transactions.id })
@@ -96,6 +99,22 @@ export class DrizzlePlanActivityReader implements PlanActivityReader {
       mappings: mappingRows.map((row) => this.toMapping(row, query.householdId)),
       transfers: transferRows.map((row) => this.toTransfer(row)),
     };
+  }
+
+  /** Personal accounts of the household, except those of `personalAccountsOf` (their owner). */
+  private hiddenPersonalAccounts(query: PlanActivityQuery) {
+    return this.db
+      .select({ id: schema.bankAccounts.id })
+      .from(schema.bankAccounts)
+      .where(
+        and(
+          eq(schema.bankAccounts.householdId, query.householdId),
+          eq(schema.bankAccounts.isPersonal, true),
+          query.personalAccountsOf === null
+            ? undefined
+            : ne(schema.bankAccounts.ownerUserId, query.personalAccountsOf),
+        ),
+      );
   }
 
   private toTransaction(row: TransactionRow): Transaction {

@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import type { UserId } from '@power-budget/core';
+import type { BankAccountId, UserId } from '@power-budget/core';
 import type { Account, ManualAccount, NewManualAccount } from '../../domain/bank/entities.js';
 import type { AccountRepository, HouseholdScope } from '../../domain/bank/ports.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
@@ -46,6 +46,28 @@ export class DrizzleAccountRepository implements AccountRepository {
     return this.toManualAccount(insertedRow(rows, 'manual account'));
   }
 
+  async setPersonal(
+    accountId: BankAccountId,
+    ownerUserId: UserId,
+    isPersonal: boolean,
+    scope: HouseholdScope,
+  ): Promise<Account | null> {
+    const rows = await this.db
+      .update(schema.bankAccounts)
+      .set({ isPersonal })
+      .where(
+        and(
+          eq(schema.bankAccounts.id, accountId),
+          eq(schema.bankAccounts.householdId, scope.householdId),
+          eq(schema.bankAccounts.ownerUserId, ownerUserId),
+        ),
+      )
+      .returning();
+    const row = rows[0];
+
+    return row === undefined ? null : this.toAccount(row);
+  }
+
   private toAccount(row: schema.SelectBankAccount): Account {
     if (row.kind === 'bank' && row.connectionId !== null) {
       return {
@@ -71,6 +93,7 @@ export class DrizzleAccountRepository implements AccountRepository {
       kind: 'manual',
       name: row.name,
       currency: currencyOf(row.currency),
+      isPersonal: row.isPersonal,
       createdAt: row.createdAt,
     };
   }

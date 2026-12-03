@@ -232,6 +232,13 @@
       "when": 1796237376476,
       "tag": "0032_bnk-006_sync_lock_needs_attended",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796261356979,
+      "tag": "0034_acc-001_personal_account",
+      "breakpoints": true
     }
   ]
 }

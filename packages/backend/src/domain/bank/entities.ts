@@ -96,6 +96,11 @@ interface AccountBase {
   readonly ownerUserId: UserId;
   readonly name: string;
   readonly currency: CurrencyCode;
+  /**
+   * ACC-001: a personal account stays out of shared household totals, shared plan actuals and
+   * household emails; its owner still sees it in their own views.
+   */
+  readonly isPersonal: boolean;
   readonly createdAt: Date;
 }
 

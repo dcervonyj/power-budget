@@ -15,6 +15,7 @@ import type {
   CategoryRepository,
 } from '../../../domain/categories/ports.js';
 import type { PlannedItem } from '../../../domain/plans/entities.js';
+import { PlanAccess } from '../../../domain/plans/plan-access.js';
 import type {
   HouseholdDashboardData,
   HouseholdScope,
@@ -60,7 +61,11 @@ export class GetHouseholdDashboardUseCase {
     const scope: HouseholdScope = { householdId: input.householdId };
     const [items, activity, categories, privacy, rates] = await Promise.all([
       this.itemRepo.listByPlan(plan.id, scope),
-      this.activityReader.read({ householdId: input.householdId, period: plan.period }),
+      this.activityReader.read({
+        householdId: input.householdId,
+        period: plan.period,
+        personalAccountsOf: PlanAccess.personalAccountsCountedIn(plan),
+      }),
       this.categoryRepo.list(scope, { includeArchived: true }),
       this.privacyRepo.listByHousehold(scope),
       this.fxRates.load(plan, input.asOf),

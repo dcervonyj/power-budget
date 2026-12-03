@@ -13,6 +13,7 @@ import type {
   PlanActualsReader,
   PlannedItemRepository,
 } from '../../domain/plans/ports.js';
+import { PlanAccess } from '../../domain/plans/plan-access.js';
 import type { PlanFxRatesLoader } from './plan-fx-rates.js';
 
 /**
@@ -32,7 +33,11 @@ export class PlanActualsService implements PlanActualsReader {
     const scope = { householdId: plan.householdId };
     const [items, activity, rates] = await Promise.all([
       this.itemRepo.listByPlan(plan.id, scope),
-      this.activityReader.read({ householdId: plan.householdId, period: plan.period }),
+      this.activityReader.read({
+        householdId: plan.householdId,
+        period: plan.period,
+        personalAccountsOf: PlanAccess.personalAccountsCountedIn(plan),
+      }),
       this.fxRates.load(plan, asOf),
     ]);
     const asOfDate = IsoDate.of(asOf.toISOString().slice(0, 10));
@@ -67,7 +72,9 @@ export class PlanActualsService implements PlanActualsReader {
   /**
    * A household plan counts every member's transactions (totals only, no
    * descriptions leave this function). A personal plan counts its owner's
-   * transactions, plus any transaction mapped to one of its items.
+   * transactions, plus any transaction mapped to one of its items. Personal
+   * accounts (ACC-001) are already left out by the reader: they count only in
+   * their owner's personal plans.
    */
   private transactionsOf(
     plan: Plan,

@@ -55,11 +55,38 @@ describe('GetUnplannedTransactionsUseCase', () => {
     expect(reader.list).toHaveBeenCalledWith({
       householdId: HH,
       ownerUserId: ANN,
+      // ACC-001: PLAN_ROW is a household plan.
+      includePersonalAccounts: false,
       periodStart: '2026-10-01',
       periodEnd: '2026-10-31',
       direction: 'expense',
       cursor: 'abc',
       limit: 20,
+    });
+  });
+
+  it("includes the caller's personal accounts for the caller's own personal plan (ACC-001)", async () => {
+    const plans = createMock<PlanRepository>();
+    plans.findById.mockResolvedValue({ ...PLAN_ROW, type: 'personal', ownerUserId: ANN });
+    const reader = createMock<UnplannedTransactionReader>();
+    reader.list.mockResolvedValue({ items: [], nextCursor: null });
+
+    await new GetUnplannedTransactionsUseCase(plans, reader).execute({
+      planId: PLAN,
+      householdId: HH,
+      userId: ANN,
+      direction: 'income',
+    });
+
+    expect(reader.list).toHaveBeenCalledWith({
+      householdId: HH,
+      ownerUserId: ANN,
+      includePersonalAccounts: true,
+      periodStart: '2026-10-01',
+      periodEnd: '2026-10-31',
+      direction: 'income',
+      cursor: undefined,
+      limit: UNPLANNED_DEFAULT_LIMIT,
     });
   });
 

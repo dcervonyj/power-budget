@@ -250,6 +250,47 @@ describe('Integration: drizzle migrations and DB roles (CLN-018)', () => {
     }
   });
 
+  it('acc-001 adds bank_accounts.is_personal: existing accounts stay shared, NULL is refused (ACC-001)', async () => {
+    const pool = await createDatabase(`acc001_${SUFFIX}`);
+    const entry = fullJournal().entries.find((e) => e.tag.endsWith('acc-001_personal_account'));
+    expect(entry).toBeDefined();
+    const ids = {
+      user: '01900000-0000-7000-8000-000000000301',
+      household: '01900000-0000-7000-8000-000000000302',
+      account: '01900000-0000-7000-8000-000000000303',
+    };
+    await migrate(drizzle(pool), { migrationsFolder: folderUpTo(entry!.idx - 1) });
+    const client = await pool.connect();
+    try {
+      await client.query("SELECT set_config('app.rls_bypass', 'on', false)");
+      await client.query(`INSERT INTO users (id, email) VALUES ($1, 'acc@example.com')`, [
+        ids.user,
+      ]);
+      await client.query(
+        `INSERT INTO households (id, name, base_currency) VALUES ($1, 'h', 'PLN')`,
+        [ids.household],
+      );
+      await client.query(
+        `INSERT INTO bank_accounts (id, household_id, owner_user_id, kind, name, currency)
+         VALUES ($1, $2, $3, 'manual', 'Cash', 'PLN')`,
+        [ids.account, ids.household, ids.user],
+      );
+
+      await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS });
+
+      const { rows } = await client.query<{ is_personal: boolean }>(
+        'SELECT is_personal FROM bank_accounts WHERE id = $1',
+        [ids.account],
+      );
+      expect(rows).toEqual([{ is_personal: false }]);
+      await expect(
+        client.query('UPDATE bank_accounts SET is_personal = NULL WHERE id = $1', [ids.account]),
+      ).rejects.toMatchObject({ code: '23502' });
+    } finally {
+      client.release();
+    }
+  });
+
   it('0016 enforces identification_hash uniqueness per household (BNK-003)', async () => {
     const pool = await createDatabase(`bnk003_${SUFFIX}`);
     await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS });
