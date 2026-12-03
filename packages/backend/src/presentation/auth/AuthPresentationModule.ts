@@ -139,7 +139,11 @@ import { DrizzleUserProfileRepository } from '../../infrastructure/auth/DrizzleU
         new GoogleSigninChallengeUseCase(config.googleClientId, nonceStore),
     },
     // Google's signing keys; integration tests replace it with a local key set.
-    { provide: GOOGLE_JWKS, useFactory: googleRemoteKeys },
+    {
+      provide: GOOGLE_JWKS,
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig) => googleRemoteKeys(config.googleJwksUrl),
+    },
     {
       provide: LoginWithGoogleUseCase,
       inject: [

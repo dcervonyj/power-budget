@@ -4,7 +4,6 @@ import { InvalidCredentialsError } from '../../domain/auth/errors.js';
 
 /** Nest token for the key resolver, so tests can swap in a local key set. */
 export const GOOGLE_JWKS = Symbol('GOOGLE_JWKS');
-export const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 /** Google documents both spellings of the issuer. */
 export const GOOGLE_ISSUERS: readonly string[] = [
   'https://accounts.google.com',
@@ -14,8 +13,8 @@ export const GOOGLE_ISSUERS: readonly string[] = [
 const CLOCK_TOLERANCE_SECONDS = 5;
 
 /** The Google signing keys, fetched over HTTPS and cached by jose (honours Cache-Control). */
-export function googleRemoteKeys(): JWTVerifyGetKey {
-  return createRemoteJWKSet(new URL(GOOGLE_JWKS_URL));
+export function googleRemoteKeys(jwksUrl: string): JWTVerifyGetKey {
+  return createRemoteJWKSet(new URL(jwksUrl));
 }
 
 /**

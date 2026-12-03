@@ -12,26 +12,6 @@ const HEADERS_FILE = new URL('../dist/_headers', import.meta.url);
 const API_ORIGIN = new URL(STACK.apiUrl).origin;
 const GOOGLE_GSI = 'https://accounts.google.com/gsi/';
 const MOCK_BANK_ORIGIN = 'https://mock.gocardless.test';
-const STUB_GOOGLE_CREDENTIAL = 'stub-google-id-token';
-const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
-
-/** GET /auth/google/config and POST /auth/google/nonce of an API with Google sign-in on. */
-async function answerGoogleChallenge(route: Route): Promise<void> {
-  if (route.request().method() === 'OPTIONS') {
-    await route.fulfill({ status: 204, headers: CORS });
-
-    return;
-  }
-  const body = route.request().url().endsWith('/config')
-    ? { enabled: true, clientId: '000000000000-e2e.apps.googleusercontent.com' }
-    : { nonce: 'e2e-nonce-0123456789abcdef' };
-  await route.fulfill({
-    status: 200,
-    headers: CORS,
-    contentType: 'application/json',
-    body: JSON.stringify(body),
-  });
-}
 
 /** The `/*` block of a Cloudflare Pages `_headers` file as lower-case name and value pairs. */
 async function readPagesHeaders(): Promise<Array<[string, string]>> {
@@ -81,8 +61,10 @@ async function answerAsMockBank(route: Route): Promise<void> {
 }
 
 /**
- * Stands in for Google Identity Services at its real URL: the button hands the page a
- * credential the way Google does after the user picks an account.
+ * Stands in for Google Identity Services at its real URL: the button hands the page an ID token
+ * the way Google does after the user picks an account. The token comes from the page's
+ * `__e2eGoogleCredential` binding (a call outside the page, so the policy's connect-src is not
+ * widened): it is signed by the fake Google of the e2e stack, whose key set the backend trusts.
  */
 const STUB_GIS_SCRIPT = `
 window.google = { accounts: { id: {
@@ -93,12 +75,30 @@ window.google = { accounts: { id: {
     button.type = 'button';
     button.textContent = 'Continue with Google';
     button.addEventListener('click', function () {
-      self.options.callback({ credential: '${STUB_GOOGLE_CREDENTIAL}' });
+      window.__e2eGoogleCredential(self.options.client_id, self.options.nonce).then(function (credential) {
+        self.options.callback({ credential: credential });
+      });
     });
     parent.appendChild(button);
   },
 } } };
 `;
+
+/** An ID token for `email`, signed by the fake Google that the backend takes its keys from. */
+async function signGoogleIdToken(
+  request: APIRequestContext,
+  clientId: string,
+  nonce: string,
+  email: string,
+): Promise<string> {
+  // One Google subject per e-mail: the account is found by subject first.
+  const query = new URLSearchParams({ aud: clientId, nonce, email, sub: `e2e-${email}` });
+  const response = await request.get(`${STACK.fakeGoogleUrl}/__e2e/id-token?${query.toString()}`);
+  expect(response.ok(), 'the fake Google of the e2e stack must be running').toBe(true);
+  const body: { idToken: string } = await response.json();
+
+  return body.idToken;
+}
 
 test.describe('security headers of the served build', () => {
   test('sends the headers of dist/_headers on pages, deep links and assets', async ({
@@ -300,7 +300,6 @@ test.describe('journeys under the production policy', () => {
   // client id inside its own frame, after the policy has let the script, stylesheet and frame
   // through.
   test('renders the real Google sign-in button', async ({ page }) => {
-    await page.route(`${STACK.apiUrl}/auth/google/**`, answerGoogleChallenge);
     const script = page.waitForResponse(`${GOOGLE_GSI}client`);
     const style = page.waitForResponse(`${GOOGLE_GSI}style`);
     const frame = page.waitForRequest((request) => request.url().startsWith(`${GOOGLE_GSI}button`));
@@ -321,41 +320,62 @@ test.describe('journeys under the production policy', () => {
     await expect(page.getByRole('button', { name: 'Log in' })).toBeEnabled();
   });
 
-  // The whole sign-in on the page under the policy: script from Google's URL, the credential
-  // callback, POST /auth/google to the API, the session and the dashboard. Google's part (the
-  // account chooser and the signed token) cannot run without a real Google account, so the
-  // script is the stub above and the API answer to its token is a real session of the e2e
-  // backend; the server-side token check has its own backend tests.
-  test('completes a Google sign-in and lands on the dashboard', async ({ page, request }) => {
-    const tokens = await new BackendApi(request).register(uniqueEmail('csp-google'));
-    const signIns: unknown[] = [];
+  // The whole sign-in under the policy, against the real API: Google's script is served at its
+  // real URL by a stub (the real account chooser needs a Google account), the page asks the API
+  // for a nonce, the button returns an ID token signed with the key the backend fetched from the
+  // fake Google (GOOGLE_JWKS_URL), POST /auth/google verifies it for real (signature, issuer,
+  // audience, nonce), and the session opens the dashboard. Fails, never skips, when the fake
+  // Google is not running.
+  test('completes a Google sign-in against the API and opens the signed-in app', async ({
+    page,
+    request,
+  }) => {
+    const email = uniqueEmail('csp-google');
+    await page.exposeFunction(
+      '__e2eGoogleCredential',
+      (clientId: string, nonce: string): Promise<string> =>
+        signGoogleIdToken(request, clientId, nonce, email),
+    );
     await page.route(`${GOOGLE_GSI}client`, (route) =>
       route.fulfill({ status: 200, contentType: 'text/javascript', body: STUB_GIS_SCRIPT }),
     );
-    await page.route(`${STACK.apiUrl}/auth/google/**`, answerGoogleChallenge);
-    await page.route(`${STACK.apiUrl}/auth/google`, async (route) => {
-      if (route.request().method() === 'OPTIONS') {
-        await route.fulfill({ status: 204, headers: CORS });
-
-        return;
-      }
-      signIns.push(route.request().postDataJSON());
-      await route.fulfill({
-        status: 200,
-        headers: CORS,
-        contentType: 'application/json',
-        body: JSON.stringify(tokens),
-      });
-    });
+    const signIn = page.waitForResponse(
+      (response) =>
+        response.url() === `${STACK.apiUrl}/auth/google` && response.request().method() === 'POST',
+    );
 
     await page.goto('/login');
     await page.getByTestId('google-signin').getByRole('button').click();
 
+    expect((await signIn).status()).toBe(201);
     await expect(page).toHaveURL(/\/dashboard$/);
-    await expect(page.getByText('No active budget plan')).toBeVisible();
-    expect(signIns).toEqual([{ idToken: STUB_GOOGLE_CREDENTIAL }]);
-    expect(await page.evaluate(() => localStorage.getItem('pb_access_token'))).toBe(
-      tokens.accessToken,
+    // A new Google account is a new user: the dashboard route opens its onboarding.
+    await expect(page.getByRole('heading', { name: 'Choose your language' })).toBeVisible();
+    const accessToken = await page.evaluate(() => localStorage.getItem('pb_access_token'));
+    expect(accessToken).toBeTruthy();
+    const me = await request.get(`${STACK.apiUrl}/users/me`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(me.status()).toBe(200);
+    expect(await me.json()).toMatchObject({ email });
+  });
+
+  test('refuses a Google token the backend does not trust and stays on the login page', async ({
+    page,
+  }) => {
+    await page.exposeFunction('__e2eGoogleCredential', (): string => 'not.a.signed-token');
+    await page.route(`${GOOGLE_GSI}client`, (route) =>
+      route.fulfill({ status: 200, contentType: 'text/javascript', body: STUB_GIS_SCRIPT }),
     );
+    const signIn = page.waitForResponse(
+      (response) =>
+        response.url() === `${STACK.apiUrl}/auth/google` && response.request().method() === 'POST',
+    );
+
+    await page.goto('/login');
+    await page.getByTestId('google-signin').getByRole('button').click();
+
+    expect((await signIn).status()).toBe(401);
+    await expect(page).toHaveURL(/\/login$/);
   });
 });

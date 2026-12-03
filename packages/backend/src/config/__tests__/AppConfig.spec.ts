@@ -36,6 +36,7 @@ describe('parseAppConfig', () => {
       jwtSecret: JWT,
       gocardlessSecretId: '',
       googleClientId: null,
+      googleJwksUrl: 'https://www.googleapis.com/oauth2/v3/certs',
       sentryDsn: null,
     });
   });
@@ -248,6 +249,21 @@ describe('parseAppConfig', () => {
     ).toBeNull();
     expect(problemsOf({ ...VALID, GOOGLE_OAUTH_CLIENT_ID: 'not-a-client-id' }, 'api')).toContain(
       'GOOGLE_OAUTH_CLIENT_ID must look like',
+    );
+  });
+
+  it('keeps Google as the key source by default, accepts another one outside production only', () => {
+    const jwks = 'http://localhost:3902/jwks';
+
+    expect(parseAppConfig(VALID, 'api').googleJwksUrl).toBe(
+      'https://www.googleapis.com/oauth2/v3/certs',
+    );
+    expect(parseAppConfig({ ...VALID, GOOGLE_JWKS_URL: jwks }, 'api').googleJwksUrl).toBe(jwks);
+    expect(
+      problemsOf({ ...VALID, NODE_ENV: 'production', GOOGLE_JWKS_URL: jwks }, 'api'),
+    ).toContain('GOOGLE_JWKS_URL must not be set in production');
+    expect(problemsOf({ ...VALID, GOOGLE_JWKS_URL: 'ftp://x/jwks' }, 'api')).toContain(
+      'GOOGLE_JWKS_URL must use one of the schemes',
     );
   });
 });
