@@ -49,7 +49,7 @@ export interface NotificationOutbox {
 export interface NotificationRepository {
   findById(id: NotificationEventId): Promise<NotificationOutboxRow | null>;
   findPendingBatch(limit: number): Promise<NotificationOutboxRow[]>;
-  /** See {@link PendingOverBudgetEmails.withHouseholdLock}: the dispatcher holds it while it sends. */
+  /** See the per-household notification lock: the dispatcher, the over-budget check and the personal toggle take it. */
   withHouseholdLock<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T>;
   /**
    * Claims a pending row (sent_at and failed_at unset) in one short transaction:
@@ -66,22 +66,6 @@ export interface NotificationRepository {
   findUserById(
     userId: UserId,
   ): Promise<{ email: string; displayName: string; locale: string; emailBouncing: boolean } | null>;
-}
-
-/**
- * Drops the over-budget emails of a household that are queued but not sent. Their text
- * carries amounts computed before the change that triggered the drop (ACC-001: marking an
- * account personal), so they must not reach the other members; the re-check queues new ones.
- */
-export interface PendingOverBudgetEmails {
-  /**
-   * Runs `work` while one per-household lock is held (released when `work` settles, also on
-   * failure). The dispatcher sends an over-budget email under it and the personal-account
-   * toggle changes the flag and discards queued emails under it, so the two never interleave:
-   * a toggle either waits for a send in flight, or the dispatcher finds the row discarded.
-   */
-  withHouseholdLock<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T>;
-  discardForHousehold(householdId: HouseholdId): Promise<void>;
 }
 
 /** Schedules the delivery of one outbox row (BullMQ in production). */

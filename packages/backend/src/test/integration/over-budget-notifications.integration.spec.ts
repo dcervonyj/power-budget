@@ -62,6 +62,12 @@ import { PlanFxRatesLoader } from '../../application/plans/plan-fx-rates.js';
 import { noopOverBudgetEvaluator } from '../doubles/NoopOverBudgetEvaluator.js';
 import type { AuditLogPort } from '../../domain/plans/ports.js';
 import { SetAccountPersonalUseCase } from '../../application/bank/use-cases/SetAccountPersonalUseCase.js';
+import { sql } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import {
+  withHouseholdNotifyLock,
+  type HouseholdTx,
+} from '../../infrastructure/database/householdNotifyLock.js';
 import { DrizzleAccountRepository } from '../../infrastructure/bank/DrizzleAccountRepository.js';
 import type { RawTransaction } from '../../domain/bank/entities.js';
 import { InMemoryEmailChannel } from '../doubles/InMemoryEmailChannel.js';
@@ -134,6 +140,19 @@ class GatedEmailChannel implements EmailChannel {
 }
 
 /** The same repository with the household lock turned into a no-op: the positive control of the lock tests. */
+class UnlockedAccountRepository extends DrizzleAccountRepository {
+  constructor(private readonly own: NodePgDatabase<typeof schema>) {
+    super(own);
+  }
+
+  protected override lockHousehold<T>(
+    _householdId: HouseholdId,
+    work: (tx: HouseholdTx) => Promise<T>,
+  ): Promise<T> {
+    return this.own.transaction(work);
+  }
+}
+
 class UnlockedNotificationRepository extends DrizzleNotificationRepository {
   override async withHouseholdLock<T>(
     _householdId: HouseholdId,
@@ -149,6 +168,7 @@ function pause(ms: number): Promise<void> {
 
 let fixtures: Pool;
 let appPool: Pool;
+let appDatabaseUrl: string;
 let F: Fixture;
 let email: InMemoryEmailChannel;
 let processor: DispatchNotificationProcessor;
@@ -159,7 +179,9 @@ let bulkMap: BulkMapTransactionsUseCase;
 let updateItem: UpdatePlannedItemUseCase;
 let controlMap: MapTransactionUseCase;
 let setAccountPersonal: SetAccountPersonalUseCase;
-let buildToggle: (repo: DrizzleNotificationRepository) => SetAccountPersonalUseCase;
+let buildToggle: (repo: DrizzleAccountRepository) => SetAccountPersonalUseCase;
+let accountRepo: DrizzleAccountRepository;
+let unlockedAccountRepo: UnlockedAccountRepository;
 let unlockedRepo: UnlockedNotificationRepository;
 let realEnqueue: EnqueueNotificationUseCase;
 let buildEvaluator: (
@@ -348,6 +370,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
   beforeAll(async () => {
     const containers = await startContainers();
     fixtures = getPool();
+    appDatabaseUrl = containers.appDatabaseUrl;
     appPool = ScopedPool.create({ connectionString: containers.appDatabaseUrl, max: 1 }, null);
     const db = drizzle(appPool, { schema });
     const adminDb = getDb();
@@ -388,9 +411,10 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
       );
     const evaluator = buildEvaluator(notificationRepo, new OverBudgetDetectorUseCase(realEnqueue));
     saveSettings = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, evaluator);
-    buildToggle = (repo) =>
-      new SetAccountPersonalUseCase(new DrizzleAccountRepository(db), repo, evaluator);
-    setAccountPersonal = buildToggle(notificationRepo);
+    buildToggle = (repo) => new SetAccountPersonalUseCase(repo, evaluator);
+    accountRepo = new DrizzleAccountRepository(db);
+    setAccountPersonal = buildToggle(accountRepo);
+    unlockedAccountRepo = new UnlockedAccountRepository(db);
     unlockedRepo = new UnlockedNotificationRepository(adminDb);
     saveWithFailingCheck = new UpdateHouseholdNotificationSettingsUseCase(thresholdRepo, access, {
       ...evaluator,
@@ -821,30 +845,31 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
   }
 
   async function toggleWhileSending(
-    repo: DrizzleNotificationRepository,
+    accountRepo: DrizzleAccountRepository,
   ): Promise<{ toggledWhileSending: boolean; delivered: number }> {
     await bulkMapAs(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent);
     const gate = new GatedEmailChannel();
     const sender = new DispatchNotificationProcessor(
-      repo,
+      notificationRepo,
       gate,
       new MjmlTemplateRenderer(TEMPLATE_DIR),
     );
     const dispatch = sender.process(await firstPendingJob());
     await gate.reached;
-    let toggled = false;
     const toggle = asHousehold(() =>
-      buildToggle(repo).execute({
+      buildToggle(accountRepo).execute({
         userId: F.ann,
         householdId: F.householdId,
         accountId: F.accountId,
         isPersonal: true,
       }),
-    ).then(() => {
-      toggled = true;
-    });
+    );
     await pause(400);
-    const toggledWhileSending = toggled;
+    const { rows } = await fixtures.query<{ is_personal: boolean }>(
+      `SELECT is_personal FROM bank_accounts WHERE id = $1`,
+      [F.accountId],
+    );
+    const toggledWhileSending = rows[0]?.is_personal === true;
     gate.release();
     await dispatch;
     await toggle;
@@ -853,7 +878,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
   }
 
   it('ACC-001 lock: a toggle waits for a send in flight, then re-checks, so no email keeps the personal amounts', async () => {
-    const result = await toggleWhileSending(notificationRepo);
+    const result = await toggleWhileSending(accountRepo);
 
     expect(result).toEqual({ toggledWhileSending: false, delivered: 1 });
     // The toggle ran after the send: nothing is left queued with the old amounts.
@@ -865,10 +890,17 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
   });
 
   it('ACC-001 lock, positive control: without the lock the toggle commits while the send is in flight', async () => {
-    const result = await toggleWhileSending(unlockedRepo);
+    const result = await toggleWhileSending(unlockedAccountRepo);
 
     expect(result.toggledWhileSending).toBe(true);
   });
+
+  async function discardQueuedOverBudget(): Promise<void> {
+    await fixtures.query(
+      `DELETE FROM notifications_outbox WHERE household_id = $1 AND sent_at IS NULL AND failed_at IS NULL AND kind IN ('over_budget_warning', 'over_budget')`,
+      [F.householdId],
+    );
+  }
 
   async function toggleBetweenClaimAndSend(repo: DrizzleNotificationRepository): Promise<number> {
     await bulkMapAs(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent);
@@ -886,7 +918,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
       await fixtures.query(`UPDATE bank_accounts SET is_personal = true WHERE id = $1`, [
         F.accountId,
       ]);
-      await notificationRepo.discardForHousehold(F.householdId);
+      await discardQueuedOverBudget();
     });
     await taken.promise;
     const dispatch = sender.process(await firstPendingJob());
@@ -944,7 +976,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
       await fixtures.query(`UPDATE bank_accounts SET is_personal = true WHERE id = $1`, [
         F.accountId,
       ]);
-      await notificationRepo.discardForHousehold(F.householdId);
+      await discardQueuedOverBudget();
     });
     await taken.promise;
     const check = asHousehold(() => evaluator.evaluateHousehold({ householdId: F.householdId }));
@@ -961,6 +993,108 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
 
   it('ACC-001 lock, positive control: without the lock the check queues the stale row after the toggle', async () => {
     expect(await evaluateAcrossToggle(unlockedRepo)).toBeGreaterThan(0);
+  });
+
+  it('ACC-001 atomic: a failing queue deletion rolls the flag back with it, so the account never turns personal with stale emails left', async () => {
+    await bulkMapAs(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent);
+    const queued = (await outboxKinds()).length;
+    await fixtures.query(`
+      CREATE FUNCTION acc001_block_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'acc001 crash'; END $$;
+      CREATE TRIGGER acc001_block BEFORE DELETE ON notifications_outbox FOR EACH ROW EXECUTE FUNCTION acc001_block_delete();`);
+    try {
+      await expect(
+        asHousehold(() =>
+          setAccountPersonal.execute({
+            userId: F.ann,
+            householdId: F.householdId,
+            accountId: F.accountId,
+            isPersonal: true,
+          }),
+        ),
+      ).rejects.toThrow('Failed query');
+    } finally {
+      await fixtures.query(
+        `DROP TRIGGER acc001_block ON notifications_outbox; DROP FUNCTION acc001_block_delete();`,
+      );
+    }
+
+    const { rows } = await fixtures.query<{ is_personal: boolean }>(
+      `SELECT is_personal FROM bank_accounts WHERE id = $1`,
+      [F.accountId],
+    );
+    expect(rows[0]?.is_personal).toBe(false);
+    expect((await outboxKinds()).length).toBe(queued);
+  });
+
+  it('ACC-001 atomic, positive control: without the failing deletion the same toggle commits flag and deletion together', async () => {
+    await bulkMapAs(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent);
+
+    await asHousehold(() =>
+      setAccountPersonal.execute({
+        userId: F.ann,
+        householdId: F.householdId,
+        accountId: F.accountId,
+        isPersonal: true,
+      }),
+    );
+
+    const { rows } = await fixtures.query<{ is_personal: boolean }>(
+      `SELECT is_personal FROM bank_accounts WHERE id = $1`,
+      [F.accountId],
+    );
+    expect(rows[0]?.is_personal).toBe(true);
+    expect(await outboxKinds()).toEqual([]);
+  });
+
+  async function holdersOnSmallPool(
+    poolSize: number,
+    lock: LockFn,
+  ): Promise<{ peak: number; failed: number }> {
+    const pool = ScopedPool.create({ connectionString: appDatabaseUrl, max: poolSize }, null);
+    const db = drizzle(pool, { schema });
+    let active = 0;
+    let peak = 0;
+    const work = async (): Promise<void> => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await db.execute(sql`select 1`);
+      await pause(30);
+      active -= 1;
+    };
+    const results = await Promise.allSettled(
+      Array.from({ length: 12 }, () => lock(db, F.householdId, work)),
+    );
+    await pool.end();
+
+    return { peak, failed: results.filter((r) => r.status === 'rejected').length };
+  }
+
+  type LockFn = (
+    db: NodePgDatabase<typeof schema>,
+    householdId: HouseholdId,
+    work: () => Promise<void>,
+  ) => Promise<unknown>;
+
+  it('ACC-001 pool: twelve concurrent holders on a pool of 5 all finish, never more than 4 at once', async () => {
+    const peak = await holdersOnSmallPool(5, (db, householdId, work) =>
+      withHouseholdNotifyLock(db, householdId, () => work()),
+    );
+
+    expect(peak.failed).toBe(0);
+    expect(peak.peak).toBeGreaterThan(0);
+    expect(peak.peak).toBeLessThanOrEqual(4);
+  });
+
+  it('ACC-001 pool, positive control: a blocking lock held while the work needs another connection exhausts a pool of 3 until the waiters time out', async () => {
+    const naive: LockFn = (db, householdId, work) =>
+      db.transaction(async (tx: HouseholdTx) => {
+        await tx.execute(sql`set local lock_timeout = '1500ms'`);
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`naive:${householdId}`}))`);
+
+        return work();
+      });
+
+    expect((await holdersOnSmallPool(3, naive)).failed).toBeGreaterThan(0);
   });
 
   it('positive control: without the evaluator wiring no email is queued', async () => {

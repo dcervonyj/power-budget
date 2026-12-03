@@ -219,7 +219,9 @@ export interface AccountRepository {
   createManual(input: NewManualAccount, scope: HouseholdScope): Promise<ManualAccount>;
   /**
    * Marks or unmarks one of the owner's accounts as personal (ACC-001). Null when the account
-   * is not the owner's (or not in the household): nothing is written.
+   * is not the owner's (or not in the household): nothing is written. In the same transaction,
+   * under the household notification lock, it drops the household's queued over-budget emails
+   * (their amounts predate the change).
    */
   setPersonal(
     accountId: BankAccountId,

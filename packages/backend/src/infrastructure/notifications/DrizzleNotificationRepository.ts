@@ -12,8 +12,8 @@ import type {
   ClaimedRecipient,
   NotificationClaim,
   NotificationRepository,
-  PendingOverBudgetEmails,
 } from '../../domain/notifications/ports.js';
+import { withHouseholdNotifyLock } from '../database/householdNotifyLock.js';
 import { DrizzleNotificationClaim } from './DrizzleNotificationClaim.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
 import * as schema from '../../../drizzle/schema.js';
@@ -26,9 +26,7 @@ interface ExpiringConnectionSource extends Omit<ExpiringConnectionRow, 'expiresA
 }
 
 @Injectable()
-export class DrizzleNotificationRepository
-  implements NotificationRepository, PendingOverBudgetEmails
-{
+export class DrizzleNotificationRepository implements NotificationRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: NodePgDatabase<typeof schema>) {}
 
   async findById(id: string): Promise<NotificationOutboxRow | null> {
@@ -53,27 +51,8 @@ export class DrizzleNotificationRepository
   }
 
   async withHouseholdLock<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T> {
-    // The lock lives on this transaction's connection and is released at commit or rollback,
-    // so it is freed when `work` throws too. `work` itself uses other pooled connections.
-    return this.db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtext(${`household-notify:${householdId}`}))`,
-      );
-
-      return work();
-    });
-  }
-
-  async discardForHousehold(householdId: HouseholdId): Promise<void> {
-    await this.db
-      .delete(schema.notificationsOutbox)
-      .where(
-        and(
-          eq(schema.notificationsOutbox.householdId, householdId),
-          inArray(schema.notificationsOutbox.kind, ['over_budget_warning', 'over_budget']),
-          this.isPending(),
-        ),
-      );
+    // `work` uses other pooled connections; see withHouseholdNotifyLock for why that is safe.
+    return withHouseholdNotifyLock(this.db, householdId, () => work());
   }
 
   async claimForDispatch(id: string): Promise<NotificationClaim | null> {

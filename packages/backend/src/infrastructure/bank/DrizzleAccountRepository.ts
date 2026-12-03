@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import type { BankAccountId, UserId } from '@power-budget/core';
+import type { BankAccountId, HouseholdId, UserId } from '@power-budget/core';
 import type { Account, ManualAccount, NewManualAccount } from '../../domain/bank/entities.js';
 import type { AccountRepository, HouseholdScope } from '../../domain/bank/ports.js';
+import { withHouseholdNotifyLock, type HouseholdTx } from '../database/householdNotifyLock.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
 import { currencyOf, insertedRow } from '../database/row-values.js';
 import * as schema from '../../../drizzle/schema.js';
@@ -52,20 +53,44 @@ export class DrizzleAccountRepository implements AccountRepository {
     isPersonal: boolean,
     scope: HouseholdScope,
   ): Promise<Account | null> {
-    const rows = await this.db
-      .update(schema.bankAccounts)
-      .set({ isPersonal })
-      .where(
-        and(
-          eq(schema.bankAccounts.id, accountId),
-          eq(schema.bankAccounts.householdId, scope.householdId),
-          eq(schema.bankAccounts.ownerUserId, ownerUserId),
-        ),
-      )
-      .returning();
-    const row = rows[0];
+    // One transaction under the household notification lock: the flag and the dropped emails
+    // (their amounts predate the change) commit together or not at all.
+    return this.lockHousehold(scope.householdId, async (tx) => {
+      const rows = await tx
+        .update(schema.bankAccounts)
+        .set({ isPersonal })
+        .where(
+          and(
+            eq(schema.bankAccounts.id, accountId),
+            eq(schema.bankAccounts.householdId, scope.householdId),
+            eq(schema.bankAccounts.ownerUserId, ownerUserId),
+          ),
+        )
+        .returning();
+      const row = rows[0];
+      if (row === undefined) {
+        return null;
+      }
+      await tx
+        .delete(schema.notificationsOutbox)
+        .where(
+          and(
+            eq(schema.notificationsOutbox.householdId, scope.householdId),
+            inArray(schema.notificationsOutbox.kind, ['over_budget_warning', 'over_budget']),
+            isNull(schema.notificationsOutbox.sentAt),
+            isNull(schema.notificationsOutbox.failedAt),
+          ),
+        );
 
-    return row === undefined ? null : this.toAccount(row);
+      return this.toAccount(row);
+    });
+  }
+
+  protected lockHousehold<T>(
+    householdId: HouseholdId,
+    work: (tx: HouseholdTx) => Promise<T>,
+  ): Promise<T> {
+    return withHouseholdNotifyLock(this.db, householdId, work);
   }
 
   private toAccount(row: schema.SelectBankAccount): Account {

@@ -24,7 +24,6 @@ import { CreateManualAccountUseCase } from '../../application/bank/use-cases/Cre
 import { DrizzleAccountRepository } from '../../infrastructure/bank/DrizzleAccountRepository.js';
 import { SetAccountPersonalUseCase } from '../../application/bank/use-cases/SetAccountPersonalUseCase.js';
 import { NotificationsModule } from '../../infrastructure/notifications/NotificationsModule.js';
-import { DrizzleNotificationRepository } from '../../infrastructure/notifications/DrizzleNotificationRepository.js';
 import { OverBudgetModule } from '../../infrastructure/notifications/OverBudgetModule.js';
 import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-cases/EvaluateOverBudgetUseCase.js';
 import { BankController } from './BankController.js';
@@ -121,12 +120,9 @@ import { AccountsController } from './AccountsController.js';
     },
     {
       provide: SetAccountPersonalUseCase,
-      inject: [DrizzleAccountRepository, DrizzleNotificationRepository, EvaluateOverBudgetUseCase],
-      useFactory: (
-        repo: DrizzleAccountRepository,
-        notifications: DrizzleNotificationRepository,
-        overBudget: EvaluateOverBudgetUseCase,
-      ) => new SetAccountPersonalUseCase(repo, notifications, overBudget),
+      inject: [DrizzleAccountRepository, EvaluateOverBudgetUseCase],
+      useFactory: (repo: DrizzleAccountRepository, overBudget: EvaluateOverBudgetUseCase) =>
+        new SetAccountPersonalUseCase(repo, overBudget),
     },
   ],
 })
