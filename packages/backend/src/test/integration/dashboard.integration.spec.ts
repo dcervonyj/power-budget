@@ -8,6 +8,14 @@ import { uuidv7 } from 'uuidv7';
 import { registerVerified } from './test-helpers.js';
 import { startContainers, stopContainers, resetState, getDb, getPool } from './setup.js';
 import { createTestApp } from './app.js';
+import { HouseholdId, UserId } from '@power-budget/core';
+import { PlanActualsService } from '../../application/plans/PlanActualsService.js';
+import { DrizzlePlannedItemRepository } from '../../infrastructure/plans/DrizzlePlannedItemRepository.js';
+import { DrizzlePlanActivityReader } from '../../infrastructure/plans/DrizzlePlanActivityReader.js';
+import { DrizzleFxRateRepository } from '../../infrastructure/fx/DrizzleFxRateRepository.js';
+import { PlanFxRatesLoader } from '../../application/plans/plan-fx-rates.js';
+import { DrizzlePlanRepository } from '../../infrastructure/plans/DrizzlePlanRepository.js';
+import { PlanActualsWeeklyDigestSummaryReader } from '../../infrastructure/notifications/PlanActualsWeeklyDigestSummaryReader.js';
 import { InMemoryEmailChannel } from '../doubles/InMemoryEmailChannel.js';
 import { DrizzleNotificationRepository } from '../../infrastructure/notifications/DrizzleNotificationRepository.js';
 import { MjmlTemplateRenderer } from '../../infrastructure/notifications/MjmlTemplateRenderer.js';
@@ -364,6 +372,36 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
         'Bob private taxi',
         'Bob secret',
       ]);
+    });
+
+    it('AC2: the weekly digest numbers drop the personal account (positive control: they include it before)', async () => {
+      // Admin connection: the cron worker runs outside a request, so no tenant scope applies.
+      const db = getDb();
+      const reader = new PlanActualsWeeklyDigestSummaryReader(
+        new DrizzlePlanRepository(db),
+        new PlanActualsService(
+          new DrizzlePlannedItemRepository(db),
+          new DrizzlePlanActivityReader(db),
+          new PlanFxRatesLoader(new DrizzleFxRateRepository(db)),
+        ),
+      );
+      const digestFor = async (member: Member) =>
+        reader.startRun(new Date('2026-09-30T06:00:00Z')).read({
+          householdId: HouseholdId.of(member.householdId),
+          userId: UserId.of(member.userId),
+        });
+
+      // Control: Anna 150.00 PLN + Bob's 10.00 EUR groceries (42.50 PLN) = 192.50 PLN.
+      expect((await digestFor(anna))?.totalSpent).toEqual({ amountMinor: 19250n, currency: 'PLN' });
+
+      await setPersonal(bob, await bobAccountId(), true);
+
+      for (const member of [anna, bob]) {
+        expect((await digestFor(member))?.totalSpent).toEqual({
+          amountMinor: 15000n,
+          currency: 'PLN',
+        });
+      }
     });
 
     it('AC4: the flag is retroactive both ways: unmarking restores the totals, a past period follows too', async () => {
