@@ -66,18 +66,16 @@ export class HealthService {
 
   private async probe(check: string, ask: () => Promise<unknown>): Promise<DependencyStatus> {
     const timer: { handle?: NodeJS.Timeout } = {};
+    const timeoutError = new Error('probe timeout');
     const timeout = new Promise<never>((_resolve, reject) => {
-      timer.handle = setTimeout(
-        () => reject(new Error(`no answer in ${this.probeTimeoutMs} ms`)),
-        this.probeTimeoutMs,
-      );
+      timer.handle = setTimeout(() => reject(timeoutError), this.probeTimeoutMs);
     });
     try {
       await Promise.race([ask(), timeout]);
 
       return 'ok';
     } catch (err) {
-      this.reportDown(check, err instanceof Error ? err.message : String(err));
+      this.reportDown(check, err === timeoutError ? 'probe_timeout' : 'check_failed');
 
       return 'down';
     } finally {
@@ -91,15 +89,18 @@ export class HealthService {
       case 'disabled':
         return 'disabled';
       case 'starting':
+        this.reportDown('worker', 'worker_starting');
+
+        return 'down';
       case 'failed':
-        this.reportDown('worker', state.status);
+        this.reportDown('worker', 'worker_failed');
 
         return 'down';
       case 'running':
         if (state.probe()) {
           return 'ok';
         }
-        this.reportDown('worker', 'a queue worker stopped');
+        this.reportDown('worker', 'worker_stopped');
 
         return 'down';
       default: {

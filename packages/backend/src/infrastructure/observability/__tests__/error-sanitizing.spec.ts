@@ -85,12 +85,27 @@ function pathLike(): Error {
   return err;
 }
 
+/** r5 F7: the stack of a frame-shaped message (a real file, so only the header check protects). */
+function messageEmptiedAfterStack(): Error {
+  const err = new Error(`at\n    at x (${__filename}:98765:4321)`);
+  // Reading the stack formats it now, with the frame-shaped message in its header.
+  expect(err.stack).toContain('98765');
+  err.message = '';
+
+  return err;
+}
+
 /** [label, error, text that must never appear] */
 const ROWS: readonly (readonly [string, () => Error, string])[] = [
   ['frame-shaped message', frameShaped, 'Kowalski'],
   ['message changed after the stack was captured', messageChangedAfterStack, 'Secret'],
   ['multi-line message', multiLine, 'Kowalski'],
   ['unknown error class', unknownClass, 'Kowalski'],
+  [
+    'message set to empty after a frame-shaped stack capture (r5 F7)',
+    messageEmptiedAfterStack,
+    '98765',
+  ],
   ['description inside a path (spaces, outside root)', pathLike, 'Jan Kowalski'],
 ];
 
@@ -116,6 +131,51 @@ describe('error sanitizing: no free text in a log line or a Sentry event', () =>
 
     expect(line).not.toContain('Kowalski');
     expect(line).toContain('recipient_not_found');
+  });
+
+  it('r5 F1: reason "kowalski" is logged as "other", a listed code is kept', () => {
+    const line = logged((logger) => {
+      logger.warn({ event: 'x', reason: 'kowalski' });
+      logger.warn({ event: 'y', reason: 'send_failed' });
+    });
+
+    expect(line).not.toContain('kowalski');
+    expect(line).toContain('"reason":"other"');
+    expect(line).toContain('"reason":"send_failed"');
+  });
+
+  it('r5 F5: a string stack parameter is never logged (pino line)', () => {
+    const line = logged((logger) => {
+      logger.error('failed', 'at /node_modules/kowalski:1:1', 'Ctx');
+      logger.error('failed', `Error: x\n    at ${__filename}:98765:4321`, 'Ctx');
+    });
+
+    expect(line).not.toContain('kowalski');
+    expect(line).not.toContain('98765');
+  });
+
+  it('r5 F5: a frame of a file that does not exist is dropped from the Sentry event', () => {
+    const event: ErrorEvent = {
+      type: undefined,
+      exception: {
+        values: [
+          {
+            type: 'Error',
+            stacktrace: {
+              frames: [
+                { filename: '/node_modules/kowalski', lineno: 1, colno: 1 },
+                { filename: __filename, lineno: 98765, colno: 4321 },
+              ],
+            },
+          },
+        ],
+      },
+    };
+
+    const output = JSON.stringify(sanitizeSentryEvent(event));
+
+    expect(output).not.toContain('kowalski');
+    expect(output).toContain('98765');
   });
 
   it('keeps a real frame under the source root (positive control)', () => {

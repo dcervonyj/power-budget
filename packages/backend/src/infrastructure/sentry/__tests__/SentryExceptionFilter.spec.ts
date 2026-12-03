@@ -10,7 +10,6 @@ import type { HttpArgumentsHost } from '@nestjs/common/interfaces';
 import type { FastifyReply } from 'fastify';
 import { createMock } from '@golevelup/ts-vitest';
 import * as Sentry from '@sentry/node';
-import { errorStackFrames } from '../../observability/log-fields.js';
 import { SentryExceptionFilter, resolveError } from '../SentryExceptionFilter.js';
 import {
   InvalidCredentialsError,
@@ -228,16 +227,17 @@ describe('SentryExceptionFilter', () => {
     expect(headers).toHaveBeenCalledWith({});
   });
 
-  it('logs a 5xx by type and stack frames only, never its message', () => {
+  it('logs a 5xx by type and the error object (frames are built by the logger), never its message', () => {
     const error = new TypeError('Coffee at Dr Smith 12.50');
     const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 
     filter.catch(error, host);
 
-    expect(logged).toHaveBeenCalledExactlyOnceWith(
-      { event: 'unhandled_exception', errType: 'TypeError' },
-      errorStackFrames(error),
-    );
+    expect(logged).toHaveBeenCalledExactlyOnceWith({
+      event: 'unhandled_exception',
+      errType: 'TypeError',
+      err: error,
+    });
   });
 
   it('logs a thrown non-error by its type only', () => {
@@ -245,10 +245,10 @@ describe('SentryExceptionFilter', () => {
 
     filter.catch('Coffee at Dr Smith 12.50', host);
 
-    expect(logged).toHaveBeenCalledExactlyOnceWith(
-      { event: 'unhandled_exception', errType: 'Error' },
-      undefined,
-    );
+    expect(logged).toHaveBeenCalledExactlyOnceWith({
+      event: 'unhandled_exception',
+      errType: 'Error',
+    });
   });
 
   it('reports unknown errors to Sentry and answers 500', () => {

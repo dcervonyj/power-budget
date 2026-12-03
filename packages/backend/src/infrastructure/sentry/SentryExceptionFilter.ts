@@ -14,7 +14,7 @@ import {
   headersForDomainError,
   mapDomainError,
 } from '../../presentation/http/domain-error-mapping.js';
-import { errorKind, errorStackFrames } from '../observability/log-fields.js';
+import { errorKind } from '../observability/log-fields.js';
 
 /** Every error response has this shape; HttpException bodies may add fields (e.g. `errors`). */
 export interface ErrorResponseBody {
@@ -48,10 +48,11 @@ export class SentryExceptionFilter implements ExceptionFilter {
     // Only 5xx are captured; 4xx are expected client errors.
     if (status >= 500) {
       // Sentry may have no DSN configured — always log server errors to stdout as well.
-      this.logger.error(
-        { event: 'unhandled_exception', errType: errorKind(exception) },
-        exception instanceof Error ? errorStackFrames(exception) : undefined,
-      );
+      this.logger.error({
+        event: 'unhandled_exception',
+        errType: errorKind(exception),
+        ...(exception instanceof Error ? { err: exception } : {}),
+      });
       Sentry.captureException(exception);
     }
 

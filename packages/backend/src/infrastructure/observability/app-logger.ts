@@ -8,7 +8,6 @@ import {
   errorType,
   isLogContext,
   scrubLogText,
-  stackFrames,
 } from './log-fields.js';
 
 /** The line text when a stack accompanies the message: the message is then an error's free text. */
@@ -88,18 +87,17 @@ export class PinoNestLogger implements LoggerService {
   /**
    * Nest appends the logger's context last; `error` may pass a stack before it, or instead of
    * it (no context given). A text that is not a short identifier is never a context: it is a
-   * stack (frames kept) or dropped.
+   * stack string, which is never logged (frames come only from Error objects, see
+   * errorStackFrames), and the message becomes `unhandled_error`.
    */
   private write(level: WriteLevel, message: unknown, optionalParams: readonly unknown[]): void {
     const texts = optionalParams.filter(isText);
     const last = texts.at(-1);
     const context = last !== undefined && isLogContext(last) ? last : undefined;
     const stackText = level === 'error' || level === 'fatal' ? texts.find(isNotContext) : undefined;
-    const stack = stackText === undefined ? '' : stackFrames(stackText);
     const text = stackText === undefined ? this.textOf(message) : UNHANDLED_ERROR_TEXT;
     const fields = {
       ...(context === undefined ? {} : { context }),
-      ...(stack === '' ? {} : { stack }),
       ...this.fieldsOf(message),
     };
     this.root[level](fields, text);
@@ -110,7 +108,9 @@ export class PinoNestLogger implements LoggerService {
       return { err: message };
     }
     if (isRecord(message)) {
-      return allowedLogFields(message);
+      const err = message['err'];
+
+      return { ...allowedLogFields(message), ...(err instanceof Error ? { err } : {}) };
     }
 
     return {};

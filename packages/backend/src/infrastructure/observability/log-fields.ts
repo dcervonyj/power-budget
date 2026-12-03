@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { LOGGABLE_ERROR_TYPES } from '../../domain/observability/error-types.js';
+import { checkCode, reasonCode } from '../../domain/observability/log-reasons.js';
 /**
  * The only structured fields a log line may carry (OPS-001). Anything else is dropped, so a
  * new field needs a deliberate entry here. No user data: no email, name, IBAN, amount, token
@@ -32,12 +34,6 @@ export const ALLOWED_LOG_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 const MAX_STRING_LENGTH = 1000;
-
-/**
- * `reason` is a machine code (`recipient_not_found`), never free text: an error message can
- * carry a transaction description or a name that no pattern recognises. Anything else is dropped.
- */
-const REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 
 type LogValue = string | number | boolean | null;
 
@@ -79,15 +75,33 @@ const FRAME_LOCATION = /^\s+at\s.*?([^\s()]+):(\d+):(\d+)\)?$/;
 
 /**
  * A path a frame may carry: under a known root, only safe characters (no space, so no sentence),
- * no `..`. Anything else is not logged. The result is relative to its root.
+ * no `..`, and a file that exists on disk. Anything else is not logged. The result is relative to its root.
  */
 export function safeFramePath(raw: string): string | undefined {
   const path = raw.replace(/^file:\/\//, '');
   const modules = path.lastIndexOf('/node_modules/');
   const tail = tailUnderRoot(path, modules);
-  const safe = tail !== undefined && PATH_TAIL.test(tail) && !tail.includes('..');
+  const safe =
+    tail !== undefined &&
+    PATH_TAIL.test(tail) &&
+    !tail.includes('..') &&
+    (path.startsWith('node:') || fileExists(path));
 
   return safe ? tail : undefined;
+}
+
+const FILE_EXISTS = new Map<string, boolean>();
+
+/** A description shaped like a path is never a real file; the answer is cached per path. */
+function fileExists(path: string): boolean {
+  const known = FILE_EXISTS.get(path);
+  if (known !== undefined) {
+    return known;
+  }
+  const exists = existsSync(path);
+  FILE_EXISTS.set(path, exists);
+
+  return exists;
 }
 
 function tailUnderRoot(path: string, modulesAt: number): string | undefined {
@@ -102,7 +116,7 @@ function tailUnderRoot(path: string, modulesAt: number): string | undefined {
 }
 
 /**
- * Frames rebuilt from nothing but a known-root path and line:col. A line that is not a frame, or
+ * Frames rebuilt from nothing but a known-root path of an existing file and line:col. A line that is not a frame, or
  * whose path is outside the known roots, is dropped, so no message text (frame-shaped or not)
  * can come through: the function name is never copied.
  */
@@ -120,18 +134,28 @@ export function stackFrames(stack: string): string {
 }
 
 /**
- * The frames of an error's own stack. The current message is located in the stack and cut off
- * first; when it cannot be found (the message changed after the stack was captured, so the
- * stack header holds another, unknown text) the stack is dropped altogether.
+ * The frames of an error's own stack. The stack is kept only when its first line(s)
+ * are exactly the current `name: message` (or `name`); otherwise (the message changed after the
+ * stack was captured, so the header holds another, unknown text) it is dropped altogether.
  */
 export function errorStackFrames(err: Error): string {
   const stack = err.stack ?? '';
-  if (err.message === '') {
-    return stackFrames(stack);
-  }
-  const messageAt = stack.indexOf(err.message);
+  const header = stackHeaders(err).find((candidate) => hasHeader(stack, candidate));
 
-  return messageAt < 0 ? '' : stackFrames(stack.slice(messageAt + err.message.length));
+  return header === undefined ? '' : stackFrames(stack.slice(header.length));
+}
+
+/** What V8 wrote as the stack's first line(s): `${name}: ${message}`, or `${name}` for no message. */
+function stackHeaders(err: Error): string[] {
+  const names = [err.name, err.constructor.name, 'Error'];
+
+  return names.map((name) => (err.message === '' ? name : `${name}: ${err.message}`));
+}
+
+function hasHeader(stack: string, header: string): boolean {
+  return (
+    stack.startsWith(header) && (stack.length === header.length || stack[header.length] === '\n')
+  );
 }
 
 /** A logger context (`BankSyncProcessor`): a short identifier, which a stack or a message never is. */
@@ -142,13 +166,13 @@ export function isLogContext(text: string): boolean {
 export { errorType, errorCode } from '../../domain/observability/error-types.js';
 export { errorType as errorKind } from '../../domain/observability/error-types.js';
 
-/** Keeps the allow-listed keys with scalar values; strings are scrubbed, `reason` must be a code. */
+/** Keeps the allow-listed keys with scalar values; strings are scrubbed, `reason` and `check` are closed codes (else `other`). */
 export function allowedLogFields(
   input: Readonly<Record<string, unknown>>,
 ): Record<string, LogValue> {
   const fields: Record<string, LogValue> = {};
   for (const [key, value] of Object.entries(input)) {
-    const kept = isLoggable(key, value) ? toLogValue(value) : undefined;
+    const kept = isLoggable(key, value) ? toLogValue(key, value) : undefined;
     if (kept !== undefined) {
       fields[key] = kept;
     }
@@ -166,14 +190,20 @@ function isLoggable(key: string, value: unknown): boolean {
     return typeof value === 'string' && LOGGABLE_ERROR_TYPES.has(value);
   }
 
-  return key !== 'reason' || (typeof value === 'string' && REASON_CODE.test(value));
+  return (key !== 'reason' && key !== 'check') || typeof value === 'string';
 }
 
 function applyScrub(text: string, scrub: Scrub): string {
   return text.replace(scrub.pattern, scrub.replacement);
 }
 
-function toLogValue(value: unknown): LogValue | undefined {
+function toLogValue(key: string, value: unknown): LogValue | undefined {
+  if (typeof value === 'string' && key === 'reason') {
+    return reasonCode(value);
+  }
+  if (typeof value === 'string' && key === 'check') {
+    return checkCode(value);
+  }
   if (value === null || typeof value === 'number' || typeof value === 'boolean') {
     return value;
   }
