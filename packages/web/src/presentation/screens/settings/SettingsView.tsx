@@ -19,6 +19,7 @@ const TAB_MESSAGES = defineMessages({
   locale: { id: 'settings.tab.locale', defaultMessage: 'Language' },
   currency: { id: 'settings.tab.currency', defaultMessage: 'Currency' },
   notifications: { id: 'settings.tab.notifications', defaultMessage: 'Email alerts' },
+  accounts: { id: 'settings.tab.accounts', defaultMessage: 'Accounts' },
   data: { id: 'settings.tab.data', defaultMessage: 'Data & Privacy' },
 });
 
@@ -33,6 +34,7 @@ const TABS: readonly SettingsTabLink[] = [
   { to: ROUTE_PATHS.settingsLocale, label: TAB_MESSAGES.locale },
   { to: ROUTE_PATHS.settingsCurrency, label: TAB_MESSAGES.currency },
   { to: ROUTE_PATHS.settingsNotifications, label: TAB_MESSAGES.notifications },
+  { to: ROUTE_PATHS.settingsAccounts, label: TAB_MESSAGES.accounts },
   { to: ROUTE_PATHS.settingsData, label: TAB_MESSAGES.data },
 ];
 

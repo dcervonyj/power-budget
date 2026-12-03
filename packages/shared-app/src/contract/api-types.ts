@@ -726,6 +726,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/accounts/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Mark one of the caller's own accounts personal, or share it again
+     * @description A personal account's transactions stay out of shared household totals, shared plan actuals and household emails; the owner still sees them in their own views (transactions list, personal plans). The rule is retroactive: totals are computed on read, so every period (past ones included) follows the current flag. Only the account owner can change it; a partner's account answers 404.
+     */
+    patch: operations['AccountsController_update'];
+    trace?: never;
+  };
   '/plans': {
     parameters: {
       query?: never;
@@ -1507,6 +1527,8 @@ export interface components {
        */
       currency:
         'PLN' | 'EUR' | 'USD' | 'GBP' | 'UAH' | 'RUB' | 'CHF' | 'CZK' | 'SEK' | 'NOK' | 'DKK';
+      /** @description Personal account: its transactions stay out of shared household totals, shared plan actuals and household emails */
+      isPersonal: boolean;
       /** @description Bank connection; null for manual */
       connectionId: string | null;
       /** @description Balance reported by the bank; null for a manual account (not tracked) */
@@ -1525,6 +1547,10 @@ export interface components {
        */
       currency:
         'PLN' | 'EUR' | 'USD' | 'GBP' | 'UAH' | 'RUB' | 'CHF' | 'CZK' | 'SEK' | 'NOK' | 'DKK';
+    };
+    UpdateAccountDto: {
+      /** @description true: keep this account out of shared totals, shared plan actuals and household emails; false: share it again. Applies to every period, past ones included. */
+      isPersonal: boolean;
     };
     DateRangeDto: {
       /** @example 2024-06-01 */
@@ -3757,6 +3783,51 @@ export interface operations {
         content?: never;
       };
       /** @description The caller has no household */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  AccountsController_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdateAccountDto'];
+      };
+    };
+    responses: {
+      /** @description Account updated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AccountDto'];
+        };
+      };
+      /** @description Invalid id or body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not one of the caller's accounts */
       404: {
         headers: {
           [name: string]: unknown;

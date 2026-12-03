@@ -498,5 +498,10 @@
   "settings.notifications.error.notInteger": "Только целые числа, например 80, 100.",
   "settings.notifications.error.outOfRange": "Каждое значение должно быть от 1 до 200.",
   "settings.notifications.error.duplicate": "Каждое значение можно указать только один раз.",
-  "settings.notifications.error.notOwner": "Изменить это может только владелец домохозяйства."
+  "settings.notifications.error.notOwner": "Изменить это может только владелец домохозяйства.",
+  "settings.tab.accounts": "Счета",
+  "settings.accounts.description": "Личный счёт не учитывается в общих итогах домохозяйства, общих планах и письмах домохозяйства. Другие участники домохозяйства никогда не видят его транзакции и суммы. Изменение действует для всех периодов, прошлых и будущих.",
+  "settings.accounts.personal": "{name} ({currency}): личный счёт",
+  "settings.accounts.empty": "У вас пока нет счетов.",
+  "settings.accounts.loadError": "Не удалось загрузить ваши счета."
 }
