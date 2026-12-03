@@ -7,7 +7,10 @@ import type {
   CategoryPrivacyDto,
   UpdateCategoryDto,
 } from '@power-budget/shared-app/contract';
+import { OwnPrivacyWrites } from '../../../application/categories/OwnPrivacyWrites.js';
 import { CategoriesView, type CategoryActionError } from './CategoriesView.js';
+
+const ownPrivacyWrites = new OwnPrivacyWrites(categoriesApi);
 
 type LoadState = 'loading' | 'idle' | 'error';
 
@@ -88,17 +91,22 @@ export function CategoriesScreen(): React.JSX.Element {
     [],
   );
 
-  /** PRIV-001: the level is the signed-in member's own; the API never takes a partner's. */
+  /**
+   * PRIV-001: the level is the signed-in member's own; the API never takes a partner's.
+   * Changes of one category are sent one at a time, so the level chosen last is the one
+   * saved and shown, whatever order the answers arrive in.
+   */
   const updatePrivacy = useCallback(
     async (category: CategoryDto, privacy: CategoryPrivacyDto): Promise<void> => {
       setActionError(null);
       setCategories((prev) => withPrivacy(prev, category.id, privacy));
-      try {
-        const updated = await categoriesApi.setOwnPrivacy(category.id, privacy);
-        setCategories((prev) => withPrivacy(prev, category.id, updated.privacy));
-      } catch (err) {
-        setCategories((prev) => withPrivacy(prev, category.id, category.privacy));
-        setActionError(toActionError(err));
+      const outcome = await ownPrivacyWrites.request(category, privacy);
+      if (outcome === null) {
+        return;
+      }
+      setCategories((prev) => withPrivacy(prev, category.id, outcome.level));
+      if (outcome.failed) {
+        setActionError(toActionError(outcome.failure));
       }
     },
     [],
