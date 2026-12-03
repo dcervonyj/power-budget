@@ -5,6 +5,8 @@ import { FX_CARRY_FORWARD_DAYS } from '../../domain/fx/index.js';
 import type { Plan } from '../../domain/plans/entities.js';
 
 const ONE_DAY_MS = 86_400_000;
+/** No age limit in practice: the nearest previous published rate is used however old it is. */
+const FX_ANY_AGE_DAYS = 36_500;
 
 export interface PlanFxRates {
   /** The day the plan amounts' rates are taken for: asOf, or the period end for a past plan. */
@@ -18,8 +20,7 @@ export interface PlanFxRates {
 /**
  * Loads the rates a plan's money is converted with. Plan amounts use one
  * snapshot. Actual spending uses the rate of each transaction's booking date:
- * the latest rate published on or before that day and at most
- * FX_CARRY_FORWARD_DAYS older (weekends and holidays reuse the previous
+ * the latest rate published on or before that day, however old (weekends and holidays reuse the previous
  * published day). A missing rate is never an error here: core reports the
  * amount as unconverted instead.
  */
@@ -34,14 +35,18 @@ export class PlanFxRatesLoader {
     return { rateDate, table, history };
   }
 
-  /** Rates for every booking date inside the plan period. */
+  /**
+   * Rates for every booking date inside the plan period: the ones published
+   * in the period plus, per pair, the latest one published before it (however
+   * old), which is what the first days of the period convert with.
+   */
   async loadHistory(plan: Plan): Promise<FxRateHistory> {
-    const oldest = new Date(
-      Date.parse(`${plan.period.start}T00:00:00.000Z`) - FX_CARRY_FORWARD_DAYS * ONE_DAY_MS,
-    );
-    const from = IsoDate.of(oldest.toISOString().slice(0, 10));
+    const [before, inPeriod] = await Promise.all([
+      this.fetchLatestBefore(plan.period.start),
+      this.fetchRates(plan.period.start, plan.period.end),
+    ]);
 
-    return fxRateHistory(await this.fetchRates(from, plan.period.end), FX_CARRY_FORWARD_DAYS);
+    return fxRateHistory([...before.values(), ...inPeriod]);
   }
 
   /** A loader for one cron run: each table and each period's rates are fetched once, however many plans ask. */
@@ -64,6 +69,14 @@ export class PlanFxRatesLoader {
     return this.fxRepo.getTable(rateDate, FX_CARRY_FORWARD_DAYS);
   }
 
+  protected fetchLatestBefore(day: IsoDate): Promise<FxRateTable> {
+    const previousDay = IsoDate.of(
+      new Date(Date.parse(`${day}T00:00:00.000Z`) - ONE_DAY_MS).toISOString().slice(0, 10),
+    );
+
+    return this.fxRepo.getTable(previousDay, FX_ANY_AGE_DAYS);
+  }
+
   protected fetchRates(from: IsoDate, to: IsoDate): Promise<FxRate[]> {
     return this.fxRepo.listBetween(from, to);
   }
@@ -72,6 +85,18 @@ export class PlanFxRatesLoader {
 class RunScopedPlanFxRatesLoader extends PlanFxRatesLoader {
   private readonly tables = new Map<IsoDate, Promise<FxRateTable>>();
   private readonly ranges = new Map<string, Promise<FxRate[]>>();
+  private readonly before = new Map<IsoDate, Promise<FxRateTable>>();
+
+  protected override fetchLatestBefore(day: IsoDate): Promise<FxRateTable> {
+    const cached = this.before.get(day);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const fetched = super.fetchLatestBefore(day);
+    this.before.set(day, fetched);
+
+    return fetched;
+  }
 
   protected override fetchTable(rateDate: IsoDate): Promise<FxRateTable> {
     const cached = this.tables.get(rateDate);

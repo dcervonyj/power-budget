@@ -92,7 +92,7 @@ function makeEurPlnTable(): FxRateTable {
   return m;
 }
 
-const emptyFxHistory = fxRateHistory([], 7);
+const emptyFxHistory = fxRateHistory([]);
 
 function fxRate(pair: string, rate: string, rateDate: string): FxRate {
   const [baseCurrency, quoteCurrency] = pair.split('/') as ['EUR', 'PLN'];
@@ -110,7 +110,7 @@ function fxRate(pair: string, rate: string, rateDate: string): FxRate {
 
 /** EUR/PLN = 4.25, published on the day the test transactions are booked. */
 function eurPlnHistory(): ReturnType<typeof fxRateHistory> {
-  return fxRateHistory([fxRate('EUR/PLN', '4.25', '2024-01-15')], 7);
+  return fxRateHistory([fxRate('EUR/PLN', '4.25', '2024-01-15')]);
 }
 
 describe('computePlanActuals', () => {
@@ -603,14 +603,11 @@ describe('progressBand', () => {
   });
 
   describe('FX-001 rate of the booking date', () => {
-    const history = fxRateHistory(
-      [
-        fxRate('EUR/PLN', '4.00', '2024-01-05'), // Friday
-        fxRate('EUR/PLN', '4.50', '2024-01-08'), // Monday
-        fxRate('EUR/PLN', '5.00', '2024-01-31'),
-      ],
-      7,
-    );
+    const history = fxRateHistory([
+      fxRate('EUR/PLN', '4.00', '2024-01-05'), // Friday
+      fxRate('EUR/PLN', '4.50', '2024-01-08'), // Monday
+      fxRate('EUR/PLN', '5.00', '2024-01-31'),
+    ]);
 
     function eurTx(txId: string, amountMinor: bigint, bookedAt: string): Transaction {
       return makeTx(txId, amountMinor, 'EUR', { bookedAt: id(bookedAt) });
@@ -644,6 +641,13 @@ describe('progressBand', () => {
       expect(result.expenseLines[0]!.unconvertedActual).toEqual([]);
     });
 
+    it('converts with the nearest previous rate however old it is', () => {
+      const result = mixed([eurTx('tx-late', -1000n, '2024-01-30')]); // 22 days after 8 Jan: 4.50
+
+      expect(result.expenseLines[0]!.actual).toEqual({ amountMinor: 4500n, currency: 'PLN' });
+      expect(result.expenseLines[0]!.unconvertedActual).toEqual([]);
+    });
+
     it('keeps the single snapshot rate for plan amounts', () => {
       const result = mixed([eurTx('tx-fri', -1000n, '2024-01-05')], {
         plannedItems: [makePlannedItem({ amount: { amountMinor: 1000n, currency: 'EUR' } })],
@@ -657,7 +661,7 @@ describe('progressBand', () => {
     it('leaves a transaction with no rate out of the line and the totals, and reports it', () => {
       const result = mixed([
         eurTx('tx-fri', -1000n, '2024-01-05'),
-        eurTx('tx-gap', -700n, '2024-01-20'), // newest rate is 12 days old: over the 7-day limit
+        eurTx('tx-gap', -700n, '2024-01-02'), // no rate published on or before it
         makeTx('tx-usd', -300n, 'USD'),
         makeTx('tx-usd-refund', 100n, 'USD'),
       ]);
@@ -728,7 +732,7 @@ describe('progressBand', () => {
     });
 
     describe('rounding boundary (full precision until the displayed figure)', () => {
-      const thirds = fxRateHistory([fxRate('EUR/PLN', '4.335', '2024-01-05')], 7);
+      const thirds = fxRateHistory([fxRate('EUR/PLN', '4.335', '2024-01-05')]);
 
       it('rounds a line once from the exact sum, not once per transaction', () => {
         // 3 x 0.01 EUR x 4.335 = 0.13005 PLN. Per transaction: 3 x round(4.335) = 12.
@@ -745,7 +749,7 @@ describe('progressBand', () => {
       });
 
       it('rounds an exact half to even', () => {
-        const half = fxRateHistory([fxRate('EUR/PLN', '4.5', '2024-01-05')], 7);
+        const half = fxRateHistory([fxRate('EUR/PLN', '4.5', '2024-01-05')]);
 
         expect(
           mixed([eurTx('tx-a', -1n, '2024-01-05')], { fxHistory: half }).expenseLines[0]!.actual

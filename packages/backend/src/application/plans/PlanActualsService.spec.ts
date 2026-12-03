@@ -231,12 +231,13 @@ describe('PlanActualsService', () => {
     expect(view.expenseLines[0]!.unconvertedPlanned).toBeNull();
   });
 
-  it('loads the stored rates from 7 days before the period start to its end', async () => {
+  it('loads the stored rates of the period plus the latest one before it, however old', async () => {
     const { service, fxRepo } = setup();
 
     await service.read(plan(), new Date('2026-10-20T12:00:00Z'));
 
-    expect(fxRepo.listBetween).toHaveBeenCalledWith('2026-09-24', '2026-10-31');
+    expect(fxRepo.listBetween).toHaveBeenCalledWith('2026-10-01', '2026-10-31');
+    expect(fxRepo.getTable).toHaveBeenCalledWith('2026-09-30', 36_500);
   });
 
   it('does not fail when a rate is missing: the amount is listed as unconverted', async () => {
@@ -249,12 +250,13 @@ describe('PlanActualsService', () => {
     expect(view.net).toEqual({ amountMinor: -2_300n, currency: 'PLN' });
   });
 
-  it('does not fail when the only stored rate is too old for the booking date', async () => {
-    const { service } = setup([eurPlnRate('4.00', '2026-10-02')]); // 8 days before 10 Oct
+  it('converts with the only stored rate however old it is', async () => {
+    const { service } = setup([eurPlnRate('4.00', '2026-08-02')]); // 69 days before 10 Oct
 
     const view = await service.read(plan(), new Date('2026-10-20T12:00:00Z'));
 
-    expect(view.unconvertedExpenses).toEqual([{ amountMinor: 100n, currency: 'EUR' }]);
+    expect(view.unconvertedExpenses).toEqual([]);
+    expect(view.unplannedExpenses).toEqual({ amountMinor: 700n, currency: 'PLN' });
   });
 
   it('throws UNSUPPORTED_CURRENCY for an unknown base currency', async () => {
@@ -273,13 +275,13 @@ describe('PlanActualsService', () => {
     await scoped.read(plan(), asOf);
     await scoped.read(plan({ id: PlanId.of('01900000-1e38-78c5-8214-74c7d1dc7342') }), asOf);
 
-    expect(fxRepo.getTable).toHaveBeenCalledTimes(1);
+    expect(fxRepo.getTable).toHaveBeenCalledTimes(2);
     expect(fxRepo.listBetween).toHaveBeenCalledTimes(1);
 
     await service.read(plan(), asOf);
     await service.read(plan(), asOf);
 
-    expect(fxRepo.getTable).toHaveBeenCalledTimes(3);
+    expect(fxRepo.getTable).toHaveBeenCalledTimes(6);
     expect(fxRepo.listBetween).toHaveBeenCalledTimes(3);
   });
 });

@@ -109,13 +109,14 @@ describe('GetUnplannedTransactionsUseCase', () => {
     });
   });
 
-  it('marks only the rows with no rate on their booking date as unconverted', async () => {
+  it('marks only the rows with no rate published on or before their booking date as unconverted', async () => {
     const { useCase, reader } = setup();
     reader.list.mockResolvedValue({
       items: [
         row('pln', 'PLN', '2026-10-25'),
         row('eur-weekend', 'EUR', '2026-10-11'), // Sunday: Friday's rate
-        row('eur-stale', 'EUR', '2026-10-17'), // the rate is 8 days old
+        row('eur-old-rate', 'EUR', '2026-10-17'), // the rate is 8 days old, still the nearest previous
+        row('eur-before-rates', 'EUR', '2026-10-05'), // no rate published on or before it
         row('usd', 'USD', '2026-10-09'),
         row('unknown', 'XXX', '2026-10-09'),
       ],
@@ -133,7 +134,8 @@ describe('GetUnplannedTransactionsUseCase', () => {
     expect(page.items.map((item) => [item.description, item.unconverted])).toEqual([
       ['pln', false],
       ['eur-weekend', false],
-      ['eur-stale', true],
+      ['eur-old-rate', false],
+      ['eur-before-rates', true],
       ['usd', true],
       ['unknown', true],
     ]);

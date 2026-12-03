@@ -71,7 +71,7 @@ function eurPlnRate(rate: string, rateDate: string): FxRate {
 
 /** One EUR/PLN rate published on the day the test transactions are booked. */
 function eurPln(rate: string): FxRateHistory {
-  return fxRateHistory([eurPlnRate(rate, '2024-01-15')], 7);
+  return fxRateHistory([eurPlnRate(rate, '2024-01-15')]);
 }
 
 /** Every transaction is mapped to cat-1 and owned by `owners[txId]` (default: the viewer). */
@@ -94,7 +94,7 @@ function aggregate(
     transfers: [],
     period: { start: id('2024-01-01'), end: id('2024-01-31') },
     baseCurrency: 'PLN',
-    fxHistory: fxRateHistory([], 7),
+    fxHistory: fxRateHistory([]),
     ...rest,
   });
 }
@@ -168,7 +168,7 @@ describe('aggregateByCategoryWithPrivacy', () => {
         transfers: [],
         period: { start: id('2024-01-01'), end: id('2024-01-31') },
         baseCurrency: 'PLN',
-        fxHistory: fxRateHistory([], 7),
+        fxHistory: fxRateHistory([]),
       })[0]!;
 
       expect(agg.transactionCount).toBe(0);
@@ -205,10 +205,10 @@ describe('aggregateByCategoryWithPrivacy', () => {
     it('converts each transaction at the rate of its own booking date', () => {
       const early = makeTx('tx-early', -1000n, { currency: 'EUR', bookedAt: id('2024-01-10') });
       const late = makeTx('tx-late', -1000n, { currency: 'EUR', bookedAt: id('2024-01-20') });
-      const fxHistory = fxRateHistory(
-        [eurPlnRate('4.00', '2024-01-10'), eurPlnRate('4.50', '2024-01-19')],
-        7,
-      );
+      const fxHistory = fxRateHistory([
+        eurPlnRate('4.00', '2024-01-10'),
+        eurPlnRate('4.50', '2024-01-19'),
+      ]);
 
       expect(aggregate([early, late], { fxHistory })[0]!.totalAmount.amountMinor).toBe(8500n);
     });
@@ -281,7 +281,7 @@ describe('aggregateByCategoryWithPrivacy', () => {
       transfers: [],
       period: { start: id('2024-01-01'), end: id('2024-01-31') },
       baseCurrency: 'PLN',
-      fxHistory: fxRateHistory([], 7),
+      fxHistory: fxRateHistory([]),
     });
 
     expect(result.map((a) => [a.categoryId, a.totalAmount.amountMinor])).toEqual([

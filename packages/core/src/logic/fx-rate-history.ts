@@ -1,17 +1,9 @@
 import type { FxRate, FxRateTable } from '../domain/currency/entities.js';
 import type { IsoDate } from '../domain/shared/ids.js';
 
-const ONE_DAY_MS = 86_400_000;
-
 /** The rate table that applies on a calendar day (a transaction's booking date). */
 export interface FxRateHistory {
   tableOn(date: IsoDate): FxRateTable;
-}
-
-function daysBefore(date: IsoDate, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00.000Z`) - days * ONE_DAY_MS)
-    .toISOString()
-    .slice(0, 10);
 }
 
 function newestFirst(a: FxRate, b: FxRate): number {
@@ -39,20 +31,19 @@ function groupByPair(rates: readonly FxRate[]): Map<string, FxRate[]> {
 
 /**
  * The date rule for actual spending: on a given day each pair uses its latest
- * rate published on or before that day, as long as that rate is at most
- * `maxAgeDays` older (weekends and holidays reuse the previous published day).
- * A pair with no such rate is absent from that day's table.
+ * rate published on or before that day, however old (weekends and holidays
+ * reuse the previous published day). A pair with no rate published on or
+ * before that day is absent from that day's table.
  */
-export function fxRateHistory(rates: readonly FxRate[], maxAgeDays: number): FxRateHistory {
+export function fxRateHistory(rates: readonly FxRate[]): FxRateHistory {
   const byPair = groupByPair(rates);
   const tables = new Map<IsoDate, FxRateTable>();
 
   function build(date: IsoDate): FxRateTable {
-    const oldest = daysBefore(date, maxAgeDays);
     const table = new Map<string, FxRate>();
     for (const [pair, list] of byPair) {
       const latest = list.find((rate) => rate.rateDate <= date);
-      if (latest !== undefined && latest.rateDate >= oldest) {
+      if (latest !== undefined) {
         table.set(pair, latest);
       }
     }

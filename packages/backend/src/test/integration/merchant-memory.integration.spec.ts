@@ -7,6 +7,7 @@ import {
   BankAccountId,
   CategoryId,
   computePlanActuals,
+  fxRateHistory,
   HouseholdId,
   IsoDate,
   PlannedItemId,
@@ -345,6 +346,7 @@ describe('Integration: merchant memory (AI-003)', () => {
       mappings: activity.mappings,
       transfers: activity.transfers,
       fxTable: new Map(),
+      fxHistory: fxRateHistory([]),
       clock: () => IsoDate.of('2026-10-31'),
     });
     const groceries = view.expenseLines.find((line) => line.plannedItemId === F.octGroceries);

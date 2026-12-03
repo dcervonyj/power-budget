@@ -192,12 +192,54 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       expect(res.body.net).toEqual({ amountMinor: '-27813', currency: 'PLN' });
     });
 
-    it('leaves a transaction with no rate within 7 days unconverted and out of the totals', async () => {
-      // 25 Sep: the last rate on or before it is 11 Sep (14 days old); 30 Sep is later.
+    it('converts a transaction at the nearest previous published rate however old it is', async () => {
+      // 25 Sep: the last rate on or before it is 11 Sep (14 days old), 4.30; 30 Sep is later.
       const late = await insertTx(bob, bobAccount, '2026-09-25', -500n, 'EUR', 'Late groceries');
       await insertMapping(late, groceriesItem, bob);
       await insertTx(bob, bobAccount, '2026-09-25', -700n, 'EUR', 'Late taxi');
       await insertTx(bob, bobAccount, '2026-09-26', 300n, 'EUR', 'Late cashback');
+
+      const res = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
+
+      expect(res.status).toBe(200);
+      const lines = new Map(res.body.expenseLines.map((l) => [l.plannedItemId, l]));
+      expect(lines.get(groceriesItem)).toMatchObject({
+        actual: { amountMinor: '21350', currency: 'PLN' },
+        unconvertedActual: [],
+      });
+      expect(res.body.totalActualExpenses).toEqual({ amountMinor: '21350', currency: 'PLN' });
+      expect(res.body.unplannedExpenses).toEqual({ amountMinor: '11610', currency: 'PLN' });
+      expect(res.body.unplannedIncome).toEqual({ amountMinor: '1290', currency: 'PLN' });
+      expect(res.body.unconvertedExpenses).toEqual([]);
+      expect(res.body.unconvertedIncome).toEqual([]);
+    });
+
+    it('uses the latest rate published before the period when none is published inside it up to the day', async () => {
+      await getPool().query(
+        `INSERT INTO fx_rates (id, base, quote, rate_on_date, rate, source)
+         VALUES ($1, 'EUR', 'PLN', '2026-07-15', '4.10', 'ecb')`,
+        [uuidv7()],
+      );
+      const early = await insertTx(bob, bobAccount, '2026-09-05', -1000n, 'EUR', 'Early groceries');
+      await insertMapping(early, groceriesItem, bob);
+
+      const res = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
+
+      expect(res.status).toBe(200);
+      const lines = new Map(res.body.expenseLines.map((l) => [l.plannedItemId, l]));
+      // 10.00 EUR at 4.10 (48 days before the period) = 41.00 PLN on top of 192.00.
+      expect(lines.get(groceriesItem)).toMatchObject({
+        actual: { amountMinor: '23300', currency: 'PLN' },
+        unconvertedActual: [],
+      });
+      expect(res.body.unconvertedExpenses).toEqual([]);
+    });
+
+    it('leaves a transaction booked before any published rate unconverted and out of the totals', async () => {
+      const early = await insertTx(bob, bobAccount, '2026-09-05', -500n, 'EUR', 'Early groceries');
+      await insertMapping(early, groceriesItem, bob);
+      await insertTx(bob, bobAccount, '2026-09-05', -700n, 'EUR', 'Early taxi');
+      await insertTx(bob, bobAccount, '2026-09-06', 300n, 'EUR', 'Early cashback');
 
       const res = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
 
@@ -292,8 +334,8 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
     });
 
     it('answers 200 and lists the amount with no rate apart from the category total', async () => {
-      const late = await insertTx(bob, bobAccount, '2026-09-25', -500n, 'EUR', 'Late groceries');
-      await insertMapping(late, groceriesItem, bob);
+      const early = await insertTx(bob, bobAccount, '2026-09-05', -500n, 'EUR', 'Early groceries');
+      await insertMapping(early, groceriesItem, bob);
 
       const res = await get<{ categories: CategoryBody[] }>(
         anna,
@@ -339,8 +381,9 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       expect(bobList.body.items.map((i) => i.description)).toEqual(['Bob private taxi']);
     });
 
-    it('marks only the rows with no rate on their booking date', async () => {
-      await insertTx(bob, bobAccount, '2026-09-25', -700n, 'EUR', 'Late taxi');
+    it('marks only the rows with no rate published on or before their booking date', async () => {
+      await insertTx(bob, bobAccount, '2026-09-25', -700n, 'EUR', 'Late taxi'); // 11 Sep rate, 14 days old
+      await insertTx(bob, bobAccount, '2026-09-05', -700n, 'EUR', 'Early taxi'); // before any rate
 
       const list = await get<UnplannedBody>(
         bob,
@@ -348,10 +391,12 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       );
 
       expect(list.status).toBe(200);
-      expect(list.body.items.map((i) => [i.description, i.unconverted])).toEqual([
-        ['Late taxi', true],
-        ['Bob private taxi', false],
-      ]);
+      const marks = new Map(list.body.items.map((i) => [i.description, i.unconverted]));
+      expect(Object.fromEntries(marks)).toEqual({
+        'Late taxi': false,
+        'Bob private taxi': false,
+        'Early taxi': true,
+      });
     });
   });
 

@@ -23,15 +23,12 @@ function rate(pair: string, value: string, rateDate: string): FxRate {
 
 describe('fxRateHistory', () => {
   // 2026-04-03 is Good Friday and 2026-04-06 Easter Monday: ECB publishes on neither.
-  const history = fxRateHistory(
-    [
-      rate('EUR/PLN', '4.30', '2026-04-07'),
-      rate('EUR/PLN', '4.20', '2026-04-02'),
-      rate('EUR/PLN', '4.10', '2026-04-01'),
-      rate('EUR/USD', '1.10', '2026-04-01'),
-    ],
-    7,
-  );
+  const history = fxRateHistory([
+    rate('EUR/PLN', '4.30', '2026-04-07'),
+    rate('EUR/PLN', '4.20', '2026-04-02'),
+    rate('EUR/PLN', '4.10', '2026-04-01'),
+    rate('EUR/USD', '1.10', '2026-04-01'),
+  ]);
 
   function eurPlnOn(date: string): string | undefined {
     return history.tableOn(day(date)).get('EUR/PLN')?.rate;
@@ -54,28 +51,28 @@ describe('fxRateHistory', () => {
     expect(eurPlnOn('2026-03-31')).toBeUndefined();
   });
 
-  it('stops carrying a rate forward after maxAgeDays', () => {
-    expect(eurPlnOn('2026-04-14')).toBe('4.30'); // exactly 7 days old
-    expect(eurPlnOn('2026-04-15')).toBeUndefined(); // 8 days old
+  it('carries the nearest previous published rate forward however old it is', () => {
+    expect(eurPlnOn('2026-04-14')).toBe('4.30');
+    expect(eurPlnOn('2026-05-30')).toBe('4.30'); // 53 days after the last publication
   });
 
-  it('resolves every pair on its own: a stale pair is absent, a fresh one stays', () => {
+  it('resolves every pair on its own with its own nearest previous rate', () => {
     const table = history.tableOn(day('2026-04-09'));
 
     expect(table.get('EUR/PLN')?.rate).toBe('4.30');
-    expect(table.has('EUR/USD')).toBe(false); // last published 8 days before
+    expect(table.get('EUR/USD')?.rate).toBe('1.10'); // last published 8 days before
   });
 
   it('has no rates at all without stored rows', () => {
-    expect(fxRateHistory([], 7).tableOn(day('2026-04-01')).size).toBe(0);
+    expect(fxRateHistory([]).tableOn(day('2026-04-01')).size).toBe(0);
   });
 });
 
 describe('convertOnBookingDate', () => {
-  const history = fxRateHistory(
-    [rate('EUR/PLN', '4.00', '2026-04-01'), rate('EUR/PLN', '4.50', '2026-04-02')],
-    7,
-  );
+  const history = fxRateHistory([
+    rate('EUR/PLN', '4.00', '2026-04-01'),
+    rate('EUR/PLN', '4.50', '2026-04-02'),
+  ]);
 
   it('converts with the rate of the booking date', () => {
     const amount = { amountMinor: -1000n, currency: 'EUR' as const };
