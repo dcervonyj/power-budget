@@ -61,9 +61,13 @@ async function mountScreen(): Promise<void> {
 }
 
 function answerGet(thresholds: object): void {
-  mockGet.mockImplementation((url: string) =>
-    url === NOTIFICATIONS ? thresholds : Promise.resolve({ data: PROFILE }),
-  );
+  mockGet.mockImplementation((url: string) => {
+    if (url === NOTIFICATIONS) {
+      return thresholds;
+    }
+
+    return Promise.resolve({ data: url === '/accounts' ? [] : PROFILE });
+  });
 }
 
 beforeEach(() => {
