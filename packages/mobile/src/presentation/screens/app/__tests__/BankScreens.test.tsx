@@ -175,6 +175,58 @@ describe('BankConnectionsScreen actions', () => {
     });
   });
 
+  it('retries a failed reconnect from the list screen for the same bank', async () => {
+    http.get.mockReturnValue(ok([ENDED]));
+    http.post.mockReturnValue(ok({ consentUrl: CONSENT_URL, connectionId: PKO_ID }));
+    browser.open
+      .mockResolvedValueOnce({ kind: 'returned', url: `${RETURN}?status=error` })
+      .mockResolvedValueOnce({ kind: 'closed' });
+    await listScreen();
+    await fireEvent.press(await screen.findByText('Reconnect'));
+    await fireEvent.press(await screen.findByText('Retry'));
+
+    expect(
+      await screen.findByText('You closed the bank page before finishing. Nothing was connected.'),
+    ).toBeTruthy();
+    expect(http.post).toHaveBeenCalledTimes(2);
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/bank-connections',
+      expect.objectContaining({ bankId: 'PL:mBank' }),
+    );
+  });
+
+  it('drops the result of a retried consent that ends after the user switched', async () => {
+    http.get.mockReturnValue(ok([ENDED]));
+    http.post.mockReturnValue(ok({ consentUrl: CONSENT_URL, connectionId: PKO_ID }));
+    const second = deferred<{ kind: 'returned'; url: string }>();
+    browser.open
+      .mockResolvedValueOnce({ kind: 'returned', url: `${RETURN}?status=error` })
+      .mockReturnValueOnce(second.promise);
+    await listScreen();
+    await fireEvent.press(await screen.findByText('Reconnect'));
+    await fireEvent.press(await screen.findByText('Retry'));
+    await waitFor(() => {
+      expect(browser.open).toHaveBeenCalledTimes(2);
+    });
+
+    await act(async () => {
+      bankConnectionsStore.resetSession();
+    });
+    http.get.mockClear();
+    await act(async () => {
+      second.resolve({
+        kind: 'returned',
+        url: `${RETURN}?status=ok&code=abc&state=${encodeURIComponent(STATE)}`,
+      });
+    });
+
+    expect(bankConnectionsStore.outcome).toBeNull();
+    expect(bankConnectionsStore.lastBank).toBeNull();
+    expect(bankConnectionsStore.connections).toEqual([]);
+    expect(http.get).not.toHaveBeenCalledWith(expect.stringContaining('/complete'));
+    expect(screen.queryByText('mBank connected.')).toBeNull();
+  });
+
   it('refreshes an active connection and reloads the list', async () => {
     http.get.mockReturnValue(ok([connection({})]));
     http.post.mockReturnValue(ok({ jobId: null }));
