@@ -106,6 +106,8 @@ describe('toOverviewModel (D7 spec month, 22 Oct 2026)', () => {
           actual: pln(40000n),
           remaining: pln(60000n),
           progressBand: 'ok',
+          unconvertedActual: [],
+          unconvertedPlanned: null,
         },
         {
           plannedItemId: 'b',
@@ -115,6 +117,8 @@ describe('toOverviewModel (D7 spec month, 22 Oct 2026)', () => {
           actual: pln(5000n),
           remaining: pln(15000n),
           progressBand: 'ok',
+          unconvertedActual: [],
+          unconvertedPlanned: null,
         },
       ],
     });
