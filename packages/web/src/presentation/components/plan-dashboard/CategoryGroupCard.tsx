@@ -215,7 +215,11 @@ function IncomeRemaining({ remaining }: { remaining: MoneyAmount }): React.JSX.E
 }
 
 /** Amounts of the category's items that have no exchange rate: spending and plan amounts. */
-function GroupUnconverted({ group }: { group: DashboardCategoryGroup }): React.JSX.Element {
+function GroupUnconverted({ group }: { group: DashboardCategoryGroup }): React.JSX.Element | null {
+  if (group.unconvertedActual.length === 0 && group.unconvertedPlanned.length === 0) {
+    return null;
+  }
+
   return (
     <div style={{ padding: '0 var(--pb-glass-space-lg)', display: 'grid', gap: 4 }}>
       <UnconvertedNote kind="actual" amounts={group.unconvertedActual} />
