@@ -1,6 +1,6 @@
 import { NotificationEventId } from '@power-budget/core';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gte, inArray, isNull, like, lte, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { HouseholdId, UserId } from '@power-budget/core';
 import type {
@@ -20,6 +20,7 @@ import {
   type HouseholdNotifyLock,
 } from '../database/HouseholdNotifyLock.js';
 import { ShareSlots } from '../database/ShareSlots.js';
+import { runCollectingRows } from './AttemptRows.js';
 import { DrizzleNotificationClaim } from './DrizzleNotificationClaim.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
 import * as schema from '../../../drizzle/schema.js';
@@ -272,9 +273,10 @@ export class DrizzleNotificationRepository implements NotificationRepository {
     work: (assertHeld: () => Promise<void>) => Promise<T>,
     attemptsLeft: number,
   ): Promise<T> {
+    const owned = new Set<string>();
     try {
-      return await this.lock.shareRow(scope.householdId, work, (startedAt) =>
-        this.discardQueuedSince(scope, startedAt),
+      return await runCollectingRows(owned, () =>
+        this.lock.shareRow(scope.householdId, work, () => this.discardOwned(owned)),
       );
     } catch (error) {
       if (error instanceof HouseholdLockLostError && attemptsLeft > 1) {
@@ -284,21 +286,25 @@ export class DrizzleNotificationRepository implements NotificationRepository {
     }
   }
 
-  /** The pending over-budget rows of the plan queued since the evaluation began: computed under a lost lock. */
-  private async discardQueuedSince(scope: ShareScope, since: Date): Promise<void> {
+  /**
+   * The still-pending rows THIS attempt inserted (computed under a lost lock). Rows of the same
+   * plan that another evaluation queued are valid and stay.
+   */
+  private async discardOwned(owned: ReadonlySet<string>): Promise<void> {
+    if (owned.size === 0) {
+      return;
+    }
     const outbox = schema.notificationsOutbox;
-    await this.db
-      .delete(outbox)
-      .where(
-        and(
-          eq(outbox.householdId, scope.householdId),
-          inArray(outbox.kind, ['over_budget', 'over_budget_warning']),
-          isNull(outbox.sentAt),
-          isNull(outbox.failedAt),
-          gte(outbox.createdAt, since),
-          like(outbox.dedupeKey, `${scope.planId}:%`),
+    await this.db.delete(outbox).where(
+      and(
+        inArray(
+          outbox.id,
+          [...owned].map((id) => NotificationEventId.of(id)),
         ),
-      );
+        isNull(outbox.sentAt),
+        isNull(outbox.failedAt),
+      ),
+    );
   }
 
   private toEntity(r: schema.SelectNotificationOutbox): NotificationOutboxRow {

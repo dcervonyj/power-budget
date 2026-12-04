@@ -42,6 +42,7 @@ import {
   UpdateHouseholdNotificationSettingsUseCase,
 } from '../../application/auth/use-cases/HouseholdNotificationSettingsUseCases.js';
 import { DrizzleNotificationRepository } from '../../infrastructure/notifications/DrizzleNotificationRepository.js';
+import { runCollectingRows } from '../../infrastructure/notifications/AttemptRows.js';
 import { DrizzleNotificationOutbox } from '../../infrastructure/notifications/DrizzleNotificationOutbox.js';
 import { MjmlTemplateRenderer } from '../../infrastructure/notifications/MjmlTemplateRenderer.js';
 import { DispatchNotificationProcessor } from '../../infrastructure/notifications/workers/DispatchNotificationProcessor.js';
@@ -1432,7 +1433,7 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     const realQuery = pg.Client.prototype.query;
     const failing = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (
       this: pg.Client,
-      ...args: unknown[]
+      ...args: Parameters<typeof realQuery>
     ) {
       if (typeof args[0] === 'string' && args[0].includes('pg_backend_pid')) {
         failing.mockRestore();
@@ -1535,17 +1536,90 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
         if (runs.mock.calls.length > 1) {
           return;
         }
-        await fixtures.query(
-          `INSERT INTO notifications_outbox (id, household_id, recipient_user_id, kind, dedupe_key, payload)
-         VALUES ($1, $2, $3, 'over_budget', $4, '{}')`,
-          [uuidv7(), F.householdId, F.ann, `${F.novHousehold}:x`],
-        );
+        await queueOverBudget(`${F.novHousehold}:x`);
         await killShareConnection();
       },
     );
 
     expect(runs).toHaveBeenCalledTimes(2);
     expect(await outboxKinds()).toEqual([]);
+  });
+
+  async function queueOverBudget(dedupeKey: string): Promise<void> {
+    await outbox.enqueue({
+      recipientUserId: F.ann,
+      householdId: F.householdId,
+      kind: 'over_budget',
+      dedupeKey,
+      payload: {},
+    });
+  }
+
+  async function pendingKeys(): Promise<string[]> {
+    const { rows } = await fixtures.query<{ dedupe_key: string }>(
+      `SELECT dedupe_key FROM notifications_outbox WHERE sent_at IS NULL AND failed_at IS NULL ORDER BY dedupe_key`,
+    );
+
+    return rows.map((row) => row.dedupe_key);
+  }
+
+  it('ACC-001 post5e F1: the share COMMIT rejects after the rows were queued, and no stale row stays queued', async () => {
+    const repo = new DrizzleNotificationRepository(getDb(), getHouseholdLock());
+    const realQuery = pg.Client.prototype.query;
+    let commitsFailed = 0;
+    const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (
+      this: pg.Client,
+      ...args: Parameters<typeof realQuery>
+    ) {
+      const isShare = this.connectionParameters.application_name?.endsWith('-share') === true;
+      if (isShare && args[0] === 'COMMIT' && commitsFailed === 0) {
+        commitsFailed += 1;
+
+        return Promise.reject(new Error('commit rejected'));
+      }
+
+      return Reflect.apply(realQuery, this, args);
+    });
+    const runs = vi.fn();
+    try {
+      await repo.withHouseholdShare(
+        { householdId: F.householdId, planId: F.novHousehold },
+        async () => {
+          runs();
+          if (runs.mock.calls.length === 1) {
+            await queueOverBudget(`${F.novHousehold}:commit`);
+          }
+        },
+      );
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(commitsFailed).toBe(1);
+    expect(runs).toHaveBeenCalledTimes(2);
+    expect(await pendingKeys()).toEqual([]);
+  });
+
+  it('ACC-001 post5e F2: a lost attempt discards only its own rows; a concurrent evaluation row of the same plan survives', async () => {
+    const repo = new DrizzleNotificationRepository(getDb(), getHouseholdLock());
+    const runs = vi.fn();
+
+    await repo.withHouseholdShare(
+      { householdId: F.householdId, planId: F.novHousehold },
+      async () => {
+        runs();
+        if (runs.mock.calls.length > 1) {
+          return;
+        }
+        await queueOverBudget(`${F.novHousehold}:mine`);
+        // Another evaluation of the same plan (own attempt, own lock) queues a valid row meanwhile.
+        await runCollectingRows(new Set(), () => queueOverBudget(`${F.novHousehold}:theirs`));
+        await killShareConnection();
+      },
+    );
+
+    expect(runs).toHaveBeenCalledTimes(2);
+    expect(await pendingKeys()).toEqual([`${F.novHousehold}:theirs`]);
   });
 
   it('ACC-001 post5d F3: close() during a pending row-share connect ends that client and returns only after it settled', async () => {

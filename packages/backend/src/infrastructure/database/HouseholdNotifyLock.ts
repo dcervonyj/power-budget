@@ -51,6 +51,32 @@ class RowShare {
     this.lost = true;
   }
 
+  /** A COMMIT that fails leaves the row lock state unknown: it counts as a loss. */
+  async commit(): Promise<void> {
+    try {
+      await this.client.query('COMMIT');
+    } catch {
+      this.lost = true;
+      throw new HouseholdLockLostError();
+    }
+  }
+
+  /** True when the connection is gone, found by a probe when no event flipped `lost` yet. */
+  async isGone(): Promise<boolean> {
+    if (this.lost) {
+      return true;
+    }
+    try {
+      await this.client.query('select 1');
+
+      return false;
+    } catch {
+      this.lost = true;
+
+      return true;
+    }
+  }
+
   async probe(): Promise<void> {
     if (this.lost) {
       throw new HouseholdLockLostError();
@@ -149,7 +175,7 @@ export class HouseholdNotifyLock {
    * the work can use any pool size. A personal toggle (FOR UPDATE) waits for the commit that ends
    * this call. `work` gets `probe`, which throws {@link HouseholdLockLostError} once that
    * connection is gone (Postgres then freed the row lock and a toggle may have committed). On
-   * EVERY loss path (a probe inside `work`, the final probe, the commit) `onLost` runs with the
+   * EVERY loss path (a probe inside `work`, the final probe, a failed commit, any error that finds the connection gone) `onLost` runs with the
    * database clock at the start of the transaction, before the call fails with the same error, so
    * the caller can undo what it wrote since then.
    */
@@ -163,11 +189,11 @@ export class HouseholdNotifyLock {
     try {
       const value = await work(() => share.probe());
       await share.probe();
-      await share.client.query('COMMIT');
+      await share.commit();
 
       return value;
     } catch (error) {
-      if (share.lost) {
+      if (await share.isGone()) {
         await onLost(share.startedAt);
 
         throw new HouseholdLockLostError();
