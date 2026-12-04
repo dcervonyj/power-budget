@@ -85,7 +85,11 @@ const OVER_BUDGET_KINDS: readonly NotificationKind[] = ['over_budget_warning', '
 
 export type DeliveryOutcome =
   | { readonly status: 'sent' }
-  | { readonly status: 'dropped'; readonly reason: NotificationFailureReason }
+  /** `discarded before send` is only logged: a personal toggle deleted the row, nothing is stored. */
+  | {
+      readonly status: 'dropped';
+      readonly reason: NotificationFailureReason | 'discarded before send';
+    }
   | {
       readonly status: 'failed';
       readonly reason: NotificationFailureReason;
