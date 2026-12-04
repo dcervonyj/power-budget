@@ -6,11 +6,11 @@ import { CODE_LENGTH } from './AuthParts.js';
 import { TotpEnrollmentView, type TotpError, type TotpPhase } from './TotpEnrollmentView.js';
 
 export interface TotpEnrollmentContainerProps {
-  /** Where the user goes when the recovery step is finished. */
+  /** Where the user goes once the code is verified and 2FA is on. */
   readonly onDone: () => void;
 }
 
-/** TotpEnrollmentDto carries no recovery codes yet, so the recovery phase has none to show. */
+/** TotpEnrollmentDto carries no recovery codes yet, so no recovery step is offered after verifying. */
 const NO_RECOVERY_CODES: readonly string[] = [];
 
 /** The enrolment flow shared by the pre-login stack and the logged-in stack. */
@@ -23,7 +23,6 @@ export function TotpEnrollmentContainer({
   const [verifying, setVerifying] = useState(false);
   const [phase, setPhase] = useState<TotpPhase>('loading');
   const [error, setError] = useState<TotpError | null>(null);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     void authService
@@ -59,17 +58,12 @@ export function TotpEnrollmentContainer({
     setError(null);
     try {
       await authService.verifyTotp(code);
-      setPhase('recovery');
+      onDone();
     } catch {
       setError('codeWrong');
     } finally {
       setVerifying(false);
     }
-  };
-
-  const copyCodes = async (): Promise<void> => {
-    await Clipboard.setStringAsync(NO_RECOVERY_CODES.join('\n'));
-    setCopied(true);
   };
 
   const copySecret = (): void => {
@@ -78,9 +72,7 @@ export function TotpEnrollmentContainer({
   const submit = (): void => {
     void verify();
   };
-  const copyAll = (): void => {
-    void copyCodes();
-  };
+  const noop = (): void => undefined;
 
   return (
     <TotpEnrollmentView
@@ -91,12 +83,12 @@ export function TotpEnrollmentContainer({
       verifying={verifying}
       error={error}
       recoveryCodes={NO_RECOVERY_CODES}
-      copied={copied}
+      copied={false}
       onCodeChange={setCode}
       onCopySecret={copySecret}
       onOpenAuthenticator={openAuthenticator}
       onVerify={submit}
-      onCopyCodes={copyAll}
+      onCopyCodes={noop}
       onDone={onDone}
     />
   );
