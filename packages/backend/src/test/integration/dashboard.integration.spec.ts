@@ -392,6 +392,30 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       expect(groceries).toMatchObject({ totalAmountMinor: '19200', transactionCount: 1 });
     });
 
+    it('flags an own transaction without a rate as unconverted in its own currency, a converted one not', async () => {
+      const early = await insertTx(anna, annaAccount, '2026-09-05', -700n, 'EUR', 'Early coffee');
+      await insertMapping(early, groceriesItem, anna);
+
+      const res = await get<{ categories: CategoryBody[] }>(
+        anna,
+        `/households/${anna.householdId}/dashboard?planId=${planId}`,
+      );
+
+      expect(res.status).toBe(200);
+      const groceries = res.body.categories.find((c) => c.categoryId === GROCERIES);
+      expect(groceries?.transactions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            description: 'Early coffee',
+            amountMinor: '-700',
+            currency: 'EUR',
+            unconverted: true,
+          }),
+          expect.objectContaining({ description: 'Market', currency: 'PLN', unconverted: false }),
+        ]),
+      );
+    });
+
     it('answers 200 and lists the amount with no rate apart from the category total', async () => {
       const early = await insertTx(bob, bobAccount, '2026-09-05', -500n, 'EUR', 'Early groceries');
       await insertMapping(early, groceriesItem, bob);
