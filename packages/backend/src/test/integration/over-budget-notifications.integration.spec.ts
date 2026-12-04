@@ -1729,6 +1729,97 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     expect(email.sent).toEqual([]);
   });
 
+  it('ACC-001 post5g F1: a dispatch claim and a concurrent personal toggle lock household then outbox, so Postgres never aborts one as a deadlock', async () => {
+    const repo = new DrizzleNotificationRepository(getDb(), getHouseholdLock());
+    await queueOverBudget(`${F.novHousehold}:g1`);
+    await fixtures.query(
+      `UPDATE notifications_outbox SET privacy_version = (SELECT privacy_version FROM households WHERE id = $1) WHERE dedupe_key = $2`,
+      [F.householdId, `${F.novHousehold}:g1`],
+    );
+    const { rows } = await fixtures.query<{ id: string }>(
+      `SELECT id FROM notifications_outbox WHERE dedupe_key = $1`,
+      [`${F.novHousehold}:g1`],
+    );
+    const outboxId = rows[0]?.id ?? '';
+    const realQuery = pg.Client.prototype.query;
+    let toggleDone: Promise<unknown> = Promise.resolve();
+    let held = false;
+    const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (
+      this: pg.Client,
+      ...args: Parameters<typeof realQuery>
+    ) {
+      const first: unknown = args[0];
+      const text = queryText(first);
+      const locksFirst =
+        /for (update|share)/i.test(text) && /notifications_outbox|households/.test(text);
+      if (held || !locksFirst) {
+        return Reflect.apply(realQuery, this, args);
+      }
+      held = true;
+
+      // The claim now holds its first lock. The toggle starts and blocks, then the claim goes on.
+      return Promise.resolve(Reflect.apply(realQuery, this, args)).then(async (result) => {
+        toggleDone = asHousehold(() =>
+          setAccountPersonal.execute({
+            userId: F.ann,
+            householdId: F.householdId,
+            accountId: F.accountId,
+            isPersonal: true,
+          }),
+        ).catch((error: unknown) => error);
+        await waitForToggleBlocked();
+
+        return result;
+      });
+    });
+    let claimed: unknown;
+    let toggled: unknown;
+    try {
+      claimed = await Promise.race([
+        repo.claimForDispatch(outboxId).catch((error: unknown) => error),
+        pause(LOCK_TIMEOUT_MS).then(() => 'timeout'),
+      ]);
+      toggled = await Promise.race([toggleDone, pause(LOCK_TIMEOUT_MS).then(() => 'timeout')]);
+    } finally {
+      spy.mockRestore();
+      await fixtures.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()`,
+      );
+    }
+
+    expect(held).toBe(true);
+    expect(claimed).not.toBeInstanceOf(Error);
+    expect(claimed).not.toBe('timeout');
+    expect(toggled).not.toBeInstanceOf(Error);
+    expect(toggled).not.toBe('timeout');
+    expect(await pendingKeys()).toEqual([]);
+    expect(await repo.claimForDispatch(outboxId)).toBeNull();
+  });
+
+  function queryText(query: unknown): string {
+    if (typeof query === 'string') {
+      return query;
+    }
+    if (typeof query === 'object' && query !== null && 'text' in query) {
+      return typeof query.text === 'string' ? query.text : '';
+    }
+
+    return '';
+  }
+
+  async function waitForToggleBlocked(): Promise<void> {
+    for (let i = 0; i < 200; i++) {
+      const { rows } = await fixtures.query<{ n: string }>(
+        `SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ~* '(update "households"|delete from "notifications_outbox")'`,
+      );
+      if (Number(rows[0]?.n) > 0) {
+        return;
+      }
+      await pause(20);
+    }
+    throw new Error('the toggle never blocked on the claim');
+  }
+
   it('ACC-001 post5d F3: close() during a pending row-share connect ends that client and returns only after it settled', async () => {
     const appName = `acc001-post5d-f3-${uuidv7()}`;
     const realConnect = pg.Client.prototype.connect;

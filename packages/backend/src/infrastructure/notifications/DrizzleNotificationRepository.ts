@@ -106,6 +106,11 @@ export class DrizzleNotificationRepository implements NotificationRepository {
     // The row lock only spans this short transaction (attempt count plus the
     // recipient read); the send runs after the commit and holds no connection.
     return this.db.transaction(async (tx) => {
+      // One global lock order with the personal toggle (DrizzleAccountRepository.setPersonal):
+      // the household row first, the outbox row second. Taking the outbox row first deadlocks
+      // with a toggle that holds the household row and then deletes outbox rows (Postgres 40P01).
+      const owner = await this.readRowHousehold(tx, id);
+      const current = owner === null ? null : await this.readPrivacyVersion(tx, owner);
       const [row] = await tx
         .update(schema.notificationsOutbox)
         .set({ attempts: sql`${schema.notificationsOutbox.attempts} + 1` })
@@ -132,15 +137,16 @@ export class DrizzleNotificationRepository implements NotificationRepository {
       // Version fence: a row stamped before a later personal toggle was computed from amounts the
       // toggle changed. It is discarded here, whenever it was inserted and whether or not any
       // cleanup ran (the share lock may have been lost, see HouseholdNotifyLock.shareRow).
-      if (row.householdId !== null && row.privacyVersion !== null) {
-        const current = await this.readPrivacyVersion(tx, row.householdId);
-        if (this.isStale(row.privacyVersion, current)) {
-          await tx
-            .delete(schema.notificationsOutbox)
-            .where(eq(schema.notificationsOutbox.id, row.id));
+      if (
+        current !== null &&
+        row.privacyVersion !== null &&
+        this.isStale(row.privacyVersion, current)
+      ) {
+        await tx
+          .delete(schema.notificationsOutbox)
+          .where(eq(schema.notificationsOutbox.id, row.id));
 
-          return null;
-        }
+        return null;
       }
       const notification = this.toEntity(row);
       const recipient =
@@ -271,6 +277,18 @@ export class DrizzleNotificationRepository implements NotificationRepository {
   }
 
   /** FOR SHARE: orders this read with a toggle's commit (it takes the row FOR UPDATE). */
+  private async readRowHousehold(
+    tx: Pick<NodePgDatabase<typeof schema>, 'select'>,
+    id: string,
+  ): Promise<HouseholdId | null> {
+    const [found] = await tx
+      .select({ householdId: schema.notificationsOutbox.householdId })
+      .from(schema.notificationsOutbox)
+      .where(eq(schema.notificationsOutbox.id, NotificationEventId.of(id)));
+
+    return found?.householdId ?? null;
+  }
+
   private async readPrivacyVersion(
     tx: Pick<NodePgDatabase<typeof schema>, 'select'>,
     householdId: HouseholdId,
