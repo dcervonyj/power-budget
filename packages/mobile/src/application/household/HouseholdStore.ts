@@ -166,10 +166,9 @@ export class HouseholdStore {
         return;
       }
       await this.tokens.setTokens(result.accessToken, refreshToken);
-      runInAction(() => {
-        this.joinBusy = false;
-        this.joined = true;
-      });
+      if (!this.applyJoined(session)) {
+        return;
+      }
       await this.load();
     } catch (err) {
       this.applyJoinFailed(session, classifyJoinError(err));
@@ -254,6 +253,19 @@ export class HouseholdStore {
         this.status = 'error';
       }
     });
+  }
+
+  /** False when the session ended while the tokens were being stored: nothing lands for the old user. */
+  private applyJoined(session: number): boolean {
+    if (session !== this.session) {
+      return false;
+    }
+    runInAction(() => {
+      this.joinBusy = false;
+      this.joined = true;
+    });
+
+    return true;
   }
 
   private applyJoinFailed(session: number, error: JoinError): void {
