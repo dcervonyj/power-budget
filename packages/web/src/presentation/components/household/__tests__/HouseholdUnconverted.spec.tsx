@@ -7,6 +7,9 @@ import { HouseholdCategoryDrillInView } from '../HouseholdCategoryDrillInView.js
 import { renderWithProviders } from '../../../../test/renderWithProviders.js';
 import { HOUSEHOLD_ONE_CURRENCY } from '../../../../test/fixtures/real/household-one-currency.js';
 import { HOUSEHOLD_TWO_CURRENCIES } from '../../../../test/fixtures/real/household-two-currencies.js';
+import { HOUSEHOLD_ONE_CURRENCY_FULL_DETAIL } from '../../../../test/fixtures/real/household-one-currency-full-detail.js';
+import { HOUSEHOLD_TWO_CURRENCIES_WITH_COUNTS } from '../../../../test/fixtures/real/household-two-currencies-with-counts.js';
+import { HOUSEHOLD_TWO_CURRENCIES_FULL_DETAIL } from '../../../../test/fixtures/real/household-two-currencies-full-detail.js';
 
 /** A category of a household dashboard captured from the real backend. */
 function captured(
@@ -21,19 +24,10 @@ function captured(
   return found;
 }
 
-/**
- * The backend answers one privacy level per category; the other levels only change what the
- * member may see, so the level is the single field set here to cover all three.
- */
-function atLevel(
-  category: HouseholdDashboardCategoryDto,
-  privacyLevel: HouseholdDashboardCategoryDto['privacyLevel'],
-): HouseholdDashboardCategoryDto {
-  return { ...category, privacyLevel };
-}
-
-const ONE = captured(HOUSEHOLD_ONE_CURRENCY, 'Groceries');
+const ONE = captured(HOUSEHOLD_ONE_CURRENCY_FULL_DETAIL, 'Groceries');
 const TWO = captured(HOUSEHOLD_TWO_CURRENCIES, 'Groceries');
+const TWO_WITH_COUNTS = captured(HOUSEHOLD_TWO_CURRENCIES_WITH_COUNTS, 'Groceries');
+const TWO_FULL_DETAIL = captured(HOUSEHOLD_TWO_CURRENCIES_FULL_DETAIL, 'Groceries');
 const CONVERTED = captured(HOUSEHOLD_ONE_CURRENCY, 'Travel');
 
 function noteText(): string {
@@ -43,11 +37,7 @@ function noteText(): string {
 describe('household category unconverted marker (FX-001 AC2, AC5)', () => {
   it('drill-in names one currency left out of the total', () => {
     renderWithProviders(
-      <HouseholdCategoryDrillInView
-        loading={false}
-        error={null}
-        category={atLevel(ONE, 'full_detail')}
-      />,
+      <HouseholdCategoryDrillInView loading={false} error={null} category={ONE} />,
     );
 
     expect(noteText()).toBe(
@@ -71,21 +61,23 @@ describe('household category unconverted marker (FX-001 AC2, AC5)', () => {
     expect(screen.queryByRole('note')).toBeNull();
   });
 
-  it.each(['total_only', 'total_with_counts', 'full_detail'] as const)(
-    'the shared list marks a %s category',
-    (level) => {
-      renderWithProviders(
-        <HouseholdAggregatesCardView
-          plans={[{ id: 'plan-1', name: 'October' }]}
-          selectedPlanId="plan-1"
-          categories={[atLevel(TWO, level)]}
-          loading={false}
-          error={null}
-          onSelectPlan={() => undefined}
-        />,
-      );
+  it.each([
+    ['total_only', TWO],
+    ['total_with_counts', TWO_WITH_COUNTS],
+    ['full_detail', TWO_FULL_DETAIL],
+  ] as const)('the shared list marks a %s category', (level, category) => {
+    expect(category.privacyLevel).toBe(level);
+    renderWithProviders(
+      <HouseholdAggregatesCardView
+        plans={[{ id: 'plan-1', name: 'October' }]}
+        selectedPlanId="plan-1"
+        categories={[category]}
+        loading={false}
+        error={null}
+        onSelectPlan={() => undefined}
+      />,
+    );
 
-      expect(noteText()).toContain('Not converted: €5.00 and $12.00.');
-    },
-  );
+    expect(noteText()).toContain('Not converted: €5.00 and $12.00.');
+  });
 });
