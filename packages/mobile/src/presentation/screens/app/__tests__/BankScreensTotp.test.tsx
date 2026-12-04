@@ -71,6 +71,7 @@ async function addScreen(navigate: jest.Mock) {
 
 async function pickPko(): Promise<void> {
   await fireEvent.press(await screen.findByLabelText('Connect PKO Bank Polski'));
+  await fireEvent.press(await screen.findByLabelText('Continue to your bank: PKO Bank Polski'));
 }
 
 beforeEach(() => {
