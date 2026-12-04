@@ -1,4 +1,4 @@
-import { test, expect, type Page, type TestInfo } from '@playwright/test';
+import { test, expect, type Page, type TestInfo } from './support/cspTest.js';
 import { FULL_STACK } from './support/stack.js';
 import {
   BackendApi,

@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Route, type TestInfo } from '@playwright/test';
+import { test, expect, type Page, type Route, type TestInfo } from './support/cspTest.js';
 import { FULL_STACK, STACK } from './support/stack.js';
 
 // UI-013: the plan dashboard, the household screen (invite partner) and the

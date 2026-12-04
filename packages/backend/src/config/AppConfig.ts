@@ -44,6 +44,11 @@ export interface AppConfig {
   readonly enableBankingPrivateKeyPath: string | null;
   /** OAuth client id of the Google sign-in; null = Google sign-in is switched off. */
   readonly googleClientId: string | null;
+  /**
+   * Where Google's signing keys are fetched (`GOOGLE_JWKS_URL`). Google's own URL unless the e2e
+   * stack points it at a key set it serves; production refuses an override.
+   */
+  readonly googleJwksUrl: string;
   readonly sentryDsn: string | null;
   readonly sentryRelease: string | null;
 }
@@ -116,6 +121,7 @@ export function parseAppConfig(env: AppEnv, role: AppRole): AppConfig {
   );
   const bankMockEnabled = parseBankMockEnabled(env['BANK_MOCK_ENABLED'], nodeEnv, problems);
   const googleClientId = parseGoogleClientId(env['GOOGLE_OAUTH_CLIENT_ID'], problems);
+  const googleJwksUrl = parseGoogleJwksUrl(env['GOOGLE_JWKS_URL'], nodeEnv, problems);
   const threshold = parseThreshold(env['AUDIT_REDACTION_THRESHOLD_MINOR'], problems);
   attempt(() => parseCorsOrigins(env['CORS_ORIGINS']), null, problems);
   const email =
@@ -160,6 +166,7 @@ export function parseAppConfig(env: AppEnv, role: AppRole): AppConfig {
     enableBankingAppId: text(env['EB_APP_ID']),
     enableBankingPrivateKeyPath: text(env['EB_PRIVATE_KEY_PATH']),
     googleClientId,
+    googleJwksUrl,
     sentryDsn: text(env['SENTRY_DSN']),
     sentryRelease: text(env['SENTRY_RELEASE']),
   };
@@ -286,6 +293,22 @@ function parseThreshold(raw: string | undefined, problems: string[]): bigint {
   }
 
   return BigInt(value);
+}
+
+export const DEFAULT_GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
+
+/** Optional. Another key set is for tests only: in production the id tokens' trust anchor stays Google. */
+function parseGoogleJwksUrl(raw: string | undefined, nodeEnv: string, problems: string[]): string {
+  if (text(raw) === null) {
+    return DEFAULT_GOOGLE_JWKS_URL;
+  }
+  if (nodeEnv === 'production') {
+    problems.push('GOOGLE_JWKS_URL must not be set in production.');
+
+    return DEFAULT_GOOGLE_JWKS_URL;
+  }
+
+  return parseUrl('GOOGLE_JWKS_URL', raw, DEFAULT_GOOGLE_JWKS_URL, HTTP_SCHEMES, problems);
 }
 
 const GOOGLE_CLIENT_ID = /^[\w-]+\.apps\.googleusercontent\.com$/;

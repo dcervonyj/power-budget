@@ -1,5 +1,5 @@
 /**
- * HTTP security headers for the web app (audit M20). Pure: used by vite.config.ts
+ * HTTP security headers for the web app (audit M20, SEC-001). Pure: used by vite.config.ts
  * for the dev/preview servers and to generate `dist/_headers` (Cloudflare Pages).
  */
 export interface SecurityHeaderOptions {
@@ -34,6 +34,9 @@ export function buildContentSecurityPolicy(options: SecurityHeaderOptions): stri
   return [
     "default-src 'self'",
     `script-src ${scriptSources.join(' ')}`,
+    // 'unsafe-inline' stays for styles only: React `style` attributes carry the design tokens
+    // and the Google button script adds an inline <style> element to the page (SEC-001: a
+    // policy without it fails e2e/csp.spec.ts "renders the real Google sign-in button").
     `style-src 'self' 'unsafe-inline' ${GOOGLE_GSI}`,
     "img-src 'self' data:",
     "font-src 'self'",

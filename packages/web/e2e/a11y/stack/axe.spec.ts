@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../../support/cspTest.js';
 import { BackendApi, signInWithTokens, uniqueEmail, type PlanDto } from '../../support/api.js';
 import { FULL_STACK } from '../../support/stack.js';
 import { THEMES, type Theme } from '../support/gallery.js';

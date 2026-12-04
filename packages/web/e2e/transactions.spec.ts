@@ -1,4 +1,4 @@
-import { test, expect, type APIResponse } from '@playwright/test';
+import { test, expect, type APIResponse } from './support/cspTest.js';
 import { FULL_STACK } from './support/stack.js';
 import { BackendApi, seedTwoUserHousehold, signInWithTokens, uniqueEmail } from './support/api.js';
 import type { PlanDashboardResponseDto } from '../src/infrastructure/api/PlanDashboardMapper.js';

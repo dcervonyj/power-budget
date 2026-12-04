@@ -1,6 +1,7 @@
 import { expect, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 import type { components } from '@power-budget/shared-app/contract';
 import { STACK } from './stack.js';
+import { totpCode } from './totp.js';
 
 type Schemas = components['schemas'];
 export type AuthTokens = Schemas['AuthTokensDto'];
@@ -139,6 +140,26 @@ export class BackendApi {
 
   async invite(accessToken: string, email: string): Promise<void> {
     await this.json(await this.post('/households/invites', accessToken, { email }), 201);
+  }
+
+  /**
+   * Turns two-factor sign-in on the way the settings screen does: asks for a secret, then
+   * confirms it with the current authenticator code. Bank connections require it.
+   */
+  async enrollTotp(accessToken: string): Promise<void> {
+    const enrollment = await this.json<Schemas['TotpEnrollmentDto']>(
+      await this.post('/auth/totp/enable', accessToken, {}),
+      201,
+    );
+    const verified = await this.post('/auth/totp/verify', accessToken, {
+      code: totpCode(enrollment.secret),
+    });
+    expect(verified.ok(), await verified.text()).toBe(true);
+  }
+
+  /** The token from the sign-in link the worker mailed after POST /auth/magic-link/request. */
+  async magicLinkToken(email: string): Promise<string> {
+    return this.mailedToken(email, /auth\/magic-link\?token=([0-9a-zA-Z_%-]+)/);
   }
 
   /** The token from the invite link in the email the worker delivered to the fake Resend API. */
