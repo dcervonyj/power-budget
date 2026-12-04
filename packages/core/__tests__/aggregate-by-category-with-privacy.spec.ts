@@ -243,7 +243,7 @@ describe('aggregateByCategoryWithPrivacy', () => {
         transfers: [],
         period: { start: id('2024-01-01'), end: id('2024-01-31') },
         baseCurrency: 'PLN',
-        fxTable: new Map(),
+        fxHistory: fxRateHistory([]),
       })[0]!;
 
       expect(agg.privacyLevel).toBe('total_only');
