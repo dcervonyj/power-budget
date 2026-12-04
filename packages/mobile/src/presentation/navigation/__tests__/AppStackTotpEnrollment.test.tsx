@@ -1,8 +1,12 @@
 import React from 'react';
 import { Pressable as MockPressable, Text as MockText } from 'react-native';
 import { IntlProvider } from 'react-intl';
-import { NavigationContainer } from '@react-navigation/native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  NavigationContainer,
+  type NavigationContainerRef,
+  type ParamListBase,
+} from '@react-navigation/native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { ThemeProvider } from '../../theme/index.js';
 import { AppStackNavigator } from '../AppStackNavigator.js';
 import shell from '../../../../assets/locales/en/shell.json';
@@ -49,5 +53,37 @@ describe('the 2FA enrolment in the logged-in stack', () => {
 
     expect(await screen.findByText('tabs')).toBeTruthy();
     expect(screen.queryByText('enrolment flow')).toBeNull();
+  });
+
+  it('does not reopen the finished enrolment on Back', async () => {
+    const container = React.createRef<NavigationContainerRef<ParamListBase>>();
+    await render(
+      <ThemeProvider>
+        <IntlProvider locale="en" messages={shell}>
+          <NavigationContainer
+            ref={container}
+            initialState={{
+              routes: [
+                { name: 'Tabs' },
+                { name: 'TotpEnrollment', params: { returnTo: 'Settings' } },
+              ],
+            }}
+          >
+            <AppStackNavigator />
+          </NavigationContainer>
+        </IntlProvider>
+      </ThemeProvider>,
+    );
+    await fireEvent.press(await screen.findByText('enrolment flow'));
+    await screen.findByText('tabs');
+
+    await act(async () => {
+      container.current?.goBack();
+    });
+
+    expect(screen.queryByText('enrolment flow')).toBeNull();
+    expect(container.current?.getRootState().routes.map((route) => route.name)).not.toContain(
+      'TotpEnrollment',
+    );
   });
 });

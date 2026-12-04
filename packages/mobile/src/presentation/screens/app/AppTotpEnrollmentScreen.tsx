@@ -13,9 +13,9 @@ export function AppTotpEnrollmentScreen({
     <TotpEnrollmentContainer
       onDone={() => {
         if (returnTo === 'AddBankConnection') {
-          navigation.navigate('AddBankConnection');
+          navigation.popTo('AddBankConnection');
         } else if (returnTo === 'Settings') {
-          navigation.navigate('Tabs', { screen: 'Settings' });
+          navigation.popTo('Tabs', { screen: 'Settings' });
         } else {
           navigation.goBack();
         }
