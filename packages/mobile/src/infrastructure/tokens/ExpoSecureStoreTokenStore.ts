@@ -16,6 +16,8 @@ export type TokenStoreListener = () => void;
 export class ExpoSecureStoreTokenStore implements SecureTokenStore {
   private accessToken: string | null = null;
   private refreshToken: string | null = null;
+  /** Single write queue: SecureStore writes never interleave. */
+  private writes: Promise<void> = Promise.resolve();
   private readonly listeners = new Set<TokenStoreListener>();
 
   getAccessToken(): string | null {
@@ -40,16 +42,29 @@ export class ExpoSecureStoreTokenStore implements SecureTokenStore {
     this.accessToken = accessToken;
     this.refreshToken = refreshToken;
     this.notify();
-    await SecureStore.setItemAsync(ACCESS_KEY, accessToken);
-    await SecureStore.setItemAsync(REFRESH_KEY, refreshToken);
+    await this.persist();
+  }
+
+  /**
+   * Swaps in a new access token while keeping whatever refresh token is current now (a 401
+   * refresh may have rotated it). Returns false and changes nothing when the user signed out.
+   */
+  async setAccessToken(accessToken: string): Promise<boolean> {
+    if (this.refreshToken === null) {
+      return false;
+    }
+    this.accessToken = accessToken;
+    this.notify();
+    await this.persist();
+
+    return this.refreshToken !== null;
   }
 
   async clearTokens(): Promise<void> {
     this.accessToken = null;
     this.refreshToken = null;
     this.notify();
-    await SecureStore.deleteItemAsync(ACCESS_KEY);
-    await SecureStore.deleteItemAsync(REFRESH_KEY);
+    await this.persist();
   }
 
   subscribe(listener: TokenStoreListener): () => void {
@@ -66,5 +81,35 @@ export class ExpoSecureStoreTokenStore implements SecureTokenStore {
     for (const listener of this.listeners) {
       listener();
     }
+  }
+
+  /**
+   * Every session change (sign-in, sign-out, refresh rotation, invite-accept swap) updates memory
+   * first and then queues one write. The queued write stores the memory state as it is when it
+   * runs, never the value captured when it was queued, so a late write cannot bring back an
+   * older account's or an older rotation's token and the storage ends equal to memory.
+   */
+  private persist(): Promise<void> {
+    const run = this.writes.then(this.writeCurrent.bind(this));
+    this.writes = run.catch(this.ignore);
+
+    return run;
+  }
+
+  private ignore(): void {
+    // A failed write must not block the queue; the caller of that write sees the error.
+  }
+
+  private async writeCurrent(): Promise<void> {
+    const access = this.accessToken;
+    const refresh = this.refreshToken;
+    if (access === null || refresh === null) {
+      await SecureStore.deleteItemAsync(ACCESS_KEY);
+      await SecureStore.deleteItemAsync(REFRESH_KEY);
+
+      return;
+    }
+    await SecureStore.setItemAsync(ACCESS_KEY, access);
+    await SecureStore.setItemAsync(REFRESH_KEY, refresh);
   }
 }

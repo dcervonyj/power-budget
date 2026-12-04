@@ -1,9 +1,10 @@
 import { DEFAULT_LOCALE } from '../domain/locale.js';
 import React, { useMemo } from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, getStateFromPath } from '@react-navigation/native';
 import type { LinkingOptions } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { getLocales } from 'expo-localization';
+import { rememberInviteFromPath } from '../application/household/pendingInvite.js';
 import { RootNavigator } from './navigation/RootNavigator.js';
 import { LocaleProvider } from './LocaleProvider.js';
 import { ServerLocaleSync } from './ServerLocaleSync.js';
@@ -30,11 +31,18 @@ function loadStoredTokens(): Promise<void> {
  * Supported URLs:
  *   Universal:  https://app.power-budget.com/auth/magic-link?token=<token>
  *   Universal:  https://app.power-budget.com/auth/oauth/google/callback?code=<code>&state=<state>
+ *   Universal:  https://app.power-budget.com/invite/accept?token=<token>
  *   Custom scheme: powerbudget://auth/magic-link?token=<token>
  *   Custom scheme: powerbudget://auth/oauth/google/callback?code=<code>&state=<state>
  */
 const linking: LinkingOptions<RootStackParamList> = {
   prefixes: ['https://app.power-budget.com', 'powerbudget://'],
+  // A signed-out visitor has no App route to land on, so the invite token is kept for after login.
+  getStateFromPath(path, options) {
+    rememberInviteFromPath(path);
+
+    return getStateFromPath(path, options);
+  },
   config: {
     screens: {
       Auth: {
@@ -45,6 +53,7 @@ const linking: LinkingOptions<RootStackParamList> = {
       },
       App: {
         screens: {
+          Household: 'invite/accept',
           Tabs: {
             screens: {
               Dashboard: 'dashboard',
