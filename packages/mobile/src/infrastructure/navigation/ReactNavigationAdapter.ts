@@ -41,7 +41,7 @@ export class ReactNavigationAdapter implements Navigator {
       case 'auth/magic-link':
         return authScreen('MagicLink');
       case 'auth/totp-enrolment':
-        return authScreen('TotpEnrollment');
+        return stackScreen('TotpEnrollment', undefined);
       // Mobile has no onboarding screen; the dashboard is the post-login landing screen.
       case 'onboarding':
         return tabScreen('Dashboard', undefined);

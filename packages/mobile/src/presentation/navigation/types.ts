@@ -20,6 +20,9 @@ export type AppTabParamList = {
   Settings: undefined;
 };
 
+/** The screens the 2FA enrolment can send the user back to. */
+export type TotpEnrollmentReturn = 'Settings' | 'AddBankConnection';
+
 // App stack (screens reachable from tabs)
 export type AppStackParamList = {
   Tabs: NavigatorScreenParams<AppTabParamList> | undefined;
@@ -32,6 +35,7 @@ export type AppStackParamList = {
   Household: undefined;
   AuditLog: undefined;
   AddExpense: undefined;
+  TotpEnrollment: { returnTo?: TotpEnrollmentReturn } | undefined;
 };
 
 // Root navigator

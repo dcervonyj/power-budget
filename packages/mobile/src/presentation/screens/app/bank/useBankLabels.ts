@@ -22,6 +22,7 @@ export interface BankLabels {
   addConnecting(): string;
   pick(name: string): string;
   dismiss(): string;
+  totpAction(): string;
   reconnect(): string;
   refresh(): string;
   refreshing(): string;
@@ -187,6 +188,12 @@ export function useBankLabels(): BankLabels {
     bannerActionLabel(name) {
       return text('banks.banner.actionLabel', 'Renew access: {name}', { name });
     },
+    totpAction() {
+      return text(
+        'banks.outcome.requires_totp_enrollment.action',
+        'Set up two-factor authentication',
+      );
+    },
   };
 }
 
@@ -202,4 +209,5 @@ const OUTCOME_DEFAULTS: Readonly<Record<ConsentOutcome, string>> = {
   ok: '{name} connected.',
   error: 'The bank connection did not complete. Please try again.',
   cancelled: 'You closed the bank page before finishing. Nothing was connected.',
+  requires_totp_enrollment: 'Set up two-factor authentication to connect a bank',
 };

@@ -36,6 +36,8 @@
   "banks.outcome.dismiss": "Zamknij",
   "banks.outcome.error": "Nie udało się dokończyć połączenia z bankiem. Spróbuj ponownie.",
   "banks.outcome.ok": "Połączono: {name}.",
+  "banks.outcome.requires_totp_enrollment": "Skonfiguruj uwierzytelnianie dwuskładnikowe, aby połączyć bank",
+  "banks.outcome.requires_totp_enrollment.action": "Skonfiguruj uwierzytelnianie dwuskładnikowe",
   "banks.status.active": "Połączono",
   "banks.status.disconnected": "Rozłączono",
   "banks.status.expired": "Dostęp wygasł",

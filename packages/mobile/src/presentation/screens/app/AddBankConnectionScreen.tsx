@@ -14,14 +14,19 @@ export function AddBankConnectionScreen({
       onConnected={() => {
         navigation.navigate('BankConnections');
       }}
+      onSetUpTotp={() => {
+        navigation.navigate('TotpEnrollment', { returnTo: 'AddBankConnection' });
+      }}
     />
   );
 }
 
 const AddBankContainer = observer(function AddBankContainer({
   onConnected,
+  onSetUpTotp,
 }: {
   readonly onConnected: () => void;
+  readonly onSetUpTotp: () => void;
 }): React.JSX.Element {
   useEffect(() => {
     bankConnectionsStore.dismissOutcome();
@@ -63,6 +68,7 @@ const AddBankContainer = observer(function AddBankContainer({
               void retry();
             }
       }
+      onSetUpTotp={onSetUpTotp}
       onDismissOutcome={() => {
         bankConnectionsStore.dismissOutcome();
       }}
