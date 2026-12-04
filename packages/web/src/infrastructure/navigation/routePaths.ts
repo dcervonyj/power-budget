@@ -33,6 +33,8 @@ export const ROUTE_PATHS = {
   settingsSecurity: '/settings/security',
   settingsData: '/settings/data',
   audit: '/audit',
+  /** Public: the privacy policy needs no sign-in. */
+  privacyPolicy: '/privacy',
 } as const;
 
 /** Screens a session-end redirect must not come back to: the user is signing in there. */

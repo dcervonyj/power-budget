@@ -1,4 +1,5 @@
 import React from 'react';
+import { Linking } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { IntlProvider } from 'react-intl';
 import { ThemeProvider } from '../../../../theme/index.js';
@@ -160,5 +161,14 @@ describe('SettingsView', () => {
 
     await fireEvent.press(screen.getByRole('radio', { name: 'EUR' }));
     expect(view.onCurrencyChange).toHaveBeenCalledWith('EUR');
+  });
+
+  it('opens the privacy policy on the web', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await renderView(props());
+
+    await fireEvent.press(screen.getByText('Privacy policy'));
+
+    expect(open).toHaveBeenCalledWith('https://app.power-budget.com/privacy');
   });
 });

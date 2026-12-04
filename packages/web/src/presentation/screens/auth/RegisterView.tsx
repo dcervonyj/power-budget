@@ -130,6 +130,9 @@ export function RegisterView(props: RegisterViewProps): React.JSX.Element {
             defaultMessage="Already have an account? Log in"
           />
         </AuthLink>
+        <AuthLink to="/privacy">
+          <FormattedMessage id="legal.privacy.link" defaultMessage="Privacy policy" />
+        </AuthLink>
       </AuthLinks>
     </div>
   );

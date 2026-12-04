@@ -36,5 +36,6 @@
   "settings.security.status.on": "Status: włączone",
   "settings.security.status.off": "Status: wyłączone",
   "settings.security.setUp": "Skonfiguruj uwierzytelnianie dwuskładnikowe",
-  "settings.security.loadFailed": "Nie udało się wczytać statusu uwierzytelniania dwuskładnikowego."
+  "settings.security.loadFailed": "Nie udało się wczytać statusu uwierzytelniania dwuskładnikowego.",
+  "settings.privacyPolicy": "Polityka prywatności"
 }
