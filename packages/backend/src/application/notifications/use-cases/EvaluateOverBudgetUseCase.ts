@@ -1,3 +1,5 @@
+import { errorType } from '../../../domain/observability/error-types.js';
+import type { LogEvent } from '../../../domain/observability/log-events.js';
 import {
   IsoDate,
   formatMoneyInput,
@@ -46,7 +48,7 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     private readonly episodes: OverBudgetEpisodeRepository,
     private readonly detector: OverBudgetDetectorUseCase,
     private readonly clock: Clock,
-    private readonly logError: (message: string) => void,
+    private readonly logError: (entry: LogEvent) => void,
   ) {}
 
   async evaluatePlan(input: {
@@ -56,7 +58,7 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     try {
       await this.checkPlanById(input);
     } catch (err) {
-      this.logError(`Over-budget check of plan ${input.planId} failed: ${this.messageOf(err)}`);
+      this.logError(this.failure(err, { planId: input.planId }));
     }
   }
 
@@ -70,7 +72,7 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
         await this.evaluatePlan({ planId, householdId: input.householdId });
       }
     } catch (err) {
-      this.logError(`Over-budget check of planned items failed: ${this.messageOf(err)}`);
+      this.logError(this.failure(err, {}));
     }
   }
 
@@ -96,7 +98,7 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
         await this.evaluatePlan({ planId: plan.id, householdId: plan.householdId });
       }
     } catch (err) {
-      this.logError(`Over-budget check for user ${input.userId} failed: ${this.messageOf(err)}`);
+      this.logError(this.failure(err, { userId: input.userId }));
     }
   }
 
@@ -120,9 +122,7 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
 
       return true;
     } catch (err) {
-      this.logError(
-        `Over-budget check of household ${input.householdId} failed: ${this.messageOf(err)}`,
-      );
+      this.logError(this.failure(err, { householdId: input.householdId }));
 
       return false;
     }
@@ -280,7 +280,7 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     return wanted.filter((member) => !member.emailBouncing);
   }
 
-  private messageOf(err: unknown): string {
-    return err instanceof Error ? err.message : String(err);
+  private failure(err: unknown, ids: Readonly<Record<string, string>>): LogEvent {
+    return { event: 'over_budget_check_failed', errType: errorType(err), ...ids };
   }
 }

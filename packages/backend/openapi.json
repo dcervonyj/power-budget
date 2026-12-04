@@ -23,11 +23,12 @@
     },
     "/health/ready": {
       "get": {
+        "description": "The URL an uptime monitor should watch. 503 when any dependency is down.",
         "operationId": "HealthController_ready",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Ready",
+            "description": "Every dependency is up",
             "content": {
               "application/json": {
                 "schema": {
@@ -37,7 +38,7 @@
             }
           },
           "503": {
-            "description": "Not ready",
+            "description": "A dependency is down",
             "content": {
               "application/json": {
                 "schema": {
@@ -47,7 +48,38 @@
             }
           }
         },
-        "summary": "Readiness check: 503 while the embedded worker is not running",
+        "summary": "Readiness check: database, Redis and the embedded worker",
+        "tags": ["health"]
+      }
+    },
+    "/internal/metrics": {
+      "get": {
+        "operationId": "MetricsController_read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Counters by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsMetricsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong operator token"
+          },
+          "404": {
+            "description": "Metrics are switched off (no METRICS_TOKEN)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Operational counters (operator token required)",
         "tags": ["health"]
       }
     },
@@ -3090,26 +3122,65 @@
         },
         "required": ["status", "ts"]
       },
+      "ReadinessChecksDto": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "enum": ["ok", "down"],
+            "example": "ok"
+          },
+          "redis": {
+            "type": "string",
+            "enum": ["ok", "down"],
+            "example": "ok"
+          },
+          "worker": {
+            "type": "string",
+            "enum": ["ok", "down", "disabled"],
+            "example": "ok",
+            "description": "`disabled`: this process runs no embedded worker (START_WORKER is not true)."
+          }
+        },
+        "required": ["database", "redis", "worker"]
+      },
       "ReadinessStatusDto": {
         "type": "object",
         "properties": {
           "status": {
             "type": "string",
-            "enum": ["ready", "not_ready"],
-            "example": "ready"
-          },
-          "worker": {
-            "type": "string",
-            "enum": ["disabled", "starting", "running", "failed"],
-            "example": "running",
-            "description": "Embedded worker: disabled means this process runs none (START_WORKER=false)."
+            "enum": ["ok", "unavailable"],
+            "example": "ok"
           },
           "ts": {
             "type": "string",
             "example": "2024-06-15T10:00:00.000Z"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/ReadinessChecksDto"
           }
         },
-        "required": ["status", "worker", "ts"]
+        "required": ["status", "ts", "checks"]
+      },
+      "OpsMetricsDto": {
+        "type": "object",
+        "properties": {
+          "ts": {
+            "type": "string",
+            "example": "2024-06-15T10:00:00.000Z"
+          },
+          "counters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "example": {
+              "sync_runs.enable_banking.ok": 12,
+              "email_sends.failed": 1
+            }
+          }
+        },
+        "required": ["ts", "counters"]
       },
       "RegisterDto": {
         "type": "object",

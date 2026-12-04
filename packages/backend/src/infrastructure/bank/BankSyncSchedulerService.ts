@@ -1,3 +1,4 @@
+import { errorKind } from '../observability/log-fields.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import type { BankSyncSchedulerUseCase } from '../../application/bank/use-cases/BankSyncSchedulerUseCase.js';
@@ -35,9 +36,12 @@ export class BankSyncSchedulerService {
           scheduledAt,
         });
       } catch (err) {
-        this.logger.warn(
-          `Bank sync of connection ${target.connectionId} not enqueued for slot ${scheduledAt.toISOString()}: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        this.logger.warn({
+          event: 'bank_sync_enqueue_failed',
+          connectionId: target.connectionId,
+          slot: scheduledAt.toISOString(),
+          errType: errorKind(err),
+        });
         failures.push(err);
       }
     }

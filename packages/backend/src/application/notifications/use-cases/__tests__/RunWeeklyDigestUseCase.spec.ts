@@ -186,7 +186,7 @@ describe('RunWeeklyDigestUseCase', () => {
       skipped: [
         {
           userId: '01900000-0be0-7d09-88f5-537d3c8c6168',
-          reason: 'FX_RATE_UNAVAILABLE: no EUR/PLN',
+          reason: 'Error',
         },
       ],
     });
@@ -215,7 +215,7 @@ describe('RunWeeklyDigestUseCase', () => {
       clock,
     ).execute();
 
-    expect(result).toEqual({ skipped: [{ userId: USER_ID, reason: 'outbox down' }] });
+    expect(result).toEqual({ skipped: [{ userId: USER_ID, reason: 'Error' }] });
   });
 
   it('starts one run at the cron time and reads every member through it', async () => {

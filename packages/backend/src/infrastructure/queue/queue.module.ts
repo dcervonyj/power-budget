@@ -1,3 +1,4 @@
+import { errorKind } from '../observability/log-fields.js';
 import { Inject, Logger, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { DiscoveryModule, DiscoveryService, ModuleRef } from '@nestjs/core';
 import { BullModule, WorkerHost, getQueueToken } from '@nestjs/bullmq';
@@ -48,6 +49,17 @@ export class QueueModule implements OnApplicationShutdown {
     await releaseSharedQueueConnection(this.config.redisUrl, this.config.role);
   }
 
+  /** Readiness (OPS-001): every registered queue worker is still running (not closed, not closing). */
+  workersRunning(): boolean {
+    for (const worker of this.workers()) {
+      if (!worker.isRunning()) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
   private workers(): Worker[] {
     const workers: Worker[] = [];
     for (const wrapper of this.discovery.getProviders()) {
@@ -87,7 +99,11 @@ export class QueueModule implements OnApplicationShutdown {
     const failures: unknown[] = [];
     for (const [index, result] of results.entries()) {
       if (result.status === 'rejected') {
-        this.logger.error(`Closing "${targets[index]?.name}" failed: ${String(result.reason)}`);
+        this.logger.error({
+          event: 'queue_close_failed',
+          queue: targets[index]?.name ?? 'unknown',
+          errType: errorKind(result.reason),
+        });
         failures.push(result.reason);
       }
     }

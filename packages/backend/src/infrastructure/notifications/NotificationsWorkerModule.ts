@@ -16,6 +16,8 @@ import { DispatchNotificationProcessor } from './workers/DispatchNotificationPro
 import { NotificationCronService } from './crons/NotificationCronService.js';
 import { EnqueueNotificationUseCase } from '../../application/notifications/use-cases/EnqueueNotificationUseCase.js';
 import { RunWeeklyDigestUseCase } from '../../application/notifications/use-cases/RunWeeklyDigestUseCase.js';
+import type { OpsMetrics } from '../../domain/observability/ports.js';
+import { ObservabilityModule, OPS_METRICS } from '../observability/ObservabilityModule.js';
 import { RunReconnectRemindersUseCase } from '../../application/notifications/use-cases/RunReconnectRemindersUseCase.js';
 
 /**
@@ -23,7 +25,14 @@ import { RunReconnectRemindersUseCase } from '../../application/notifications/us
  * reconnect-reminder and outbox-relay crons. Imported by WorkerModule only.
  */
 @Module({
-  imports: [QueueModule, NotificationsModule, OverBudgetModule, PlansModule, SystemModule],
+  imports: [
+    QueueModule,
+    NotificationsModule,
+    OverBudgetModule,
+    PlansModule,
+    SystemModule,
+    ObservabilityModule,
+  ],
   providers: [
     {
       provide: ResendEmailChannel,
@@ -69,12 +78,18 @@ import { RunReconnectRemindersUseCase } from '../../application/notifications/us
     },
     {
       provide: DispatchNotificationProcessor,
-      inject: [DrizzleNotificationRepository, ResendEmailChannel, MjmlTemplateRenderer],
+      inject: [
+        DrizzleNotificationRepository,
+        ResendEmailChannel,
+        MjmlTemplateRenderer,
+        OPS_METRICS,
+      ],
       useFactory: (
         repo: DrizzleNotificationRepository,
         email: ResendEmailChannel,
         renderer: MjmlTemplateRenderer,
-      ) => new DispatchNotificationProcessor(repo, email, renderer),
+        metrics: OpsMetrics,
+      ) => new DispatchNotificationProcessor(repo, email, renderer, metrics),
     },
     NotificationCronService,
   ],

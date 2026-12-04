@@ -227,6 +227,30 @@ describe('SentryExceptionFilter', () => {
     expect(headers).toHaveBeenCalledWith({});
   });
 
+  it('logs a 5xx by type and the error object (frames are built by the logger), never its message', () => {
+    const error = new TypeError('Coffee at Dr Smith 12.50');
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    filter.catch(error, host);
+
+    expect(logged).toHaveBeenCalledExactlyOnceWith({
+      event: 'unhandled_exception',
+      errType: 'TypeError',
+      err: error,
+    });
+  });
+
+  it('logs a thrown non-error by its type only', () => {
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    filter.catch('Coffee at Dr Smith 12.50', host);
+
+    expect(logged).toHaveBeenCalledExactlyOnceWith({
+      event: 'unhandled_exception',
+      errType: 'Error',
+    });
+  });
+
   it('reports unknown errors to Sentry and answers 500', () => {
     const error = new Error('boom');
 

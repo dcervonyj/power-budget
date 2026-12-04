@@ -190,6 +190,7 @@ describe('embedded worker start failure with the API already listening', () => {
     const status = app.get(EmbeddedWorkerStatus);
     const deps: EmbeddedWorkerDeps = {
       ...createWorkerBoot(async () => module, logError),
+      workersRunning: () => true,
       log: () => undefined,
       logError,
       schedule: (run) => void scheduled.push(run),
@@ -275,14 +276,20 @@ describe('embedded worker start failure with the API already listening', () => {
   it('reports ready before any worker is requested (START_WORKER=false)', async () => {
     const status = app.get(EmbeddedWorkerStatus);
 
-    await startEmbeddedWorker({ startWorker: false }, status);
+    await startEmbeddedWorker({ startWorker: false }, status, {
+      boot: () => Promise.reject(new Error('no worker is booted when START_WORKER is false')),
+      workersRunning: () => true,
+      log: () => undefined,
+      logError: () => undefined,
+      schedule: () => undefined,
+    });
 
     expect(status.state).toBe('disabled');
     expect(status.ready).toBe(true);
     expect(await probe('/health')).toMatchObject({ status: 200, body: { status: 'ok' } });
     expect(await probe('/health/ready')).toMatchObject({
       status: 200,
-      body: { status: 'ready', worker: 'disabled' },
+      body: { status: 'ok', checks: { worker: 'disabled' } },
     });
   });
 
@@ -290,7 +297,7 @@ describe('embedded worker start failure with the API already listening', () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation(refuseToExit);
     const scheduled: { run: () => void; delayMs: number }[] = [];
     const logError = vi.fn<EmbeddedWorkerDeps['logError']>();
-    const realBoot = createWorkerBoot(async () => FlakyWorkerModule);
+    const realBoot = createWorkerBoot(async () => FlakyWorkerModule, logError);
     const deps: EmbeddedWorkerDeps = {
       whenQuiet: realBoot.whenQuiet,
       boot: async () => {
@@ -299,6 +306,7 @@ describe('embedded worker start failure with the API already listening', () => {
 
         return worker;
       },
+      workersRunning: () => true,
       log: () => undefined,
       logError,
       schedule: (run, delayMs) => void scheduled.push({ run, delayMs }),
@@ -323,7 +331,7 @@ describe('embedded worker start failure with the API already listening', () => {
     expect(status.ready).toBe(false);
     expect(await probe('/health/ready')).toMatchObject({
       status: 503,
-      body: { status: 'not_ready', worker: 'failed' },
+      body: { status: 'unavailable', checks: { worker: 'down' } },
     });
 
     // The dependency comes back; the scheduled retry starts the worker.
@@ -338,7 +346,7 @@ describe('embedded worker start failure with the API already listening', () => {
     expect(await probe('/health')).toMatchObject({ status: 200, body: { status: 'ok' } });
     expect(await probe('/health/ready')).toMatchObject({
       status: 200,
-      body: { status: 'ready', worker: 'running' },
+      body: { status: 'ok', checks: { worker: 'ok' } },
     });
   });
 
@@ -348,7 +356,11 @@ describe('embedded worker start failure with the API already listening', () => {
     const status = app.get(EmbeddedWorkerStatus);
 
     const started = await startEmbeddedWorker({ startWorker: true }, status, {
-      ...createWorkerBoot(async () => FailsOnInitWorkerModule),
+      ...createWorkerBoot(
+        async () => FailsOnInitWorkerModule,
+        () => undefined,
+      ),
+      workersRunning: () => true,
       log: () => undefined,
       logError: () => undefined,
       schedule: (_run, delayMs) => void scheduled.push(delayMs),

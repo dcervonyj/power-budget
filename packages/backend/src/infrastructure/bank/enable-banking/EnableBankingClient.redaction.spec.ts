@@ -8,8 +8,8 @@ describe('EnableBankingClient logging', () => {
     const jwt = signer.token();
     const lines: string[] = [];
     const logger: EnableBankingLogger = {
-      debug: (message) => lines.push(message),
-      warn: (message) => lines.push(message),
+      debug: (entry) => lines.push(JSON.stringify(entry)),
+      warn: (entry) => lines.push(JSON.stringify(entry)),
     };
     const pemBody = TEST_PRIVATE_KEY_PEM.split('\n')[1] ?? 'missing';
     const echo = {

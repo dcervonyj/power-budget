@@ -128,9 +128,7 @@ describe('IngestDailyFxRatesUseCase', () => {
 
     expect(store.saveBatch).toHaveBeenCalledWith(NBP_ROWS);
     expect(result.missing).toEqual([]);
-    expect(result.warnings).toEqual([
-      'primary FX provider failed for 2026-10-20: ECB fetch failed with status 503',
-    ]);
+    expect(result.warnings).toEqual(['primary FX provider failed for 2026-10-20: Error']);
   });
 
   it('reports the required currencies missing on a day nobody published', async () => {
@@ -170,8 +168,6 @@ describe('IngestDailyFxRatesUseCase', () => {
     ).execute(DATE);
 
     expect(result.missing).toEqual(['UAH']);
-    expect(result.warnings).toEqual([
-      'fallback FX provider failed for 2026-10-20: NBP fetch failed with status 500',
-    ]);
+    expect(result.warnings).toEqual(['fallback FX provider failed for 2026-10-20: Error']);
   });
 });

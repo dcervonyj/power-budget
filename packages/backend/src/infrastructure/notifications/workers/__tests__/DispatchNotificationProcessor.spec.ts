@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
 import { createMock } from '@golevelup/ts-vitest';
 import type { Job } from 'bullmq';
 import { NotificationEventId, UserId } from '@power-budget/core';
@@ -22,6 +23,7 @@ import {
   SUBJECT_BY_KIND,
 } from '../DispatchNotificationProcessor.js';
 import { testUuid } from '../../../../test/doubles/testUuid.js';
+import { RecordingOpsMetrics } from '../../../../test/doubles/RecordingOpsMetrics.js';
 
 const ANN = UserId.of('01900000-0000-7000-8000-0000000000a1');
 const BOB = UserId.of('01900000-0000-7000-8000-0000000000b1');
@@ -209,7 +211,7 @@ describe('DispatchNotificationProcessor', () => {
     });
 
     it('fails a row on the first permanent error: one send, no retry, the reason stored', async () => {
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       email.rejectAddress('ann@example.com', INVALID_TO);
 
       await expect(processor.process(jobFor(ANN_ROW))).resolves.toBeUndefined();
@@ -234,7 +236,7 @@ describe('DispatchNotificationProcessor', () => {
         'provider_rejected',
       ],
     ] as const)('stores the allow-listed reason for %s', async (error, reason) => {
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       email.rejectAddress('ann@example.com', error);
 
       await processor.process(jobFor(ANN_ROW));
@@ -243,7 +245,7 @@ describe('DispatchNotificationProcessor', () => {
     });
 
     it('scrubs the sign-in link of a permanently failed row', async () => {
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       email.rejectAddress('bob@example.com', INVALID_TO);
 
       await processor.process(jobFor(BOB_ROW));
@@ -251,21 +253,27 @@ describe('DispatchNotificationProcessor', () => {
       expect((await outbox.findById(BOB_ROW))?.payload).toEqual({});
     });
 
-    it('logs the reason, status and code, never the provider message with the address', async () => {
-      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    it('logs the reason and the error type, never the provider message with the address', async () => {
+      const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       email.rejectAddress('ann@example.com', INVALID_TO);
 
       await processor.process(jobFor(ANN_ROW));
 
       expect(logged.mock.calls).toEqual([
         [
-          `[DispatchNotification] ${ANN_ROW} failed (invalid_recipient) on attempt 1: provider status 422, code invalid_recipient`,
+          {
+            event: 'notification_failed',
+            outboxId: ANN_ROW,
+            attempt: 1,
+            reason: 'invalid_recipient',
+            errType: 'Error',
+          },
         ],
       ]);
     });
 
     it('a permanently failing row does not stop the next row from sending', async () => {
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       email.rejectAddress('ann@example.com', INVALID_TO);
 
       await processor.process(jobFor(ANN_ROW));
@@ -384,6 +392,46 @@ describe('DispatchNotificationProcessor', () => {
     expect(email.sent).toEqual([]);
   });
 
+  describe('log lines carry codes, never free text', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('logs a dropped row with a reason code', async () => {
+      const warned = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      await outbox.setEmailBouncing('ann@example.com');
+
+      await processor.process(
+        jobFor(NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db')),
+      );
+
+      expect(warned).toHaveBeenCalledWith({
+        event: 'notification_dropped',
+        outboxId: '01900000-81f9-798c-8571-3fded10a77db',
+        reason: 'email_bouncing',
+      });
+    });
+
+    it('logs a permanently failed send by error type, not by its message', async () => {
+      const errored = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      email.failNext(MAX_DISPATCH_ATTEMPTS);
+      const id = NotificationEventId.of('01900000-5b16-7bff-801e-7f18bc3813b4');
+      for (let attempt = 1; attempt < MAX_DISPATCH_ATTEMPTS; attempt++) {
+        await expect(processor.process(jobFor(id))).rejects.toThrow();
+      }
+
+      await processor.process(jobFor(id));
+
+      expect(errored).toHaveBeenCalledWith({
+        event: 'notification_failed',
+        outboxId: id,
+        attempt: MAX_DISPATCH_ATTEMPTS,
+        reason: 'attempts_exhausted',
+        errType: 'Error',
+      });
+    });
+  });
+
   it('does nothing for a row that is already sent or unknown', async () => {
     await processor.process(jobFor(NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db')));
     await processor.process(jobFor(NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db')));
@@ -428,5 +476,61 @@ describe('DispatchNotificationProcessor', () => {
         expect(channel.sent.map((mail) => mail.subject)).toEqual([expected]);
       },
     );
+  });
+
+  describe('counters (OPS-001)', () => {
+    const BOB_ROW = NotificationEventId.of('01900000-5b16-7bff-801e-7f18bc3813b4');
+
+    it('counts a delivered email as ok, and no retry on the first attempt', async () => {
+      const metrics = new RecordingOpsMetrics();
+
+      await new DispatchNotificationProcessor(outbox, email, new KindRenderer(), metrics).process(
+        jobFor(BOB_ROW),
+      );
+
+      expect(email.sent).toHaveLength(1);
+      expect(metrics.increments).toEqual(['email_sends.ok']);
+    });
+
+    it('counts a send the provider refused as failed', async () => {
+      const metrics = new RecordingOpsMetrics();
+      email.failNext(1);
+
+      await new DispatchNotificationProcessor(outbox, email, new KindRenderer(), metrics)
+        .process(jobFor(BOB_ROW))
+        .catch(() => undefined);
+
+      expect(email.sent).toEqual([]);
+      expect(metrics.increments).toEqual(['email_sends.failed']);
+    });
+
+    it('counts a retry when BullMQ runs the job again, then the send', async () => {
+      const metrics = new RecordingOpsMetrics();
+      const retried = createMock<Job<DispatchNotificationJobPayload>>({
+        data: { outboxId: BOB_ROW },
+        attemptsMade: 1,
+      });
+
+      await new DispatchNotificationProcessor(outbox, email, new KindRenderer(), metrics).process(
+        retried,
+      );
+
+      expect(metrics.increments).toEqual(['job_retries.notification-dispatch', 'email_sends.ok']);
+    });
+
+    it('counts nothing for a row that was already sent', async () => {
+      const metrics = new RecordingOpsMetrics();
+      const processorWithMetrics = new DispatchNotificationProcessor(
+        outbox,
+        email,
+        new KindRenderer(),
+        metrics,
+      );
+      await processorWithMetrics.process(jobFor(BOB_ROW));
+
+      await processorWithMetrics.process(jobFor(BOB_ROW));
+
+      expect(metrics.increments).toEqual(['email_sends.ok']);
+    });
   });
 });

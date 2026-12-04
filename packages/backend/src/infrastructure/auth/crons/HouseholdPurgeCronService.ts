@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PurgeDeletedHouseholdsUseCase } from '../../../application/auth/use-cases/PurgeDeletedHouseholdsUseCase.js';
+import { errorKind } from '../../observability/log-fields.js';
 
 @Injectable()
 export class HouseholdPurgeCronService {
@@ -16,11 +17,17 @@ export class HouseholdPurgeCronService {
   async runPurge(): Promise<void> {
     const output = await this.purgeUseCase.execute(new Date());
 
-    this.logger.log(
-      `household purge: ${output.purged.length} purged, ${output.failed.length} failed`,
-    );
+    this.logger.log({
+      event: 'household_purged',
+      purged: output.purged.length,
+      failed: output.failed.length,
+    });
     for (const failure of output.failed) {
-      this.logger.error(`household purge failed for ${failure.householdId}`, failure.error);
+      this.logger.error({
+        event: 'household_purge_failed',
+        householdId: failure.householdId,
+        errType: errorKind(failure.error),
+      });
     }
   }
 }

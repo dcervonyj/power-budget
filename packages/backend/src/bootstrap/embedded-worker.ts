@@ -1,6 +1,8 @@
-import type { INestApplicationContext, Type } from '@nestjs/common';
+import type { INestApplicationContext, LoggerService, LogLevel, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { AppConfig } from '../config/AppConfig.js';
+import type { LogEvent } from '../domain/observability/log-events.js';
+import { QueueModule } from '../infrastructure/queue/queue.module.js';
 import type { EmbeddedWorkerStatus } from '../health/EmbeddedWorkerStatus.js';
 import {
   BootingContextModules,
@@ -17,7 +19,14 @@ export interface EmbeddedWorkerDeps {
    * starts before that, or two sets of workers and connections would overlap.
    */
   readonly whenQuiet?: () => Promise<void>;
-  readonly log: (message: string) => void;
+  /** Whether every queue worker of the booted context is still running (readiness). */
+  readonly workersRunning: (worker: INestApplicationContext) => boolean;
+  /** Allow-listed log events only (OPS-001): no sentence built from data. */
+  readonly log: (entry: LogEvent) => void;
+  /**
+   * The message is a code-built sentence and `error` may carry data: a sink must never write
+   * either as text (production logs the error class only).
+   */
   readonly logError: (message: string, error: unknown) => void;
   /** Runs `run` once after `delayMs` (setTimeout in production). */
   readonly schedule: (run: () => void, delayMs: number) => void;
@@ -44,7 +53,8 @@ export function workerStartRetryDelayMs(failedAttempts: number): number {
  */
 export function createWorkerBoot(
   loadModule: () => Promise<Type<unknown>>,
-  logError: EmbeddedWorkerDeps['logError'] = console.error,
+  logError: EmbeddedWorkerDeps['logError'],
+  logger: LoggerService | LogLevel[] = ['log', 'warn', 'error'],
 ): Pick<EmbeddedWorkerDeps, 'boot' | 'whenQuiet'> {
   const last: { disposal: FailedContextDisposal | null } = { disposal: null };
   const boot = async (): Promise<INestApplicationContext> => {
@@ -52,7 +62,7 @@ export function createWorkerBoot(
     try {
       return await NestFactory.createApplicationContext(
         withCapturedModules(await loadModule(), booting),
-        { logger: ['log', 'warn', 'error'], abortOnError: false },
+        { logger, abortOnError: false },
       );
     } catch (error) {
       last.disposal = await disposeFailedContext(booting, logError);
@@ -80,12 +90,28 @@ function scheduleUnref(run: () => void, delayMs: number): void {
   setTimeout(run, delayMs).unref();
 }
 
-const DEFAULT_DEPS: EmbeddedWorkerDeps = {
-  ...createWorkerBoot(loadWorkerModule),
-  log: console.log,
-  logError: console.error,
-  schedule: scheduleUnref,
-};
+/** The error class is the only part of an error that reaches a log line. */
+function errorClass(error: unknown): string {
+  return error instanceof Error ? error.constructor.name : typeof error;
+}
+
+/** Production wiring; `logger` is the process logger, so worker lines are JSON too. */
+export function embeddedWorkerDeps(logger: LoggerService): EmbeddedWorkerDeps {
+  const logError: EmbeddedWorkerDeps['logError'] = (_message, error) => {
+    logger.error(
+      { event: 'embedded_worker_error', error_class: errorClass(error) },
+      'EmbeddedWorker',
+    );
+  };
+
+  return {
+    ...createWorkerBoot(loadWorkerModule, logError, logger),
+    workersRunning: (worker) => worker.get(QueueModule).workersRunning(),
+    log: (entry) => logger.log(entry, 'EmbeddedWorker'),
+    logError,
+    schedule: scheduleUnref,
+  };
+}
 
 async function takeIntoUse(
   worker: INestApplicationContext,
@@ -117,6 +143,7 @@ async function attemptStart(
   try {
     const worker = await deps.boot();
     await takeIntoUse(worker, deps);
+    status.set('running', () => deps.workersRunning(worker));
   } catch (error) {
     const delayMs = workerStartRetryDelayMs(attempt);
     status.set('failed');
@@ -128,8 +155,7 @@ async function attemptStart(
 
     return false;
   }
-  status.set('running');
-  deps.log('Embedded worker started (single-process free-tier topology)');
+  deps.log({ event: 'embedded_worker_started' });
 
   return true;
 }
@@ -152,7 +178,7 @@ async function retryWhenQuiet(
 export async function startEmbeddedWorker(
   config: Pick<AppConfig, 'startWorker'>,
   status: EmbeddedWorkerStatus,
-  deps: EmbeddedWorkerDeps = DEFAULT_DEPS,
+  deps: EmbeddedWorkerDeps,
 ): Promise<boolean> {
   if (!config.startWorker) {
     status.set('disabled');

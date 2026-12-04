@@ -1,5 +1,4 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { EmbeddedWorkerState } from './EmbeddedWorkerStatus';
 import type { HealthStatus, ReadinessStatus } from './health.service';
 
 export class HealthStatusDto {
@@ -14,22 +13,53 @@ export function toHealthStatusDto(health: HealthStatus): HealthStatusDto {
   return { status: health.status, ts: health.ts };
 }
 
-export class ReadinessStatusDto {
-  @ApiProperty({ type: String, enum: ['ready', 'not_ready'], example: 'ready' })
-  status!: 'ready' | 'not_ready';
+export class ReadinessChecksDto {
+  @ApiProperty({ type: String, enum: ['ok', 'down'], example: 'ok' })
+  database!: 'ok' | 'down';
+
+  @ApiProperty({ type: String, enum: ['ok', 'down'], example: 'ok' })
+  redis!: 'ok' | 'down';
 
   @ApiProperty({
     type: String,
-    enum: ['disabled', 'starting', 'running', 'failed'],
-    example: 'running',
-    description: 'Embedded worker: disabled means this process runs none (START_WORKER=false).',
+    enum: ['ok', 'down', 'disabled'],
+    example: 'ok',
+    description: '`disabled`: this process runs no embedded worker (START_WORKER is not true).',
   })
-  worker!: EmbeddedWorkerState;
+  worker!: 'ok' | 'down' | 'disabled';
+}
+
+export class ReadinessStatusDto {
+  @ApiProperty({ type: String, enum: ['ok', 'unavailable'], example: 'ok' })
+  status!: 'ok' | 'unavailable';
 
   @ApiProperty({ type: String, example: '2024-06-15T10:00:00.000Z' })
   ts!: string;
+
+  @ApiProperty({ type: ReadinessChecksDto })
+  checks!: ReadinessChecksDto;
 }
 
 export function toReadinessStatusDto(readiness: ReadinessStatus): ReadinessStatusDto {
-  return { status: readiness.status, worker: readiness.worker, ts: readiness.ts };
+  return {
+    status: readiness.status,
+    ts: readiness.ts,
+    checks: {
+      database: readiness.checks.database,
+      redis: readiness.checks.redis,
+      worker: readiness.checks.worker,
+    },
+  };
+}
+
+export class OpsMetricsDto {
+  @ApiProperty({ type: String, example: '2024-06-15T10:00:00.000Z' })
+  ts!: string;
+
+  @ApiProperty({
+    type: Object,
+    additionalProperties: { type: 'number' },
+    example: { 'sync_runs.enable_banking.ok': 12, 'email_sends.failed': 1 },
+  })
+  counters!: Record<string, number>;
 }

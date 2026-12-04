@@ -266,4 +266,35 @@ describe('parseAppConfig', () => {
       'GOOGLE_JWKS_URL must use one of the schemes',
     );
   });
+
+  describe('observability (OPS-001)', () => {
+    it('logs at info and keeps the metrics endpoint off by default', () => {
+      const config = parseAppConfig(VALID, 'api');
+
+      expect(config.logLevel).toBe('info');
+      expect(config.metricsToken).toBeNull();
+    });
+
+    it('reads LOG_LEVEL and METRICS_TOKEN', () => {
+      const token = 'm'.repeat(32);
+
+      const config = parseAppConfig({ ...VALID, LOG_LEVEL: 'debug', METRICS_TOKEN: token }, 'api');
+
+      expect(config.logLevel).toBe('debug');
+      expect(config.metricsToken).toBe(token);
+    });
+
+    it('rejects an unknown LOG_LEVEL', () => {
+      expect(problemsOf({ ...VALID, LOG_LEVEL: 'verbose' }, 'api')).toContain(
+        'LOG_LEVEL must be one of: fatal error warn info debug trace silent, got "verbose".',
+      );
+    });
+
+    it('rejects a short METRICS_TOKEN without echoing it', () => {
+      const problems = problemsOf({ ...VALID, METRICS_TOKEN: 'short-token-value' }, 'api');
+
+      expect(problems).toContain('METRICS_TOKEN must be at least 32 characters');
+      expect(problems).not.toContain('short-token-value');
+    });
+  });
 });

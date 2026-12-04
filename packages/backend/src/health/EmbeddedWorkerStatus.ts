@@ -10,6 +10,7 @@ export type EmbeddedWorkerState = 'disabled' | 'starting' | 'running' | 'failed'
 @Injectable()
 export class EmbeddedWorkerStatus {
   private current: EmbeddedWorkerState = 'disabled';
+  private probe: (() => boolean) | null = null;
 
   get state(): EmbeddedWorkerState {
     return this.current;
@@ -20,7 +21,14 @@ export class EmbeddedWorkerStatus {
     return this.current === 'disabled' || this.current === 'running';
   }
 
-  set(state: EmbeddedWorkerState): void {
+  /** Whether every queue worker of the running context still runs (OPS-001 readiness). */
+  get workersRunning(): boolean {
+    return this.probe === null || this.probe();
+  }
+
+  /** `probe` belongs to `running`: it asks the booted worker context whether its queue workers still run. */
+  set(state: EmbeddedWorkerState, probe?: () => boolean): void {
     this.current = state;
+    this.probe = state === 'running' && probe !== undefined ? probe : null;
   }
 }

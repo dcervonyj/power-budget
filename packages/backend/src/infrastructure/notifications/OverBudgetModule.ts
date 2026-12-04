@@ -62,7 +62,7 @@ import { NotificationsModule } from './NotificationsModule.js';
           episodes,
           detector,
           clock,
-          (message) => new Logger(EvaluateOverBudgetUseCase.name).error(message),
+          (entry) => new Logger(EvaluateOverBudgetUseCase.name).error(entry),
         ),
     },
     {

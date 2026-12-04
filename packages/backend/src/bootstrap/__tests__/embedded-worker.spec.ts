@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import type { INestApplicationContext } from '@nestjs/common';
+import type { LogEvent } from '../../domain/observability/log-events.js';
 import { EmbeddedWorkerStatus } from '../../health/EmbeddedWorkerStatus.js';
 import {
   startEmbeddedWorker,
@@ -16,17 +17,18 @@ interface Scheduled {
 
 function depsWith(boot: EmbeddedWorkerDeps['boot']): {
   deps: EmbeddedWorkerDeps;
-  log: ReturnType<typeof vi.fn<(message: string) => void>>;
+  log: ReturnType<typeof vi.fn<(entry: LogEvent) => void>>;
   logError: ReturnType<typeof vi.fn<(message: string, error: unknown) => void>>;
   scheduled: Scheduled[];
 } {
   const scheduled: Scheduled[] = [];
-  const log = vi.fn<(message: string) => void>();
+  const log = vi.fn<(entry: LogEvent) => void>();
   const logError = vi.fn<(message: string, error: unknown) => void>();
 
   return {
     deps: {
       boot,
+      workersRunning: () => true,
       log,
       logError,
       schedule: (run, delayMs) => void scheduled.push({ run, delayMs }),
@@ -74,11 +76,25 @@ describe('startEmbeddedWorker', () => {
     expect(started).toBe(true);
     expect(boot).toHaveBeenCalledTimes(1);
     expect(context.enableShutdownHooks).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith('Embedded worker started (single-process free-tier topology)');
+    expect(log).toHaveBeenCalledWith({ event: 'embedded_worker_started' });
     expect(logError).not.toHaveBeenCalled();
     expect(scheduled).toEqual([]);
     expect(status.state).toBe('running');
     expect(status.ready).toBe(true);
+  });
+
+  it('reports the queue workers of the running context to the readiness check', async () => {
+    const context = createMock<INestApplicationContext>();
+    const status = new EmbeddedWorkerStatus();
+    const { deps } = depsWith(async () => context);
+    const workersRunning = vi.spyOn(deps, 'workersRunning').mockReturnValue(true);
+
+    await startEmbeddedWorker({ startWorker: true }, status, deps);
+
+    expect(status.workersRunning).toBe(true);
+    expect(workersRunning).toHaveBeenCalledWith(context);
+    workersRunning.mockReturnValue(false);
+    expect(status.workersRunning).toBe(false);
   });
 
   it('closes a booted worker that cannot be taken into use, then retries (review F1)', async () => {

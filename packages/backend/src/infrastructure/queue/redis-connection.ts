@@ -1,5 +1,7 @@
+import { Logger } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import type { AppConfig } from '../../config/AppConfig.js';
+import { errorKind } from '../observability/log-fields.js';
 import type { QueueOptions } from 'bullmq';
 
 type QueueRole = AppConfig['role'];
@@ -39,7 +41,7 @@ export function getSharedQueueConnection(url: string, role: QueueRole): Redis {
   });
   // An unhandled 'error' event would crash the process; ioredis keeps reconnecting.
   connection.on('error', (err: Error) => {
-    console.error(`Queue Redis connection error: ${err.message}`);
+    Logger.error({ event: 'queue_redis_error', errType: errorKind(err) }, 'QueueRedis');
   });
   sharedConnections.set(key, connection);
 

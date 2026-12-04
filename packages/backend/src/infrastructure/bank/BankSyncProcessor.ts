@@ -32,6 +32,7 @@ import {
   isBankConnectorFailure,
 } from '../../domain/bank/errors.js';
 import { headlineBalance } from '../../domain/bank/balances.js';
+import { NO_OPS_METRICS, type OpsMetrics } from '../../domain/observability/ports.js';
 import { validPsu } from '../../domain/bank/psu.js';
 import { QUEUE_BANK_SYNC, WORKER_DRAIN_DELAY_SECONDS } from '../queue/queue.constants.js';
 import { bullmqBackoffStrategy } from '../queue/retry-config.js';
@@ -89,12 +90,16 @@ export class BankSyncProcessor extends WorkerHost {
     private readonly ingestUseCase: IngestBankTransactionsUseCase,
     private readonly fetchLedger: BankFetchLedgerRepository,
     private readonly now: () => Date = () => new Date(),
+    private readonly metrics: OpsMetrics = NO_OPS_METRICS,
   ) {
     super();
   }
 
   async process(job: Job<BankSyncJobPayload>): Promise<void> {
     const { connectionId, householdId, since } = job.data;
+    if (job.attemptsMade > 0) {
+      this.metrics.jobRetry(QUEUE_BANK_SYNC);
+    }
     // Without complete PSU headers the bank cannot see a present user, so the call is unattended.
     const psu = validPsu(job.data.psu);
     const requested = this.runOptions(job.data);
@@ -113,7 +118,7 @@ export class BankSyncProcessor extends WorkerHost {
     if (connection.expiresAt !== null && connection.expiresAt.getTime() <= this.now().getTime()) {
       // The consent lapsed by date: the owner must consent again, no provider call can succeed.
       await this.connectionRepo.markReconnectRequired(connection.id, scope);
-      this.logger.warn(`Consent of connection ${connection.id} expired`);
+      this.logger.warn({ event: 'bank_consent_expired', connectionId: connection.id });
 
       return;
     }
@@ -123,7 +128,7 @@ export class BankSyncProcessor extends WorkerHost {
     // one is retried after the lease is released (F18).
     const lease = new Date(this.now().getTime() + BankSyncProcessor.SYNC_LOCK_MS);
     if (!(await this.connectionRepo.tryAcquireSyncLock(connection.id, lease, scope))) {
-      this.logger.warn(`Sync of connection ${connection.id} skipped: another sync is running`);
+      this.logger.warn({ event: 'bank_sync_skipped_locked', connectionId: connection.id });
       if (runOptions.attended) {
         // F18: the user is present now, so the attended work (discovery, PSU-headed refresh) must
         // not be dropped. A retryable error makes BullMQ run the job again after its backoff, with
@@ -157,7 +162,7 @@ export class BankSyncProcessor extends WorkerHost {
       // No unattended listing (F13/F17): the accounts are discovered by an attended sync only, so
       // this run makes no provider request and tells the owner an attended sync is needed.
       await this.connectionRepo.setNeedsAttendedSync(connectionId, true, scope);
-      this.logger.warn(`Connection ${connectionId} has no known account: needs an attended sync`);
+      this.logger.warn({ event: 'bank_needs_attended_sync', connectionId });
 
       return;
     }
@@ -227,6 +232,7 @@ export class BankSyncProcessor extends WorkerHost {
           fetched: totalFetched,
           error: `partial: ${skipped} account(s) incomplete, no PSD2 quota`,
         });
+        this.metrics.syncRun(connection.provider, 'failed');
       } else {
         // The next run resumes from the start of the oldest fetch this run completed (F16).
         await this.syncRunRepo.finish(syncRunId, {
@@ -234,17 +240,21 @@ export class BankSyncProcessor extends WorkerHost {
           fetched: totalFetched,
           ...(fetchStarts.length > 0 ? { watermarkAt: this.earliest(fetchStarts) } : {}),
         });
+        this.metrics.syncRun(connection.provider, 'ok');
       }
       if (totalRejected > 0) {
-        this.logger.warn(
-          `Sync of connection ${connectionId}: ${totalRejected} new row(s) quarantined`,
-        );
+        this.logger.warn({
+          event: 'bank_rows_quarantined',
+          connectionId,
+          rejected: totalRejected,
+        });
       }
 
       this.checkExpiryReminder(connection);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       await this.syncRunRepo.finish(syncRunId, { ok: false, fetched: 0, error: message });
+      this.metrics.syncRun(connection.provider, 'failed');
       await this.handleFailure(err, connection, scope, message);
     }
   }
@@ -258,7 +268,7 @@ export class BankSyncProcessor extends WorkerHost {
     if (err instanceof BankConsentEndedError) {
       // The owner must consent again: retries cannot help, so the connection stops syncing.
       await this.connectionRepo.markReconnectRequired(connection.id, scope);
-      this.logger.warn(`Consent of connection ${connection.id} ended (${err.reason})`);
+      this.logger.warn({ event: 'bank_consent_ended', connectionId: connection.id });
       throw new UnrecoverableError(message);
     }
     if (err instanceof BankRateLimitedError) {
@@ -557,7 +567,11 @@ export class BankSyncProcessor extends WorkerHost {
     }
     const reservation = await this.fetchLedger.reserveUnattended(entry);
     if (!reservation.granted) {
-      this.logger.warn(`Unattended access of account ${accountId} skipped: ${reservation.reason}`);
+      this.logger.warn({
+        event: 'bank_unattended_skipped',
+        accountId,
+        reason: reservation.reason,
+      });
 
       return null;
     }
@@ -578,7 +592,7 @@ export class BankSyncProcessor extends WorkerHost {
       scope,
     );
     for (const row of rejected) {
-      this.logger.warn(`Account ${accountId}: row ${row.index} quarantined (${row.reason})`);
+      this.logger.warn({ event: 'bank_row_quarantined', accountId, rowIndex: row.index });
     }
 
     return added;
@@ -590,7 +604,7 @@ export class BankSyncProcessor extends WorkerHost {
     }
     if (!this.legacyPayloadLogged) {
       this.legacyPayloadLogged = true;
-      this.logger.warn('Sync job without trigger/attended (queued before BNK-003): scheduled');
+      this.logger.warn({ event: 'bank_sync_legacy_payload', trigger: 'scheduled' });
     }
 
     return { trigger: 'scheduled', attended: false };

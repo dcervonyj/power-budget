@@ -21,13 +21,25 @@ import { SuggestFromMerchantRulesUseCase } from '../../application/categorisatio
 import { OverBudgetModule } from '../notifications/OverBudgetModule.js';
 import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-cases/EvaluateOverBudgetUseCase.js';
 import { DrizzleTransactionRepository } from '../transactions/DrizzleTransactionRepository.js';
+import type { OpsMetrics } from '../../domain/observability/ports.js';
+import { ObservabilityModule, OPS_METRICS } from '../observability/ObservabilityModule.js';
+
+function systemNow(): Date {
+  return new Date();
+}
 
 /**
  * Worker-only: the bank-sync BullMQ processor and the 6-hourly scheduling cron.
  * Imported by WorkerModule only, never by the API module graph.
  */
 @Module({
-  imports: [BankModule, TransactionsModule, CategorisationModule, OverBudgetModule],
+  imports: [
+    BankModule,
+    TransactionsModule,
+    CategorisationModule,
+    OverBudgetModule,
+    ObservabilityModule,
+  ],
   providers: [
     {
       provide: BankSyncSchedulerUseCase,
@@ -70,6 +82,7 @@ import { DrizzleTransactionRepository } from '../transactions/DrizzleTransaction
         InMemoryBankConnectorRegistry,
         IngestBankTransactionsUseCase,
         DrizzleBankFetchLedgerRepository,
+        OPS_METRICS,
       ],
       useFactory: (
         connectionRepo: DrizzleBankConnectionRepository,
@@ -78,6 +91,7 @@ import { DrizzleTransactionRepository } from '../transactions/DrizzleTransaction
         connectorRegistry: InMemoryBankConnectorRegistry,
         ingestUseCase: IngestBankTransactionsUseCase,
         fetchLedger: DrizzleBankFetchLedgerRepository,
+        metrics: OpsMetrics,
       ) =>
         new BankSyncProcessor(
           connectionRepo,
@@ -86,6 +100,8 @@ import { DrizzleTransactionRepository } from '../transactions/DrizzleTransaction
           connectorRegistry,
           ingestUseCase,
           fetchLedger,
+          systemNow,
+          metrics,
         ),
     },
     {

@@ -1,4 +1,5 @@
 import { formatMoney, type SupportedLocale, type UserId } from '@power-budget/core';
+import { errorType } from '../../../domain/observability/error-types.js';
 import type {
   HouseholdMemberRow,
   WeeklyDigestPayload,
@@ -56,7 +57,7 @@ export class RunWeeklyDigestUseCase {
       } catch (err) {
         skipped.push({
           userId: member.userId,
-          reason: err instanceof Error ? err.message : String(err),
+          reason: errorType(err),
         });
       }
     }

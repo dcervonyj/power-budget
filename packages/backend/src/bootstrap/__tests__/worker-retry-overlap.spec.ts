@@ -62,6 +62,7 @@ function setup(module: new () => unknown): {
   const logError = vi.fn<EmbeddedWorkerDeps['logError']>();
   const deps: EmbeddedWorkerDeps = {
     ...createWorkerBoot(async () => module, logError),
+    workersRunning: () => true,
     log: () => undefined,
     logError,
     schedule: (run, delayMs) => void setTimeout(run, delayMs),
