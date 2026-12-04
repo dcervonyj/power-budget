@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { readApiError } from '@power-budget/shared-app';
 import type {
   CategoryDto,
@@ -28,15 +28,13 @@ function toActionError(err: unknown): CategoryActionError {
   }
 }
 
-const reportedFailures = new WeakSet<object>();
-
-/** Marks a failure reported and says whether it was before. Primitives cannot be tracked: always new. */
-function isReported(failure: unknown): boolean {
+/** Marks a failure reported in `reported` and says whether it was before. Primitives cannot be tracked: always new. */
+function isReported(reported: WeakSet<object>, failure: unknown): boolean {
   if (typeof failure !== 'object' || failure === null) {
     return false;
   }
-  const seen = reportedFailures.has(failure);
-  reportedFailures.add(failure);
+  const seen = reported.has(failure);
+  reported.add(failure);
 
   return seen;
 }
@@ -64,10 +62,13 @@ export function CategoriesScreen(): React.JSX.Element {
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [adding, setAdding] = useState(false);
+  // Per screen instance: a closed screen must not mark a failure reported for the one that replaces it.
+  const reportedFailures = useRef(new WeakSet<object>());
   const [actionErrors, setActionErrors] = useState<CategoryActionError[]>([]);
-  /** Adds one message per refusal; a refusal already reported (callers share a queue outcome) is skipped. */
+  /** Adds one message per refusal; a refusal this screen already reported (its callers share a queue outcome) is skipped. */
   const reportFailures = useCallback((failures: readonly unknown[]): void => {
-    const fresh = failures.filter((failure) => !isReported(failure));
+    const reported = reportedFailures.current;
+    const fresh = failures.filter((failure) => !isReported(reported, failure));
     setActionErrors((prev) => [...prev, ...fresh.map(toActionError)]);
   }, []);
   const fetchCategories = useCallback(async (): Promise<void> => {

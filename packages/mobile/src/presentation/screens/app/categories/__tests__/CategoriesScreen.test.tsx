@@ -373,6 +373,24 @@ describe('CategoriesScreen rename, privacy, archive (AC2)', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(2);
   });
 
+  it('shows a refused privacy level on the reopened screen that joined the pending write (F7)', async () => {
+    await mountWithList([groceries]);
+    const refuseFirst = failLater(500, { statusCode: 500, message: 'Internal server error' });
+    answerWith([groceries]);
+    answerWith({ ...groceries, privacy: 'total_with_counts' });
+
+    await openEditor('Groceries');
+    await fireEvent.press(screen.getByText('Totals only'));
+    await screen.unmount();
+    await mountScreen();
+    await screen.findByText('Groceries');
+    await openEditor('Groceries');
+    await fireEvent.press(screen.getByText('Totals and counts'));
+    refuseFirst();
+
+    await screen.findByText('Could not save the category. Please try again.');
+  });
+
   it('sends two overlapping renames in order and ends on the newer name even if the older answer is late', async () => {
     await mountWithList([groceries]);
     const releaseFirst = answerLater();
