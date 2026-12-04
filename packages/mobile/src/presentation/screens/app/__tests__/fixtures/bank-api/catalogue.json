@@ -1,0 +1,37 @@
+[
+  {
+    "bankId": "PKO_PLPKOPPLPW",
+    "name": "PKO BP",
+    "countryCode": "PL",
+    "logoUrl": null,
+    "provider": "gocardless"
+  },
+  {
+    "bankId": "MBANK_BREXPLPW",
+    "name": "mBank",
+    "countryCode": "PL",
+    "logoUrl": null,
+    "provider": "gocardless"
+  },
+  {
+    "bankId": "wise",
+    "name": "Wise",
+    "countryCode": "PL",
+    "logoUrl": "https://wise.com/favicon.ico",
+    "provider": "wise_personal"
+  },
+  {
+    "bankId": "PKO_PLPKOPPLPW",
+    "name": "PKO BP",
+    "countryCode": "PL",
+    "logoUrl": null,
+    "provider": "enable_banking"
+  },
+  {
+    "bankId": "MBANK_BREXPLPW",
+    "name": "mBank",
+    "countryCode": "PL",
+    "logoUrl": null,
+    "provider": "enable_banking"
+  }
+]
