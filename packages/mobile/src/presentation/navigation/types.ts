@@ -32,7 +32,7 @@ export type AppStackParamList = {
   BankConnections: undefined;
   AddBankConnection: undefined;
   Categories: undefined;
-  Household: undefined;
+  Household: { token?: string };
   AuditLog: undefined;
   AddExpense: undefined;
   TotpEnrollment: { returnTo?: TotpEnrollmentReturn } | undefined;

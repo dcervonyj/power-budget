@@ -29,7 +29,7 @@ export function AccountMenu(): React.JSX.Element {
     } else if (key === 'categories') {
       navigation.navigate('Categories');
     } else if (key === 'household') {
-      navigation.navigate('Household');
+      navigation.navigate('Household', {});
     } else if (key === 'banks') {
       navigation.navigate('BankConnections');
     } else {

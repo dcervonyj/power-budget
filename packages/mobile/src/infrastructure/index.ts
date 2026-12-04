@@ -10,11 +10,18 @@ export {
   BIOMETRIC_PREF_KEY,
 } from './biometrics/index.js';
 
-import { ApiClient, CategoriesApi, OnboardingApi, PlansApi } from '@power-budget/shared-app';
+import {
+  ApiClient,
+  CategoriesApi,
+  HouseholdsApi,
+  OnboardingApi,
+  PlansApi,
+} from '@power-budget/shared-app';
 import { ExpoSecureStoreTokenStore } from './tokens/ExpoSecureStoreTokenStore.js';
 import { resolveApiBaseUrl } from './config/ApiBaseUrl.js';
 import { AuthService } from './auth/AuthService.js';
 import { BankConnectionsStore } from '../application/bank/BankConnectionsStore.js';
+import { HouseholdStore } from '../application/household/HouseholdStore.js';
 import { bindBankSession } from './bank/bindBankSession.js';
 import { ExpoConsentBrowser } from './bank/ExpoConsentBrowser.js';
 
@@ -40,3 +47,11 @@ export const onboardingApi = new OnboardingApi(apiClient);
 export const bankConnectionsStore = new BankConnectionsStore(apiClient, new ExpoConsentBrowser());
 
 bindBankSession(tokenStore, bankConnectionsStore);
+
+/** The household endpoints and the invite flow, shared with web. */
+export const householdsApi = new HouseholdsApi(apiClient);
+
+export const householdStore = new HouseholdStore(householdsApi, apiClient, tokenStore);
+
+// Same session rule as the bank store: a new sign-in never shows the previous user's household.
+bindBankSession(tokenStore, householdStore);

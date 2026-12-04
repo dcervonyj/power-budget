@@ -30,6 +30,7 @@ function loadStoredTokens(): Promise<void> {
  * Supported URLs:
  *   Universal:  https://app.power-budget.com/auth/magic-link?token=<token>
  *   Universal:  https://app.power-budget.com/auth/oauth/google/callback?code=<code>&state=<state>
+ *   Universal:  https://app.power-budget.com/invite/accept?token=<token>
  *   Custom scheme: powerbudget://auth/magic-link?token=<token>
  *   Custom scheme: powerbudget://auth/oauth/google/callback?code=<code>&state=<state>
  */
@@ -45,6 +46,7 @@ const linking: LinkingOptions<RootStackParamList> = {
       },
       App: {
         screens: {
+          Household: 'invite/accept',
           Tabs: {
             screens: {
               Dashboard: 'dashboard',
