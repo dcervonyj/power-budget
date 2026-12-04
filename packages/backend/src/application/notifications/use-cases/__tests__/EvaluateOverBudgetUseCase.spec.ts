@@ -210,7 +210,11 @@ describe('EvaluateOverBudgetUseCase', () => {
     await useCase.evaluatePlan({ planId: PLAN, householdId: HH });
 
     expect(episodes.markEvaluated).not.toHaveBeenCalled();
-    expect(logError).toHaveBeenCalledWith(`Over-budget check of plan ${PLAN} failed: outbox down`);
+    expect(logError).toHaveBeenCalledWith({
+      event: 'over_budget_check_failed',
+      errType: 'Error',
+      planId: PLAN,
+    });
 
     detector.execute.mockReset();
     episodes.listByPlan.mockResolvedValue([{ plannedItemId: ITEM, episode: 1, pending: false }]);
