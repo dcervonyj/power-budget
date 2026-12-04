@@ -11,6 +11,7 @@ import overviewEn from '../../../../../../assets/locales/en/overview.json';
 import overviewPl from '../../../../../../assets/locales/pl/overview.json';
 import { OverviewView } from '../OverviewView.js';
 import {
+  PLAN_CATEGORY_ALL_UNCONVERTED,
   PLAN_CONVERTED,
   PLAN_MANY_CATEGORIES,
   PLAN_MIXED,
@@ -80,13 +81,22 @@ describe('Overview unconverted marker on real backend responses (FX-001 AC2, AC5
     expect(screen.getByText(/^Income not converted: .*€3\.00\./)).toBeTruthy();
   });
 
-  it('shows a category with nothing converted: its plan amount and the spending are named apart', async () => {
+  it('shows a category whose plan amount is not converted, and the unplanned spending apart', async () => {
     await renderOverview(modelOf(PLAN_USD_NO_RATES));
 
     expect(texts('category-unconverted-planned')).toEqual([
       'Planned amount not converted: zł 50.00. There is no exchange rate, so this is left out of the planned totals.',
     ]);
     expect(screen.getByText(/^Spending not converted: .*15\.00\./)).toBeTruthy();
+  });
+
+  it('names the spending of a category that has nothing converted at all, in its own currency', async () => {
+    await renderOverview(modelOf(PLAN_CATEGORY_ALL_UNCONVERTED));
+
+    expect(texts('category-unconverted-actual')).toEqual([
+      'Not converted: zł 15.00. There is no exchange rate for the transaction date, so this is left out of the totals.',
+    ]);
+    expect(texts('category-unconverted-planned')).toHaveLength(1);
   });
 
   it('keeps the marker on a category that is only listed after "Show all"', async () => {

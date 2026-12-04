@@ -7,6 +7,7 @@ export { PLAN_MIXED } from './fixtures/real/plan-mixed.js';
 export { PLAN_MULTI_ITEM } from './fixtures/real/plan-multi-item.js';
 export { PLAN_MANY_CATEGORIES } from './fixtures/real/plan-many-categories.js';
 export { PLAN_USD_NO_RATES } from './fixtures/real/plan-usd-no-rates.js';
+export { PLAN_CATEGORY_ALL_UNCONVERTED } from './fixtures/real/plan-category-all-unconverted.js';
 export { PLAN_RUB_NO_RATES } from './fixtures/real/plan-rub-no-rates.js';
 export { UNPLANNED_MARKS } from './fixtures/real/unplanned-marks.js';
 export { UNPLANNED_USD_NO_RATES } from './fixtures/real/unplanned-usd-no-rates.js';

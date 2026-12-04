@@ -13,6 +13,7 @@ import { PlanDashboardView } from '../PlanDashboardView.js';
 import { renderWithProviders } from '../../../../test/renderWithProviders.js';
 import { EMPTY_PAGE, apiError } from '../../../../test/dashboardFixtures.js';
 import {
+  PLAN_CATEGORY_ALL_UNCONVERTED,
   PLAN_CONVERTED,
   PLAN_MANY_CATEGORIES,
   PLAN_MIXED,
@@ -128,6 +129,19 @@ describe('plan dashboard unconverted marker on real backend responses (FX-001 AC
       'Spending not converted: zł 15.00. There is no exchange rate for the transaction date, so this is left out of the totals.',
     );
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('names the spending of a category that has nothing converted at all, on the category', async () => {
+    await mount(PLAN_CATEGORY_ALL_UNCONVERTED);
+
+    const groceries = screen.getByRole('article', { name: 'Groceries' });
+    expect(
+      within(groceries)
+        .getAllByRole('note')
+        .map((n) => (n.textContent ?? '').replace(/\s/g, ' ')),
+    ).toContain(
+      'Not converted: zł 15.00. There is no exchange rate for the transaction date, so this is left out of the totals.',
+    );
   });
 
   it('marks an unplanned transaction with no rate and leaves the converted ones alone', async () => {
