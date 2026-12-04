@@ -5,6 +5,11 @@ import {
   MAX_DISPATCH_ATTEMPTS,
   type NotificationOutboxRow,
 } from '../../../domain/notifications/entities.js';
+import {
+  classifyEmailFailure,
+  EmailSendError,
+  type NotificationFailureReason,
+} from '../../../domain/notifications/email-failure.js';
 import type {
   NotificationRepository,
   EmailChannel,
@@ -78,8 +83,13 @@ const DEFAULT_LOCALE = 'en';
 
 export type DeliveryOutcome =
   | { readonly status: 'sent' }
-  | { readonly status: 'dropped'; readonly reason: string }
-  | { readonly status: 'failed'; readonly error: Error }
+  | { readonly status: 'dropped'; readonly reason: NotificationFailureReason }
+  | {
+      readonly status: 'failed';
+      readonly reason: NotificationFailureReason;
+      readonly attempts: number;
+      readonly error: Error;
+    }
   | { readonly status: 'retry'; readonly error: Error };
 
 /** Another claim holds the row right now; BullMQ retries the job after its backoff. */
@@ -126,12 +136,10 @@ export class DispatchNotificationProcessor extends WorkerHost {
     const { notification } = claim;
     const user = this.resolveRecipient(claim);
     if (user === null || user.emailBouncing) {
-      await claim.markFailed();
+      const reason = user === null ? 'recipient_not_found' : 'email_bouncing';
+      await claim.markFailed(reason);
 
-      return {
-        status: 'dropped',
-        reason: user === null ? 'recipient not found' : 'email bouncing',
-      };
+      return { status: 'dropped', reason };
     }
 
     try {
@@ -156,16 +164,24 @@ export class DispatchNotificationProcessor extends WorkerHost {
   }
 
   private async onDeliveryError(claim: NotificationClaim, error: Error): Promise<DeliveryOutcome> {
-    if (claim.notification.attempts >= MAX_DISPATCH_ATTEMPTS) {
-      await claim.markFailed();
+    const { attempts } = claim.notification;
+    const failure = classifyEmailFailure(error);
+    if (failure.kind === 'permanent') {
+      // No retry can change the provider's answer: fail the row now, so it is visible at once.
+      await claim.markFailed(failure.reason);
 
-      return { status: 'failed', error };
+      return { status: 'failed', reason: failure.reason, attempts, error };
+    }
+    if (attempts >= MAX_DISPATCH_ATTEMPTS) {
+      await claim.markFailed('attempts_exhausted');
+
+      return { status: 'failed', reason: 'attempts_exhausted', attempts, error };
     }
 
     return { status: 'retry', error };
   }
 
-  /** Throws for `retry` so BullMQ schedules the next attempt with backoff. */
+  /** Throws for `retry` so BullMQ schedules the next attempt with backoff; a failed row never throws, so the job completes. */
   private report(outboxId: string, outcome: DeliveryOutcome): void {
     switch (outcome.status) {
       case 'sent':
@@ -176,7 +192,7 @@ export class DispatchNotificationProcessor extends WorkerHost {
         return;
       case 'failed':
         console.error(
-          `[DispatchNotification] ${outboxId} failed after ${MAX_DISPATCH_ATTEMPTS} attempts: ${outcome.error.message}`,
+          `[DispatchNotification] ${outboxId} failed (${outcome.reason}) on attempt ${outcome.attempts}: ${this.describe(outcome.error)}`,
         );
 
         return;
@@ -226,6 +242,15 @@ export class DispatchNotificationProcessor extends WorkerHost {
       locale: notification.recipientLocale ?? DEFAULT_LOCALE,
       emailBouncing: false,
     };
+  }
+
+  /** A provider message can quote the recipient address, so only its status and code are logged. */
+  private describe(error: Error): string {
+    if (error instanceof EmailSendError) {
+      return `provider status ${error.statusCode ?? 'none'}, code ${error.code ?? 'none'}`;
+    }
+
+    return error.message;
   }
 
   private toError(err: unknown): Error {

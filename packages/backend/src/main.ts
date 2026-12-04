@@ -9,6 +9,7 @@ import { SentryExceptionFilter } from './infrastructure/sentry/SentryExceptionFi
 import { configureHttpSecurity } from './bootstrap/http-security.js';
 import { loadAppConfig } from './config/load-app-config.js';
 import { startEmbeddedWorker } from './bootstrap/embedded-worker.js';
+import { EmbeddedWorkerStatus } from './health/EmbeddedWorkerStatus.js';
 
 async function bootstrap() {
   // Fails fast, listing every missing/invalid variable (weak JWT_SECRET, wildcard CORS, ...).
@@ -45,8 +46,10 @@ async function bootstrap() {
   console.log(`API listening on port ${port}`);
 
   // Free-tier topology (ADR-002): a single container runs API + worker.
-  // Standalone worker deployments use dist/src/worker.main.js instead.
-  await startEmbeddedWorker(config);
+  // Standalone worker deployments use dist/src/worker.main.js instead. A worker that fails
+  // to start never rejects here (OPS-002): the API stays up, EmbeddedWorkerStatus
+  // reports `failed` (not ready) and the start is retried with backoff.
+  await startEmbeddedWorker(config, nestApp.get(EmbeddedWorkerStatus));
 }
 
 bootstrap().catch((err: unknown) => {

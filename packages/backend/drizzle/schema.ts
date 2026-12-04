@@ -48,6 +48,7 @@ import type {
 } from '@power-budget/core';
 import type { BankConnectionStatus } from '../src/domain/bank/entities.js';
 import type { NotificationKind } from '../src/domain/notifications/entities.js';
+import type { NotificationFailureReason } from '../src/domain/notifications/email-failure.js';
 
 // ─── Auth ───────────────────────────────────────────────────────────────────
 
@@ -716,6 +717,8 @@ export const notificationsOutbox = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     sentAt: timestamp('sent_at', { withTimezone: true }),
     failedAt: timestamp('failed_at', { withTimezone: true }),
+    // Why the row was given up on (OPS-002); one of NOTIFICATION_FAILURE_REASONS.
+    failureReason: varchar('failure_reason', { length: 40 }).$type<NotificationFailureReason>(),
     attempts: integer('attempts').notNull().default(0),
   },
   (t) => [

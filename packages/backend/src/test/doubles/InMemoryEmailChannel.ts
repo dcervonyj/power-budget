@@ -13,6 +13,7 @@ export class InMemoryEmailChannel implements EmailChannel {
   readonly sent: SentEmail[] = [];
   private lostAcknowledgements = 0;
   private failures = 0;
+  private readonly rejections = new Map<string, Error>();
 
   /** The next `count` sends are delivered, but the caller gets a timeout (a lost response). */
   loseNextAcknowledgements(count: number): void {
@@ -24,8 +25,17 @@ export class InMemoryEmailChannel implements EmailChannel {
     this.failures = count;
   }
 
+  /** Every send to `address` fails with `error` before anything is delivered. */
+  rejectAddress(address: string, error: Error): void {
+    this.rejections.set(address, error);
+  }
+
   async send(message: SentEmail): Promise<void> {
     this.calls.push({ ...message });
+    const rejection = this.rejections.get(message.to);
+    if (rejection !== undefined) {
+      throw rejection;
+    }
     if (this.failures > 0) {
       this.failures--;
       throw new Error('Email provider unavailable');
