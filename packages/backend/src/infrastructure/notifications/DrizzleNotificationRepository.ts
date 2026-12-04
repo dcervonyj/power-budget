@@ -273,31 +273,12 @@ export class DrizzleNotificationRepository implements NotificationRepository {
     attemptsLeft: number,
   ): Promise<T> {
     try {
-      return await this.lock.shareRow(scope.householdId, (probe, startedAt) =>
-        this.discardingOnLoss(scope, startedAt, work, probe),
+      return await this.lock.shareRow(scope.householdId, work, (startedAt) =>
+        this.discardQueuedSince(scope, startedAt),
       );
     } catch (error) {
       if (error instanceof HouseholdLockLostError && attemptsLeft > 1) {
         return this.shareWithRetry(scope, work, attemptsLeft - 1);
-      }
-      throw error;
-    }
-  }
-
-  private async discardingOnLoss<T>(
-    scope: ShareScope,
-    startedAt: Date,
-    work: (assertHeld: () => Promise<void>) => Promise<T>,
-    probe: () => Promise<void>,
-  ): Promise<T> {
-    try {
-      const value = await work(probe);
-      await probe();
-
-      return value;
-    } catch (error) {
-      if (error instanceof HouseholdLockLostError) {
-        await this.discardQueuedSince(scope, startedAt);
       }
       throw error;
     }

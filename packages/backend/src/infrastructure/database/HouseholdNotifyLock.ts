@@ -104,6 +104,7 @@ export class HouseholdNotifyLock {
   private readonly tails = new Map<string, Promise<void>>();
   private readonly sleepers = new Set<Sleeper>();
   private readonly shares = new Set<pg.Client>();
+  private readonly connectingShares = new Set<Promise<RowShare>>();
   private readonly closedSignal: Promise<void>;
   private readonly aborter = new AbortController();
 
@@ -147,24 +148,31 @@ export class HouseholdNotifyLock {
    * per call, ended at the end), so it never takes a connection from the pool the work runs on:
    * the work can use any pool size. A personal toggle (FOR UPDATE) waits for the commit that ends
    * this call. `work` gets `probe`, which throws {@link HouseholdLockLostError} once that
-   * connection is gone (Postgres then freed the row lock and a toggle may have committed), and
-   * `startedAt`, the database clock at the start of the transaction. A connection that is lost
-   * before the commit fails the call with the same error.
+   * connection is gone (Postgres then freed the row lock and a toggle may have committed). On
+   * EVERY loss path (a probe inside `work`, the final probe, the commit) `onLost` runs with the
+   * database clock at the start of the transaction, before the call fails with the same error, so
+   * the caller can undo what it wrote since then.
    */
   async shareRow<T>(
     householdId: HouseholdId,
-    work: (probe: () => Promise<void>, startedAt: Date) => Promise<T>,
+    work: (probe: () => Promise<void>) => Promise<T>,
+    onLost: (startedAt: Date) => Promise<void>,
   ): Promise<T> {
     this.assertOpen();
-    const share = await this.openShare(householdId);
+    const share = await this.opening(this.openShare(householdId));
     try {
-      const value = await work(() => share.probe(), share.startedAt);
+      const value = await work(() => share.probe());
       await share.probe();
       await share.client.query('COMMIT');
 
       return value;
     } catch (error) {
-      throw share.lost ? new HouseholdLockLostError() : error;
+      if (share.lost) {
+        await onLost(share.startedAt);
+
+        throw new HouseholdLockLostError();
+      }
+      throw error;
     } finally {
       this.shares.delete(share.client);
       await share.client.end().catch(() => undefined);
@@ -198,6 +206,7 @@ export class HouseholdNotifyLock {
     await current?.end().catch(() => undefined);
     await Promise.all(shares.map((share) => share.end().catch(() => undefined)));
     await pending?.catch(() => undefined);
+    await Promise.allSettled([...this.connectingShares]);
   }
 
   private assertOpen(): void {
@@ -331,6 +340,16 @@ export class HouseholdNotifyLock {
       connectionString: this.connectionString,
       application_name: applicationName,
     });
+  }
+
+  /** Tracks a share connect in flight so close() waits for it (it ends its own client when it finds the lock closed). */
+  private async opening(connect: Promise<RowShare>): Promise<RowShare> {
+    this.connectingShares.add(connect);
+    try {
+      return await connect;
+    } finally {
+      this.connectingShares.delete(connect);
+    }
   }
 
   private async openShare(householdId: HouseholdId): Promise<RowShare> {

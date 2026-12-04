@@ -199,9 +199,13 @@ class UnprobedNotificationRepository extends DrizzleNotificationRepository {
   ): Promise<T> {
     const results: T[] = [];
     await this.shareLock
-      .shareRow(scope.householdId, async () => {
-        results.push(await work(() => Promise.resolve()));
-      })
+      .shareRow(
+        scope.householdId,
+        async () => {
+          results.push(await work(() => Promise.resolve()));
+        },
+        () => Promise.resolve(),
+      )
       .catch((error: unknown) =>
         error instanceof HouseholdLockLostError ? undefined : Promise.reject(error),
       );
@@ -1518,6 +1522,58 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     const repo = new UnprobedNotificationRepository(getDb(), getHouseholdLock());
 
     expect((await evaluateWithShareKilledBeforeToggle(repo)).length).toBeGreaterThan(0);
+  });
+
+  it('ACC-001 post5d F1: the row-lock connection dies at the final probe, after the rows were queued, and this attempt discards them', async () => {
+    const repo = new DrizzleNotificationRepository(getDb(), getHouseholdLock());
+    const runs = vi.fn();
+
+    await repo.withHouseholdShare(
+      { householdId: F.householdId, planId: F.novHousehold },
+      async () => {
+        runs();
+        if (runs.mock.calls.length > 1) {
+          return;
+        }
+        await fixtures.query(
+          `INSERT INTO notifications_outbox (id, household_id, recipient_user_id, kind, dedupe_key, payload)
+         VALUES ($1, $2, $3, 'over_budget', $4, '{}')`,
+          [uuidv7(), F.householdId, F.ann, `${F.novHousehold}:x`],
+        );
+        await killShareConnection();
+      },
+    );
+
+    expect(runs).toHaveBeenCalledTimes(2);
+    expect(await outboxKinds()).toEqual([]);
+  });
+
+  it('ACC-001 post5d F3: close() during a pending row-share connect ends that client and returns only after it settled', async () => {
+    const appName = `acc001-post5d-f3-${uuidv7()}`;
+    const realConnect = pg.Client.prototype.connect;
+    const slow = vi.spyOn(pg.Client.prototype, 'connect').mockImplementation(async function (
+      this: pg.Client,
+    ) {
+      await Reflect.apply(realConnect, this, []);
+      await pause(600);
+    });
+    const lock = new HouseholdNotifyLock(appDatabaseUrl, appName);
+    try {
+      const waiter = lock.shareRow(
+        F.householdId,
+        () => Promise.resolve(),
+        () => Promise.resolve(),
+      );
+      const outcome = expect(waiter).rejects.toBeInstanceOf(HouseholdLockClosedError);
+      await pause(200);
+      await lock.close();
+
+      expect(await sessionsNamed(`${appName}-share`)).toBe(0);
+      await outcome;
+    } finally {
+      slow.mockRestore();
+      await lock.close();
+    }
   });
 
   it('ACC-001 pool of one: the real toggle, dispatch and evaluation run concurrently on pools of one, the toggle first, and no email goes out for the personal account', async () => {
