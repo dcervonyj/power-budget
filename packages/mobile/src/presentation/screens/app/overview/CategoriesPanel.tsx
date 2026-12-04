@@ -5,7 +5,7 @@ import { GlassPanel } from '../../../glass/material/GlassPanel.js';
 import { CategoryRow } from '../../../glass/rows/CategoryRow.js';
 import { AmountText } from '../../../glass/atoms/AmountText.js';
 import { TOUCH_TARGET } from '../../../glass/controls/fonts.js';
-import type { OverviewModel } from './overviewModel.js';
+import type { CategoryUnconverted, OverviewModel } from './overviewModel.js';
 import { useOverviewStyles } from './overviewStyles.js';
 import { useOverviewLabels } from './useOverviewLabels.js';
 
@@ -47,6 +47,34 @@ export interface CategoriesPanelProps {
   readonly model: OverviewModel;
 }
 
+/** What the category left out because there was no exchange rate: spending, then plan amounts. */
+function CategoryUnconvertedNotes({
+  unconverted,
+}: {
+  readonly unconverted: CategoryUnconverted | undefined;
+}): React.JSX.Element | null {
+  const text = useOverviewStyles();
+  const labels = useOverviewLabels();
+  if (unconverted === undefined) {
+    return null;
+  }
+
+  return (
+    <>
+      {unconverted.actual.length > 0 ? (
+        <Text testID="category-unconverted-actual" style={text.small}>
+          {labels.unconvertedActual(unconverted.actual)}
+        </Text>
+      ) : null}
+      {unconverted.planned.length > 0 ? (
+        <Text testID="category-unconverted-planned" style={text.small}>
+          {labels.unconvertedPlanned(unconverted.planned)}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * Frosted Categories list: one CategoryRow (light rod, status in words, forecast when a category
  * ends above its plan at this pace) per expense category, then the unplanned spending.
@@ -77,7 +105,10 @@ export function CategoriesPanel({ model }: CategoriesPanelProps): React.JSX.Elem
       ) : (
         <View style={styles.rows}>
           {shown.map((category, index) => (
-            <CategoryRow key={category.id} category={category} index={index} />
+            <View key={category.id}>
+              <CategoryRow category={category} index={index} />
+              <CategoryUnconvertedNotes unconverted={model.categoryUnconverted.get(category.id)} />
+            </View>
           ))}
         </View>
       )}

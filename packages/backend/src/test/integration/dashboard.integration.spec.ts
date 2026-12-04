@@ -93,6 +93,7 @@ interface CategoryBody {
     readonly description: string;
     readonly amountMinor: string;
     readonly currency: string;
+    readonly unconverted: boolean;
     readonly bookedAt: string;
   }[];
 }
@@ -377,8 +378,18 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
         transactionCount: 2,
         unconverted: [],
         transactions: expect.arrayContaining([
-          expect.objectContaining({ description: 'Market', amountMinor: '-20000' }),
-          expect.objectContaining({ description: 'Market refund', amountMinor: '5000' }),
+          expect.objectContaining({
+            description: 'Market',
+            amountMinor: '-20000',
+            currency: 'PLN',
+            unconverted: false,
+          }),
+          expect.objectContaining({
+            description: 'Market refund',
+            amountMinor: '5000',
+            currency: 'PLN',
+            unconverted: false,
+          }),
         ]),
       });
       expect(groceries?.transactions).toHaveLength(2);
@@ -394,6 +405,30 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       expect(res.raw).not.toContain('Market');
       const groceries = res.body.categories.find((c) => c.categoryId === GROCERIES);
       expect(groceries).toMatchObject({ totalAmountMinor: '19200', transactionCount: 1 });
+    });
+
+    it('flags an own transaction without a rate as unconverted in its own currency, a converted one not', async () => {
+      const early = await insertTx(anna, annaAccount, '2026-09-05', -700n, 'EUR', 'Early coffee');
+      await insertMapping(early, groceriesItem, anna);
+
+      const res = await get<{ categories: CategoryBody[] }>(
+        anna,
+        `/households/${anna.householdId}/dashboard?planId=${planId}`,
+      );
+
+      expect(res.status).toBe(200);
+      const groceries = res.body.categories.find((c) => c.categoryId === GROCERIES);
+      expect(groceries?.transactions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            description: 'Early coffee',
+            amountMinor: '-700',
+            currency: 'EUR',
+            unconverted: true,
+          }),
+          expect.objectContaining({ description: 'Market', currency: 'PLN', unconverted: false }),
+        ]),
+      );
     });
 
     it('answers 200 and lists the amount with no rate apart from the category total', async () => {
@@ -509,6 +544,7 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
         description: 'Bob secret',
         amountMinor: '-4200',
         currency: 'PLN',
+        unconverted: false,
         bookedAt: '2026-09-10',
       });
       expect(full.raw).not.toContain(bobAccount);

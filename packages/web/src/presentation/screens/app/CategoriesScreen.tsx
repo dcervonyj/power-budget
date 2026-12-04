@@ -1,5 +1,5 @@
 import { categoriesApi, referenceCatalogue } from '../../../composition.js';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { readApiError } from '@power-budget/shared-app';
 import type {
   CategoryDto,
@@ -7,7 +7,10 @@ import type {
   CategoryPrivacyDto,
   UpdateCategoryDto,
 } from '@power-budget/shared-app/contract';
-import { OwnPrivacyWrites } from '../../../application/categories/OwnPrivacyWrites.js';
+import {
+  OwnPrivacyWrites,
+  type OwnPrivacyOutcome,
+} from '../../../application/categories/OwnPrivacyWrites.js';
 import { CategoriesView, type CategoryActionError } from './CategoriesView.js';
 
 const ownPrivacyWrites = new OwnPrivacyWrites(categoriesApi);
@@ -67,8 +70,39 @@ export function CategoriesScreen(): React.JSX.Element {
   const [adding, setAdding] = useState(false);
   const [actionError, setActionError] = useState<CategoryActionError | null>(null);
 
+  // Per category, the number of the newest privacy edit or subscription of this screen: an
+  // outcome that is not of the newest one is stale and is dropped.
+  const privacySeq = useRef(new Map<string, number>());
+
+  const seqOf = useCallback((categoryId: string): number => {
+    return privacySeq.current.get(categoryId) ?? 0;
+  }, []);
+
+  const newerEdit = useCallback((categoryId: string): number => {
+    const next = (privacySeq.current.get(categoryId) ?? 0) + 1;
+    privacySeq.current.set(categoryId, next);
+
+    return next;
+  }, []);
+
+  const settlePrivacy = useCallback(
+    async (categoryId: string, seq: number, outcome: Promise<OwnPrivacyOutcome>): Promise<void> => {
+      const settled = await outcome;
+      if (seqOf(categoryId) !== seq) {
+        return;
+      }
+      setCategories((prev) => withPrivacy(prev, categoryId, settled.level));
+      if (settled.failed) {
+        setActionError(toActionError(settled.failure));
+      }
+    },
+    [seqOf],
+  );
+
   const fetchCategories = useCallback(async (): Promise<void> => {
     setLoadState('loading');
+    // A write of an earlier screen may still be pending: this screen shows its outcome too.
+    const pending = [...ownPrivacyWrites.pending()];
     try {
       // Archived categories are listed too, so they can be restored.
       setCategories(await categoriesApi.list({ includeArchived: true }));
@@ -76,7 +110,11 @@ export function CategoriesScreen(): React.JSX.Element {
     } catch {
       setLoadState('error');
     }
-  }, []);
+    // Each pending outcome is followed on its own, so a slow one never holds back another.
+    for (const [categoryId, outcome] of pending) {
+      void settlePrivacy(categoryId, seqOf(categoryId), outcome);
+    }
+  }, [settlePrivacy, seqOf]);
 
   useEffect(() => {
     void fetchCategories();
@@ -107,15 +145,19 @@ export function CategoriesScreen(): React.JSX.Element {
     async (category: CategoryDto, privacy: CategoryPrivacyDto): Promise<void> => {
       setActionError(null);
       setCategories((prev) => withPrivacy(prev, category.id, privacy));
+      const seq = newerEdit(category.id);
       const outcome = await ownPrivacyWrites.request(category, privacy);
       // Every call of a category gets the same outcome, also a screen opened while a
       // write of an earlier one is still pending.
+      if (seqOf(category.id) !== seq) {
+        return;
+      }
       setCategories((prev) => withPrivacy(prev, category.id, outcome.level));
       if (outcome.failed) {
         setActionError(toActionError(outcome.failure));
       }
     },
-    [],
+    [newerEdit, seqOf],
   );
 
   async function add(name: string, kind: CategoryKindDto): Promise<boolean> {

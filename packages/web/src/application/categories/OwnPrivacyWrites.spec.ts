@@ -108,6 +108,20 @@ describe('OwnPrivacyWrites', () => {
     expect(await opener).toEqual(expected);
   });
 
+  it('lists the categories with a pending change and their outcome, none once drained', async () => {
+    const { api, calls } = makeApi();
+    const writes = new OwnPrivacyWrites(api);
+    expect(writes.pending().size).toBe(0);
+
+    const opener = writes.request(cat, 'total_only');
+    const pending = writes.pending();
+    expect([...pending.keys()]).toEqual(['c1']);
+    calls[0]!.resolve();
+
+    expect(await pending.get('c1')).toEqual(await opener);
+    expect(writes.pending().size).toBe(0);
+  });
+
   it('does not make two categories wait for each other', async () => {
     const { api, sent } = makeApi();
     const writes = new OwnPrivacyWrites(api);

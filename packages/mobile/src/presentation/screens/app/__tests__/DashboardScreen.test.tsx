@@ -60,6 +60,8 @@ const dashboard: PlanDashboardResponseDto = {
       actual: { amountMinor: '500000', currency: 'PLN' },
       remaining: { amountMinor: '0', currency: 'PLN' },
       progressBand: 'ok',
+      unconvertedActual: [],
+      unconvertedPlanned: null,
     },
   ],
   expenseLines: [
@@ -71,6 +73,8 @@ const dashboard: PlanDashboardResponseDto = {
       actual: { amountMinor: '123450', currency: 'PLN' },
       remaining: { amountMinor: '-23450', currency: 'PLN' },
       progressBand: 'over',
+      unconvertedActual: [],
+      unconvertedPlanned: null,
     },
   ],
   totalPlannedIncome: { amountMinor: '500000', currency: 'PLN' },
@@ -80,6 +84,8 @@ const dashboard: PlanDashboardResponseDto = {
   unplannedExpenses: { amountMinor: '4200', currency: 'PLN' },
   unplannedIncome: { amountMinor: '0', currency: 'PLN' },
   net: { amountMinor: '372350', currency: 'PLN' },
+  unconvertedIncome: [],
+  unconvertedExpenses: [],
   asOf: '2026-10-15',
 };
 

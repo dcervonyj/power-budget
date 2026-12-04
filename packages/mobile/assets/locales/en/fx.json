@@ -1,0 +1,6 @@
+{
+  "fx.unconverted.actual": "Not converted: {amounts}. There is no exchange rate for the transaction date, so this is left out of the totals.",
+  "fx.unconverted.expenses": "Spending not converted: {amounts}. There is no exchange rate for the transaction date, so this is left out of the totals.",
+  "fx.unconverted.income": "Income not converted: {amounts}. There is no exchange rate for the transaction date, so this is left out of the totals.",
+  "fx.unconverted.planned": "Planned amount not converted: {amounts}. There is no exchange rate, so this is left out of the planned totals."
+}
