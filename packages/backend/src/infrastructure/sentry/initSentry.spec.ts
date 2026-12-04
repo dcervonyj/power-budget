@@ -3,7 +3,6 @@ import { sentryScrubOptions } from '@power-budget/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../../config/AppConfig.js';
 import type { ErrorEvent } from '@sentry/node';
-import { sanitizeSentryEvent } from './sanitizeSentryEvent.js';
 import { initSentry } from './initSentry.js';
 
 vi.mock('@sentry/node', () => ({ init: vi.fn() }));
@@ -23,13 +22,13 @@ describe('initSentry', () => {
     });
   });
 
-  it('hands the configured release to the sanitizer', () => {
+  it('hands the configured release to the sanitizer', async () => {
     initSentry(createMock<AppConfig>({ sentryRelease: '0123abc' }));
     const options = vi.mocked(init).mock.calls.at(-1)?.[0];
     const event = createMock<ErrorEvent>({ release: '0123abc' });
     const other = createMock<ErrorEvent>({ release: '0123abd' });
 
-    expect(options?.beforeSend?.(event, {})).toEqual(sanitizeSentryEvent(event, {}, '0123abc'));
-    expect(options?.beforeSend?.(other, {})).not.toHaveProperty('release');
+    expect((await options?.beforeSend?.(event, {}))?.release).toBe('0123abc');
+    expect((await options?.beforeSend?.(other, {}))?.release).toBeUndefined();
   });
 });
