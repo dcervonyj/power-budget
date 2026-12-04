@@ -66,7 +66,12 @@ export function HouseholdView(props: HouseholdViewProps): React.JSX.Element {
         <ErrorBanner message={labels.text('household.loadFailed')} onRetry={props.onRetry} />
       ) : null}
       {loading ? <SkeletonList /> : null}
-      {props.status === 'none' ? <EmptyState title={labels.text('household.none')} /> : null}
+      {props.status === 'none' ? (
+        <>
+          <EmptyState title={labels.text('household.none')} />
+          <JoinCard {...props} labels={labels} />
+        </>
+      ) : null}
       {props.status === 'ready' ? <Ready {...props} labels={labels} /> : null}
     </ScrollView>
   );

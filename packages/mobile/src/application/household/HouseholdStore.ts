@@ -140,9 +140,9 @@ export class HouseholdStore {
   async join(linkOrToken: string): Promise<void> {
     const token = tokenOf(linkOrToken);
     const session = this.session;
-    if (token === '') {
+    if (token === '' || token === null) {
       runInAction(() => {
-        this.joinError = 'missing_token';
+        this.joinError = token === '' ? 'missing_token' : 'invite_not_found';
       });
 
       return;
@@ -161,6 +161,10 @@ export class HouseholdStore {
         return;
       }
       const result = await this.households.acceptInvite(token);
+      if (session !== this.session) {
+        // Signed out or switched account while waiting: never write tokens for the old session.
+        return;
+      }
       await this.tokens.setTokens(result.accessToken, refreshToken);
       runInAction(() => {
         this.joinBusy = false;
@@ -270,12 +274,19 @@ export class HouseholdStore {
   }
 }
 
-/** The emailed link carries `?token=`; a pasted bare token is taken as it is. */
-function tokenOf(linkOrToken: string): string {
+/** The emailed link carries `?token=`; a pasted bare token is taken as it is; null when the link is broken. */
+function tokenOf(linkOrToken: string): string | null {
   const value = linkOrToken.trim();
   const match = TOKEN_IN_LINK.exec(value);
-
-  return match === null ? value : decodeURIComponent(match[1] ?? '');
+  if (match === null) {
+    return value;
+  }
+  try {
+    return decodeURIComponent(match[1] ?? '');
+  } catch {
+    // Malformed percent encoding: not a token any invite could carry.
+    return null;
+  }
 }
 
 function classifyInviteError(err: unknown): HouseholdInviteError {

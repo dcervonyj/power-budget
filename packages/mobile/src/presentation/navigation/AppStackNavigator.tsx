@@ -12,17 +12,31 @@ import { HouseholdScreen } from '../screens/app/HouseholdScreen.js';
 import { AuditLogScreen } from '../screens/app/AuditLogScreen.js';
 import { AppTotpEnrollmentScreen } from '../screens/app/AppTotpEnrollmentScreen.js';
 import { AddExpenseScreen } from '../screens/app/AddExpenseScreen.js';
+import { PendingInviteRedirect } from './PendingInviteRedirect.js';
 import { renderStackHeader } from './headers.js';
 import { useShellLabels } from './useShellLabels.js';
 
 const Stack = createNativeStackNavigator<AppStackParamList>();
+
+function TabsWithPendingInvite(): React.JSX.Element {
+  return (
+    <>
+      <AppTabNavigator />
+      <PendingInviteRedirect />
+    </>
+  );
+}
 
 export function AppStackNavigator(): React.JSX.Element {
   const labels = useShellLabels();
 
   return (
     <Stack.Navigator screenOptions={{ header: renderStackHeader }}>
-      <Stack.Screen name="Tabs" component={AppTabNavigator} options={{ headerShown: false }} />
+      <Stack.Screen
+        name="Tabs"
+        component={TabsWithPendingInvite}
+        options={{ headerShown: false }}
+      />
       <Stack.Screen
         name="TransactionDetail"
         component={TransactionDetailScreen}

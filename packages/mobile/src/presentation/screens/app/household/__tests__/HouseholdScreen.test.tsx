@@ -12,6 +12,10 @@ import householdEn from '../../../../../../assets/locales/en/household.json';
 import householdPl from '../../../../../../assets/locales/pl/household.json';
 import { HouseholdScreen } from '../../HouseholdScreen.js';
 import { householdStore } from '../../../../../infrastructure/index.js';
+import {
+  peekPendingInvite,
+  rememberInviteFromPath,
+} from '../../../../../application/household/pendingInvite.js';
 import { http, tokens } from './householdTestDoubles.js';
 
 jest.mock('../../../../../infrastructure/index.js', () => {
@@ -397,5 +401,80 @@ describe('HouseholdScreen accept invite (AC3)', () => {
       await screen.findByText('The invite could not be accepted. Please try again.'),
     ).toBeTruthy();
     expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it('does not write tokens when the session ended while the accept was in flight', async () => {
+    let resolveAccept: (value: unknown) => void = () => undefined;
+    http.post.mockReturnValue(
+      new Promise((resolve) => {
+        resolveAccept = resolve;
+      }),
+    );
+    await renderScreen();
+
+    await fireEvent.changeText(await screen.findByLabelText('Invite link or code'), 'tok123');
+    await fireEvent.press(screen.getByText('Accept invite'));
+    await waitFor(() => {
+      expect(http.post).toHaveBeenCalled();
+    });
+    householdStore.resetSession();
+    resolveAccept({
+      status: 200,
+      data: { householdId: HOUSEHOLD, accessToken: 'late' },
+      headers: {},
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(tokens.setTokens).not.toHaveBeenCalled();
+  });
+
+  it('shows a message and sends nothing for a link with broken percent encoding', async () => {
+    await renderScreen();
+
+    await fireEvent.changeText(
+      await screen.findByLabelText('Invite link or code'),
+      'https://app.power-budget.com/invite/accept?token=%E0%A4%A',
+    );
+    await fireEvent.press(screen.getByText('Accept invite'));
+
+    expect(await screen.findByText(/^This invite is no longer valid\./)).toBeTruthy();
+    expect(http.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('HouseholdScreen without a household (AC3)', () => {
+  it('offers the join form and joins from the empty state', async () => {
+    http.get.mockImplementation((url: string) => {
+      if (url === '/users/me') {
+        return ok(http.post.mock.calls.length === 0 ? { ...PROFILE, householdId: null } : PROFILE);
+      }
+
+      return ok(url === '/households/members' ? [OWNER, PARTNER_MEMBER] : []);
+    });
+    tokens.getRefreshToken.mockReturnValue('refresh-1');
+    tokens.setTokens.mockResolvedValue(undefined);
+    http.post.mockReturnValue(ok({ householdId: HOUSEHOLD, accessToken: 'access-2' }));
+    await renderScreen();
+
+    expect(await screen.findByText('You are not in a household yet.')).toBeTruthy();
+    await fireEvent.changeText(await screen.findByLabelText('Invite link or code'), 'tok123');
+    await fireEvent.press(screen.getByText('Accept invite'));
+
+    expect(await screen.findByText('Members')).toBeTruthy();
+    expect(http.post).toHaveBeenCalledWith('/households/invites/accept', { token: 'tok123' });
+    expect(tokens.setTokens).toHaveBeenCalledWith('access-2', 'refresh-1');
+  });
+});
+
+describe('HouseholdScreen opened from an invite link while signed out (AC3)', () => {
+  it('keeps the token the signed-out link carried and drops it once the screen opened', async () => {
+    rememberInviteFromPath('/invite/accept?token=kept-1');
+    expect(peekPendingInvite()).toBe('kept-1');
+    serve({ members: [OWNER] });
+    await renderScreen();
+
+    await screen.findByText('Members');
+    expect(peekPendingInvite()).toBeNull();
   });
 });

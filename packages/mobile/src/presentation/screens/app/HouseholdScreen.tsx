@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { observer } from 'mobx-react-lite';
+import { clearPendingInvite } from '../../../application/household/pendingInvite.js';
 import { householdStore } from '../../../infrastructure/index.js';
 import type { AppStackScreenProps } from '../../navigation/types.js';
 import { HouseholdView } from './household/HouseholdView.js';
@@ -18,6 +19,7 @@ const HouseholdContainer = observer(function HouseholdContainer({
   readonly initialInvite: string;
 }): React.JSX.Element {
   useEffect(() => {
+    clearPendingInvite();
     void householdStore.load();
   }, []);
   const store = householdStore;
