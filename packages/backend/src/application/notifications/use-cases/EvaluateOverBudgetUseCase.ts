@@ -156,8 +156,9 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
       return;
     }
     const recipients = await this.recipientsOf(plan);
-    await this.notificationRepo.withHouseholdShare(plan.householdId, () =>
-      this.checkShared(plan, thresholds, recipients),
+    await this.notificationRepo.withHouseholdShare(
+      { householdId: plan.householdId, planId: plan.id },
+      (assertHeld) => this.checkShared(plan, thresholds, recipients, assertHeld),
     );
   }
 
@@ -165,6 +166,7 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     plan: Plan,
     thresholds: readonly number[],
     recipients: readonly HouseholdMemberRow[],
+    assertHeld: () => Promise<void>,
   ): Promise<void> {
     const scope = { householdId: plan.householdId };
     const before = await this.episodes.listByPlan(plan.id, scope);
@@ -179,6 +181,8 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
         continue;
       }
       for (const threshold of this.thresholdsOf(line, thresholds)) {
+        // A lost row lock means a toggle may have committed: never enqueue an amount read before it.
+        await assertHeld();
         await this.notify(plan, line, threshold, episode.episode, recipients);
       }
     }

@@ -40,6 +40,30 @@ class Turn {
   }
 }
 
+/** One row-share connection: `lost` flips when the session ends, errors or is killed. */
+class RowShare {
+  startedAt = new Date();
+  lost = false;
+
+  constructor(readonly client: pg.Client) {}
+
+  markLost(): void {
+    this.lost = true;
+  }
+
+  async probe(): Promise<void> {
+    if (this.lost) {
+      throw new HouseholdLockLostError();
+    }
+    try {
+      await this.client.query('select 1');
+    } catch {
+      this.lost = true;
+      throw new HouseholdLockLostError();
+    }
+  }
+}
+
 interface Lease {
   readonly client: pg.Client;
   readonly epoch: number;
@@ -79,6 +103,7 @@ export class HouseholdNotifyLock {
   private closed = false;
   private readonly tails = new Map<string, Promise<void>>();
   private readonly sleepers = new Set<Sleeper>();
+  private readonly shares = new Set<pg.Client>();
   private readonly closedSignal: Promise<void>;
   private readonly aborter = new AbortController();
 
@@ -117,6 +142,35 @@ export class HouseholdNotifyLock {
     }
   }
 
+  /**
+   * Holds the `households` row FOR SHARE for the duration of `work`, on a DEDICATED connection (one
+   * per call, ended at the end), so it never takes a connection from the pool the work runs on:
+   * the work can use any pool size. A personal toggle (FOR UPDATE) waits for the commit that ends
+   * this call. `work` gets `probe`, which throws {@link HouseholdLockLostError} once that
+   * connection is gone (Postgres then freed the row lock and a toggle may have committed), and
+   * `startedAt`, the database clock at the start of the transaction. A connection that is lost
+   * before the commit fails the call with the same error.
+   */
+  async shareRow<T>(
+    householdId: HouseholdId,
+    work: (probe: () => Promise<void>, startedAt: Date) => Promise<T>,
+  ): Promise<T> {
+    this.assertOpen();
+    const share = await this.openShare(householdId);
+    try {
+      const value = await work(() => share.probe(), share.startedAt);
+      await share.probe();
+      await share.client.query('COMMIT');
+
+      return value;
+    } catch (error) {
+      throw share.lost ? new HouseholdLockLostError() : error;
+    } finally {
+      this.shares.delete(share.client);
+      await share.client.end().catch(() => undefined);
+    }
+  }
+
   async onApplicationShutdown(): Promise<void> {
     await this.close();
   }
@@ -135,12 +189,14 @@ export class HouseholdNotifyLock {
     });
     this.sleepers.clear();
     const current = this.client;
+    const shares = [...this.shares];
     this.client = null;
     this.epoch += 1;
     // A connect still in flight ends its own client as soon as it resolves (see connect()):
     // wait for it so no session outlives close().
     const pending = this.connecting;
     await current?.end().catch(() => undefined);
+    await Promise.all(shares.map((share) => share.end().catch(() => undefined)));
     await pending?.catch(() => undefined);
   }
 
@@ -246,26 +302,59 @@ export class HouseholdNotifyLock {
   }
 
   private async connect(): Promise<pg.Client> {
-    const client = new pg.Client({
-      connectionString: this.connectionString,
-      application_name: this.applicationName,
-    });
+    const client = this.newClient(this.applicationName);
     client.on('error', () => this.drop(client));
     client.on('end', () => this.drop(client));
     await client.connect();
-    if (this.closed) {
-      await client.end().catch(() => undefined);
-      throw new HouseholdLockClosedError();
-    }
-    const backend = await client.query<{ pid: number }>('select pg_backend_pid() as pid');
-    if (this.closed) {
-      await client.end().catch(() => undefined);
-      throw new HouseholdLockClosedError();
-    }
-    this.pid = backend.rows[0]?.pid ?? 0;
-    this.client = client;
+    try {
+      if (this.closed) {
+        throw new HouseholdLockClosedError();
+      }
+      const backend = await client.query<{ pid: number }>('select pg_backend_pid() as pid');
+      if (this.closed) {
+        throw new HouseholdLockClosedError();
+      }
+      this.pid = backend.rows[0]?.pid ?? 0;
+      this.client = client;
 
-    return client;
+      return client;
+    } catch (error) {
+      // Connected but not stored: nobody else can end this session.
+      await client.end().catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /** The one place that creates a session: the lock connection and every row-share connection. */
+  private newClient(applicationName: string): pg.Client {
+    return new pg.Client({
+      connectionString: this.connectionString,
+      application_name: applicationName,
+    });
+  }
+
+  private async openShare(householdId: HouseholdId): Promise<RowShare> {
+    const client = this.newClient(`${this.applicationName}-share`);
+    const share = new RowShare(client);
+    client.on('error', () => share.markLost());
+    client.on('end', () => share.markLost());
+    await client.connect();
+    this.shares.add(client);
+    try {
+      this.assertOpen();
+      await client.query('BEGIN');
+      // A trusted household id handed in by the caller: the lock must see the row whatever the scope.
+      await client.query("select set_config('app.rls_bypass', 'on', true)");
+      await client.query('select id from households where id = $1 for share', [householdId]);
+      const now = await client.query<{ startedAt: Date }>('select now() as "startedAt"');
+      share.startedAt = now.rows[0]?.startedAt ?? new Date();
+
+      return share;
+    } catch (error) {
+      this.shares.delete(client);
+      await client.end().catch(() => undefined);
+      throw error;
+    }
   }
 
   private stopConnecting(): void {

@@ -56,6 +56,12 @@ export interface NotificationOutbox {
   enqueueToAddress(notification: NewAddressNotification): Promise<void>;
 }
 
+/** What an evaluation holds the household row for: the plan whose rows a lost lock discards. */
+export interface ShareScope {
+  readonly householdId: HouseholdId;
+  readonly planId: PlanId;
+}
+
 export interface NotificationRepository {
   findById(id: NotificationEventId): Promise<NotificationOutboxRow | null>;
   findPendingBatch(limit: number): Promise<NotificationOutboxRow[]>;
@@ -65,11 +71,16 @@ export interface NotificationRepository {
     work: (assertHeld: () => void) => Promise<T>,
   ): Promise<T>;
   /**
-   * Runs `work` while holding the household row FOR SHARE in a pooled transaction: a personal
-   * toggle (FOR UPDATE) waits for it, and work that starts after the toggle committed reads the
-   * new flag. The over-budget check reads the flag and the amounts and queues its rows inside it.
+   * Runs `work` while holding the household row FOR SHARE on a dedicated connection (no pooled
+   * connection is held): a personal toggle (FOR UPDATE) waits for it, and work that starts after
+   * the toggle committed reads the new flag. `assertHeld` rejects once that connection is lost
+   * (a toggle may then have committed): call it before every enqueue. On a loss the rows of the
+   * plan queued since the start are discarded and `work` runs again under a fresh lock.
    */
-  withHouseholdShare<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T>;
+  withHouseholdShare<T>(
+    scope: ShareScope,
+    work: (assertHeld: () => Promise<void>) => Promise<T>,
+  ): Promise<T>;
   /**
    * Final pre-send check for a household over-budget row: still pending (a personal toggle deletes
    * the queued rows). Reads under FOR SHARE on the household row, one short pooled transaction.

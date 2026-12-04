@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { join } from 'node:path';
-import { drizzle } from 'drizzle-orm/node-postgres';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import type { Pool } from 'pg';
 import { uuidv7 } from 'uuidv7';
@@ -63,6 +63,7 @@ import type { AuditLogPort, PlanActualsReader } from '../../domain/plans/ports.j
 import type {
   NotificationOutbox,
   OverBudgetEpisodeRepository,
+  ShareScope,
 } from '../../domain/notifications/ports.js';
 import { SetAccountPersonalUseCase } from '../../application/bank/use-cases/SetAccountPersonalUseCase.js';
 import { sql } from 'drizzle-orm';
@@ -176,10 +177,36 @@ class UnlockedNotificationRepository extends DrizzleNotificationRepository {
 /** The household row lock of the evaluation removed: only the advisory lock (which can be lost) remains. */
 class UnsharedNotificationRepository extends DrizzleNotificationRepository {
   override async withHouseholdShare<T>(
-    _householdId: HouseholdId,
-    work: () => Promise<T>,
+    _scope: ShareScope,
+    work: (assertHeld: () => Promise<void>) => Promise<T>,
   ): Promise<T> {
-    return work();
+    return work(() => Promise.resolve());
+  }
+}
+
+/** The share without the lost-lock protection: no probe, no discard, no retry; the loss is ignored. */
+class UnprobedNotificationRepository extends DrizzleNotificationRepository {
+  constructor(
+    db: NodePgDatabase<typeof schema>,
+    private readonly shareLock: HouseholdNotifyLock,
+  ) {
+    super(db, shareLock);
+  }
+
+  override async withHouseholdShare<T>(
+    scope: ShareScope,
+    work: (assertHeld: () => Promise<void>) => Promise<T>,
+  ): Promise<T> {
+    const results: T[] = [];
+    await this.shareLock
+      .shareRow(scope.householdId, async () => {
+        results.push(await work(() => Promise.resolve()));
+      })
+      .catch((error: unknown) =>
+        error instanceof HouseholdLockLostError ? undefined : Promise.reject(error),
+      );
+
+    return results[0]!;
   }
 }
 
@@ -393,6 +420,7 @@ let evaluator: EvaluateOverBudgetUseCase;
 /** Saves the planned amount like the API does, but the check right after the save does not run. */
 let updateItemUnchecked: UpdatePlannedItemUseCase;
 /** An evaluator whose read of the actuals can be interleaved with another write. */
+let buildRacingEvaluator: (repo: DrizzleNotificationRepository) => EvaluateOverBudgetUseCase;
 let racingEvaluator: EvaluateOverBudgetUseCase;
 let beforeActualsRead: () => Promise<void>;
 let afterActualsRead: () => Promise<void>;
@@ -544,6 +572,19 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
       failLoudly,
     );
     realEnqueue = new EnqueueNotificationUseCase(outbox);
+    buildRacingEvaluator = (repo) =>
+      new EvaluateOverBudgetUseCase(
+        planRepo,
+        planItems,
+        racingActuals,
+        categoryRepo,
+        repo,
+        thresholdRepo,
+        episodeRepo,
+        detector,
+        { now: () => NOW },
+        failLoudly,
+      );
     buildEvaluator = (repo, enqueuer) =>
       new EvaluateOverBudgetUseCase(
         planRepo,
@@ -1372,6 +1413,112 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     );
     await pause(300);
   }
+
+  async function sessionsNamed(name: string): Promise<number> {
+    const { rows } = await fixtures.query<{ n: string }>(
+      `SELECT count(*) AS n FROM pg_stat_activity WHERE application_name = $1`,
+      [name],
+    );
+
+    return Number(rows[0]?.n);
+  }
+
+  it('ACC-001 post5c F3: a failed pid query after connect ends that client, so no session leaks', async () => {
+    const appName = `acc001-post5c-f3-${uuidv7()}`;
+    const realQuery = pg.Client.prototype.query;
+    const failing = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (
+      this: pg.Client,
+      ...args: unknown[]
+    ) {
+      if (typeof args[0] === 'string' && args[0].includes('pg_backend_pid')) {
+        failing.mockRestore();
+
+        return Promise.reject(new Error('pid query failed'));
+      }
+
+      return Reflect.apply(realQuery, this, args);
+    });
+    const lock = new HouseholdNotifyLock(appDatabaseUrl, appName);
+    try {
+      // The first connect fails after connecting; the next poll reconnects and gets the lock.
+      await lock.run(F.householdId, () => Promise.resolve());
+      await pause(300);
+
+      expect(await sessionsNamed(appName)).toBe(1);
+    } finally {
+      failing.mockRestore();
+      await lock.close();
+    }
+  });
+
+  it('ACC-001 post5c F5: the real evaluation on a pool of one holds no pooled connection for its row lock and finishes', async () => {
+    await mapTo(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent, controlMap);
+    const repo = new DrizzleNotificationRepository(
+      drizzle(appPool, { schema }),
+      getHouseholdLock(),
+    );
+    const realEvaluator = buildEvaluator(repo, new OverBudgetDetectorUseCase(realEnqueue));
+
+    const outcome = await withTimeout(
+      asHousehold(() => realEvaluator.evaluateHousehold({ householdId: F.householdId })),
+      LOCK_TIMEOUT_MS,
+    );
+
+    expect(outcome).toBe(true);
+    expect((await outboxKinds()).length).toBeGreaterThan(0);
+  });
+
+  async function killShareConnection(): Promise<void> {
+    await fixtures.query(
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1`,
+      ['power-budget-household-lock-share'],
+    );
+    for (
+      let i = 0;
+      i < 100 && (await sessionsNamed('power-budget-household-lock-share')) > 0;
+      i++
+    ) {
+      await pause(20);
+    }
+  }
+
+  async function evaluateWithShareKilledBeforeToggle(
+    repo: DrizzleNotificationRepository,
+  ): Promise<string[]> {
+    await mapTo(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent, controlMap);
+    const racing = buildRacingEvaluator(repo);
+    const killOnce = vi.fn(async () => {
+      afterActualsRead = async () => undefined;
+      await killShareConnection();
+      await asHousehold(() =>
+        setAccountPersonal.execute({
+          userId: F.ann,
+          householdId: F.householdId,
+          accountId: F.accountId,
+          isPersonal: true,
+        }),
+      );
+    });
+    afterActualsRead = killOnce;
+    await asHousehold(() =>
+      racing.evaluatePlan({ planId: F.novHousehold, householdId: F.householdId }),
+    );
+    expect(killOnce).toHaveBeenCalledTimes(1);
+
+    return outboxKinds();
+  }
+
+  it('ACC-001 post5c F1: the row-lock connection dies after the amounts were read, the toggle commits, and no stale amount is queued', async () => {
+    const repo = new DrizzleNotificationRepository(getDb(), getHouseholdLock());
+
+    expect(await evaluateWithShareKilledBeforeToggle(repo)).toEqual([]);
+  });
+
+  it('ACC-001 post5c F1, positive control: without the assertHeld probe and the discard the stale amount stays queued', async () => {
+    const repo = new UnprobedNotificationRepository(getDb(), getHouseholdLock());
+
+    expect((await evaluateWithShareKilledBeforeToggle(repo)).length).toBeGreaterThan(0);
+  });
 
   it('ACC-001 pool of one: the real toggle, dispatch and evaluation run concurrently on pools of one, the toggle first, and no email goes out for the personal account', async () => {
     await bulkMapAs(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent);

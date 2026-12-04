@@ -81,7 +81,9 @@ describe('EvaluateOverBudgetUseCase', () => {
     notificationRepo.withHouseholdLock.mockImplementation((_householdId, work) =>
       work(() => undefined),
     );
-    notificationRepo.withHouseholdShare.mockImplementation((_householdId, work) => work());
+    notificationRepo.withHouseholdShare.mockImplementation((_scope, work) =>
+      work(() => Promise.resolve()),
+    );
     notificationRepo.listMembersOfHousehold.mockResolvedValue([
       member(USER, 'Ann'),
       member(PARTNER, 'Bob'),

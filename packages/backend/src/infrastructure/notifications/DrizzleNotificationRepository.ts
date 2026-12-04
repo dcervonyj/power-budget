@@ -1,6 +1,6 @@
 import { NotificationEventId } from '@power-budget/core';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, like, lte, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { HouseholdId, UserId } from '@power-budget/core';
 import type {
@@ -12,9 +12,11 @@ import type {
   ClaimedRecipient,
   NotificationClaim,
   NotificationRepository,
+  ShareScope,
 } from '../../domain/notifications/ports.js';
 import {
   HOUSEHOLD_NOTIFY_LOCK,
+  HouseholdLockLostError,
   type HouseholdNotifyLock,
 } from '../database/HouseholdNotifyLock.js';
 import { ShareSlots } from '../database/ShareSlots.js';
@@ -29,8 +31,11 @@ interface ExpiringConnectionSource extends Omit<ExpiringConnectionRow, 'expiresA
   readonly defaultLocale: string;
 }
 
-/** Below the default pool size (10): a share holder always finds the connections its work waits for. */
+/** Evaluations that may hold a dedicated row-share connection at once (the database's connection limit is shared). */
 const MAX_CONCURRENT_SHARES = 4;
+
+/** One evaluation plus the retries after a lost row-lock connection. */
+const SHARE_ATTEMPTS = 3;
 
 @Injectable()
 export class DrizzleNotificationRepository implements NotificationRepository {
@@ -70,20 +75,16 @@ export class DrizzleNotificationRepository implements NotificationRepository {
     return this.lock.run(householdId, (assertHeld) => work(assertHeld));
   }
 
-  async withHouseholdShare<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T> {
-    // The transaction only carries the row lock: it commits after `work`, so a toggle that
-    // waits on the lock starts after every row `work` queued and then discards them.
-    return this.shareSlots.run(() =>
-      this.db.transaction(async (tx) => {
-        await tx
-          .select({ id: schema.households.id })
-          .from(schema.households)
-          .where(eq(schema.households.id, householdId))
-          .for('share');
-
-        return work();
-      }),
-    );
+  async withHouseholdShare<T>(
+    scope: ShareScope,
+    work: (assertHeld: () => Promise<void>) => Promise<T>,
+  ): Promise<T> {
+    // The row lock lives on a dedicated connection (see HouseholdNotifyLock.shareRow): no pooled
+    // connection is held while `work` runs. It commits after `work`, so a toggle that waits on it
+    // starts after every row `work` queued and then discards them. A lost lock connection means a
+    // toggle may have committed: the rows queued since the start are discarded and the evaluation
+    // runs again under a fresh lock.
+    return this.shareSlots.run(() => this.shareWithRetry(scope, work, SHARE_ATTEMPTS));
   }
 
   async isStillQueued(householdId: HouseholdId, id: NotificationEventId): Promise<boolean> {
@@ -264,6 +265,59 @@ export class DrizzleNotificationRepository implements NotificationRepository {
       isNull(schema.notificationsOutbox.sentAt),
       isNull(schema.notificationsOutbox.failedAt),
     );
+  }
+
+  private async shareWithRetry<T>(
+    scope: ShareScope,
+    work: (assertHeld: () => Promise<void>) => Promise<T>,
+    attemptsLeft: number,
+  ): Promise<T> {
+    try {
+      return await this.lock.shareRow(scope.householdId, (probe, startedAt) =>
+        this.discardingOnLoss(scope, startedAt, work, probe),
+      );
+    } catch (error) {
+      if (error instanceof HouseholdLockLostError && attemptsLeft > 1) {
+        return this.shareWithRetry(scope, work, attemptsLeft - 1);
+      }
+      throw error;
+    }
+  }
+
+  private async discardingOnLoss<T>(
+    scope: ShareScope,
+    startedAt: Date,
+    work: (assertHeld: () => Promise<void>) => Promise<T>,
+    probe: () => Promise<void>,
+  ): Promise<T> {
+    try {
+      const value = await work(probe);
+      await probe();
+
+      return value;
+    } catch (error) {
+      if (error instanceof HouseholdLockLostError) {
+        await this.discardQueuedSince(scope, startedAt);
+      }
+      throw error;
+    }
+  }
+
+  /** The pending over-budget rows of the plan queued since the evaluation began: computed under a lost lock. */
+  private async discardQueuedSince(scope: ShareScope, since: Date): Promise<void> {
+    const outbox = schema.notificationsOutbox;
+    await this.db
+      .delete(outbox)
+      .where(
+        and(
+          eq(outbox.householdId, scope.householdId),
+          inArray(outbox.kind, ['over_budget', 'over_budget_warning']),
+          isNull(outbox.sentAt),
+          isNull(outbox.failedAt),
+          gte(outbox.createdAt, since),
+          like(outbox.dedupeKey, `${scope.planId}:%`),
+        ),
+      );
   }
 
   private toEntity(r: schema.SelectNotificationOutbox): NotificationOutboxRow {
