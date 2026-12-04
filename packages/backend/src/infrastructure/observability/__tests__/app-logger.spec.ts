@@ -79,15 +79,15 @@ describe('PinoNestLogger', () => {
       'account PL61 1090 1014 0000 0712 1981 2874',
     ].join(' | ');
 
-    logger.warn(secretText, 'Ctx');
+    logger.warn(secretText, 'HealthService');
     logger.warn({
       event: 'readiness_check_failed',
       check: 'database',
       reason: 'check_failed',
       errType: 'Error',
     });
-    logger.error(new Error(secretText), 'Ctx');
-    logger.error(secretText, `Error: ${secretText}\n    at handler (file.js:1:1)`, 'Ctx');
+    logger.error(new Error(secretText), 'HealthService');
+    logger.error(secretText, `Error: ${secretText}\n    at handler (file.js:1:1)`, 'HealthService');
 
     const written = JSON.stringify(lines);
     expect(lines).toHaveLength(4);
@@ -105,8 +105,8 @@ describe('PinoNestLogger', () => {
     const { lines, logger } = capture();
     const description = 'BLIK payment to Jan Kowalski for flat rent';
 
-    logger.error(new Error(description), 'Ctx');
-    logger.error('failed', `Error: ${description}\n    at handler (file.js:1:1)`, 'Ctx');
+    logger.error(new Error(description), 'HealthService');
+    logger.error('failed', `Error: ${description}\n    at handler (file.js:1:1)`, 'HealthService');
     logger.warn({ event: 'notification_failed', reason: description, errType: 'Error' });
     logger.warn({ event: 'notification_dropped', reason: 'recipient_not_found' });
 
@@ -123,10 +123,10 @@ describe('PinoNestLogger', () => {
     const { lines, logger } = capture();
     const stack = `Error: x\n    at handler (${SRC}/file.js:10:5)\n    at /node_modules/kowalski:1:1`;
 
-    logger.error('failed', stack, 'Ctx');
+    logger.error('failed', stack, 'HealthService');
 
     expect(lines[0]).not.toHaveProperty('stack');
-    expect(lines[0]).toMatchObject({ msg: 'unhandled_error', context: 'Ctx' });
+    expect(lines[0]).toMatchObject({ msg: 'unhandled_error', context: 'HealthService' });
     expect(JSON.stringify(lines)).not.toMatch(/kowalski|file\.js/);
   });
 
@@ -135,7 +135,7 @@ describe('PinoNestLogger', () => {
     const message = 'rent\n    at Kowalski (flat:1:1)\n    at /BLIK/payment:2:2';
     const err = new Error(message);
 
-    logger.error(err, 'Ctx');
+    logger.error(err, 'HealthService');
 
     expect(JSON.stringify(lines)).not.toMatch(/Kowalski|BLIK|rent/);
     expect(lines[0]?.['err']).toMatchObject({ errType: 'Error' });
@@ -164,9 +164,9 @@ describe('PinoNestLogger', () => {
     const { lines, logger } = capture();
 
     requestContext.run({ reqId: 'req-12345678' }, () =>
-      logger.log({ event: 'api_listening' }, 'Ctx'),
+      logger.log({ event: 'api_listening' }, 'HealthService'),
     );
-    logger.log({ event: 'worker_started' }, 'Ctx');
+    logger.log({ event: 'worker_started' }, 'HealthService');
 
     expect(lines.map((line) => [line['msg'], line['reqId']])).toEqual([
       ['api_listening', 'req-12345678'],
@@ -177,8 +177,8 @@ describe('PinoNestLogger', () => {
   it('drops lines below the configured level', () => {
     const { lines, logger } = capture();
 
-    logger.debug('detail', 'Ctx');
-    logger.verbose('more detail', 'Ctx');
+    logger.debug('detail', 'HealthService');
+    logger.verbose('more detail', 'HealthService');
 
     expect(lines).toEqual([]);
   });
@@ -187,14 +187,18 @@ describe('PinoNestLogger', () => {
     const { lines, logger } = capture();
     Logger.overrideLogger(logger);
     try {
-      new Logger('Alert').error({ event: 'readiness_check_failed', windowHours: 24, name: 'Ann' });
+      new Logger('HealthService').error({
+        event: 'readiness_check_failed',
+        windowHours: 24,
+        name: 'Ann',
+      });
     } finally {
       Logger.overrideLogger(['error', 'warn']);
     }
 
     expect(lines[0]).toMatchObject({
       level: 'error',
-      context: 'Alert',
+      context: 'HealthService',
       event: 'readiness_check_failed',
       windowHours: 24,
       msg: 'readiness_check_failed',

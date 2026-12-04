@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import type { ErrorEvent } from '@sentry/node';
 import { createRootLogger, PinoNestLogger } from '../app-logger.js';
-import { ALLOWED_LOG_FIELDS } from '../log-fields.js';
+import { ALLOWED_LOG_FIELDS, registerRouteTemplate } from '../log-fields.js';
 import { sanitizeSentryEvent } from '../../sentry/sanitizeSentryEvent.js';
 
 const UUID = '01900000-81f9-798c-8571-3fded10a77db';
 const FREE_TEXT = 'kowalski';
+
+registerRouteTemplate('/plans/:id');
 
 function lineOf(emit: (logger: PinoNestLogger) => void): Record<string, unknown> {
   const lines: Record<string, unknown>[] = [];
@@ -21,10 +23,10 @@ function lineOf(emit: (logger: PinoNestLogger) => void): Record<string, unknown>
 
 /** [field, a valid value, the value a free-text input gets] */
 const ROWS: readonly (readonly [string, string | number, string])[] = [
-  ['context', 'BankSyncProcessor', 'invalid'],
+  ['context', 'BankSyncProcessor', 'unlisted_context'],
   ['reqId', UUID, 'invalid'],
   ['method', 'GET', 'invalid'],
-  ['route', '/plans/:id', 'invalid'],
+  ['route', '/plans/:id', 'unmatched'],
   ['statusCode', 503, 'invalid'],
   ['durationMs', 12, 'invalid'],
   ['port', 3000, 'invalid'],

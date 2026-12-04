@@ -56,6 +56,37 @@ export const FRAMEWORK_CONTEXTS: ReadonlySet<string> = new Set([
   'NestApplication',
 ]);
 
+/**
+ * The closed set of logger contexts (OPS-001): every class that opens a Nest Logger and every literal
+ * context at a log call site, plus Nest's framework contexts. Any other context is written as
+ * `unlisted_context`, so a name passed as a context (`logger.error('x', 'Kowalski')`) never
+ * reaches a line. A new logging class is a deliberate entry here (a spec scans the sources).
+ */
+export const UNLISTED_CONTEXT = 'unlisted_context';
+
+export const LOG_CONTEXTS: ReadonlySet<string> = new Set([
+  ...FRAMEWORK_CONTEXTS,
+  'ExceptionHandler',
+  'ExceptionsHandler',
+  'Bootstrap',
+  'EmbeddedWorker',
+  'QueueRedis',
+  'BankSyncProcessor',
+  'BankSyncSchedulerService',
+  'DeferredHouseholdExportQueue',
+  'DispatchNotificationProcessor',
+  'DrizzleNotificationOutbox',
+  'EvaluateOverBudgetUseCase',
+  'FxCronService',
+  'HealthService',
+  'HouseholdPurgeCronService',
+  'LearnMerchantRuleUseCase',
+  'NotificationCronService',
+  'QueueModule',
+  'RedisOpsMetrics',
+  'SentryExceptionFilter',
+]);
+
 /** The fixed strings Nest writes at boot (from a real boot log); anything else is not logged. */
 export const NEST_STATIC_MESSAGES: ReadonlySet<string> = new Set([
   'Starting Nest application...',

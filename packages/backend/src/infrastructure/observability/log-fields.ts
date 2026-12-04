@@ -9,7 +9,11 @@ import {
   OTHER_CODE,
   reasonCode,
 } from '../../domain/observability/log-reasons.js';
-import { LOG_EVENTS } from '../../domain/observability/log-events.js';
+import {
+  LOG_CONTEXTS,
+  LOG_EVENTS,
+  UNLISTED_CONTEXT,
+} from '../../domain/observability/log-events.js';
 import {
   QUEUE_BANK_SYNC,
   QUEUE_DLQ,
@@ -31,7 +35,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONTEXT = /^[A-Z][\w$]{0,63}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
-const ROUTE = /^(?:unmatched|(?:EB [A-Z]+ )?\/[\w/:.*{}-]{0,200})$/;
 const JOB_ID = /^(?:\d{1,20}|[0-9a-f-]{36})$/i;
 const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
 const QUEUES = new Set([
@@ -47,6 +50,27 @@ const TRIGGERS = new Set(['scheduled', 'manual', 'attended']);
 const PROVIDERS = new Set(['enable_banking', 'wise', 'mock']);
 const OUTCOMES = new Set(['sent', 'dropped', 'failed', 'skipped', 'ok']);
 const INVALID = 'invalid';
+export const UNMATCHED_ROUTE = 'unmatched';
+
+/**
+ * The route TEMPLATES Fastify has matched (`/accounts/:id`), registered from its `onRoute` hook
+ * (bootstrap/http-logging.ts). A route is logged only as one of these, never a raw URL or path.
+ */
+const ROUTE_TEMPLATES = new Set<string>([UNMATCHED_ROUTE]);
+
+export function registerRouteTemplate(template: string): void {
+  ROUTE_TEMPLATES.add(template);
+}
+
+/** The template when Fastify matched one, else `unmatched`; a raw URL can never pass. */
+export function routeLabel(route: unknown): string {
+  return typeof route === 'string' && ROUTE_TEMPLATES.has(route) ? route : UNMATCHED_ROUTE;
+}
+
+/** The context when it is in the closed set (log-events.ts), else `unlisted_context`. */
+export function contextLabel(context: unknown): string {
+  return typeof context === 'string' && LOG_CONTEXTS.has(context) ? context : UNLISTED_CONTEXT;
+}
 
 type Validator = (value: unknown) => boolean;
 
@@ -62,52 +86,59 @@ function integerIn(min: number, max: number): Validator {
   return (value) => Number.isInteger(value) && Number(value) >= min && Number(value) <= max;
 }
 
+function isRouteTemplate(value: unknown): boolean {
+  return typeof value === 'string' && ROUTE_TEMPLATES.has(value);
+}
+
 const COUNT = integerIn(0, Number.MAX_SAFE_INTEGER);
 
 function isDuration(value: unknown): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
-const FIELD_VALIDATORS: Readonly<Record<string, Validator>> = {
-  event: oneOf(LOG_EVENTS),
-  context: matches(CONTEXT),
-  reqId: matches(UUID),
-  method: oneOf(HTTP_METHODS),
-  route: matches(ROUTE),
-  statusCode: integerIn(100, 599),
-  durationMs: isDuration,
-  port: integerIn(0, 65535),
-  queue: oneOf(QUEUES),
-  jobId: matches(JOB_ID),
-  attempt: COUNT,
-  outboxId: matches(UUID),
-  connectionId: matches(UUID),
-  householdId: matches(UUID),
-  accountId: matches(UUID),
-  transactionId: matches(UUID),
-  planId: matches(UUID),
-  userId: matches(UUID),
-  exportId: matches(UUID),
-  provider: oneOf(PROVIDERS),
-  outcome: oneOf(OUTCOMES),
-  reason: oneOf(new Set([...LOG_REASON_CODES, OTHER_CODE])),
-  check: oneOf(new Set([...LOG_CHECK_CODES, OTHER_CODE])),
-  lastSuccessAt: matches(ISO_DATE_TIME),
-  slot: matches(ISO_DATE_TIME),
-  date: matches(ISO_DATE),
-  windowHours: COUNT,
-  count: COUNT,
-  rowIndex: COUNT,
-  purged: COUNT,
-  failed: COUNT,
-  saved: COUNT,
-  rejected: COUNT,
-  trigger: oneOf(TRIGGERS),
-  errType: oneOf(LOGGABLE_ERROR_TYPES),
-  errCode: oneOf(LOGGABLE_ERROR_CODES),
-};
+/** A Map, not an object: a lookup by an input key (`toString`, `__proto__`) never reaches a prototype. */
+const FIELD_VALIDATORS: ReadonlyMap<string, Validator> = new Map(
+  Object.entries({
+    event: oneOf(LOG_EVENTS),
+    context: oneOf(new Set([...LOG_CONTEXTS, UNLISTED_CONTEXT])),
+    reqId: matches(UUID),
+    method: oneOf(HTTP_METHODS),
+    route: isRouteTemplate,
+    statusCode: integerIn(100, 599),
+    durationMs: isDuration,
+    port: integerIn(0, 65535),
+    queue: oneOf(QUEUES),
+    jobId: matches(JOB_ID),
+    attempt: COUNT,
+    outboxId: matches(UUID),
+    connectionId: matches(UUID),
+    householdId: matches(UUID),
+    accountId: matches(UUID),
+    transactionId: matches(UUID),
+    planId: matches(UUID),
+    userId: matches(UUID),
+    exportId: matches(UUID),
+    provider: oneOf(PROVIDERS),
+    outcome: oneOf(OUTCOMES),
+    reason: oneOf(new Set([...LOG_REASON_CODES, OTHER_CODE])),
+    check: oneOf(new Set([...LOG_CHECK_CODES, OTHER_CODE])),
+    lastSuccessAt: matches(ISO_DATE_TIME),
+    slot: matches(ISO_DATE_TIME),
+    date: matches(ISO_DATE),
+    windowHours: COUNT,
+    count: COUNT,
+    rowIndex: COUNT,
+    purged: COUNT,
+    failed: COUNT,
+    saved: COUNT,
+    rejected: COUNT,
+    trigger: oneOf(TRIGGERS),
+    errType: oneOf(LOGGABLE_ERROR_TYPES),
+    errCode: oneOf(LOGGABLE_ERROR_CODES),
+  }),
+);
 
-export const ALLOWED_LOG_FIELDS: ReadonlySet<string> = new Set(Object.keys(FIELD_VALIDATORS));
+export const ALLOWED_LOG_FIELDS: ReadonlySet<string> = new Set(FIELD_VALIDATORS.keys());
 
 const MAX_STRING_LENGTH = 1000;
 
@@ -151,7 +182,7 @@ export function errorStackFrames(err: Error): string {
     .join('\n');
 }
 
-/** A logger context (`BankSyncProcessor`): a PascalCase class name, which a stack or a message never is. */
+/** Shape only: a PascalCase identifier is a context candidate, a stack or a message never is. Not a trust check: see contextLabel. */
 export function isLogContext(text: string): boolean {
   return CONTEXT.test(text);
 }
@@ -165,7 +196,7 @@ export function allowedLogFields(
 ): Record<string, LogValue> {
   const fields: Record<string, LogValue> = {};
   for (const [key, value] of Object.entries(input)) {
-    const validator = FIELD_VALIDATORS[key];
+    const validator = FIELD_VALIDATORS.get(key);
     if (validator !== undefined) {
       fields[key] = validValue(validator, plainValue(key, value));
     }
@@ -181,6 +212,12 @@ function plainValue(key: string, value: unknown): unknown {
   }
   if (typeof value === 'string' && key === 'check') {
     return checkCode(value);
+  }
+  if (typeof value === 'string' && key === 'context') {
+    return contextLabel(value);
+  }
+  if (typeof value === 'string' && key === 'route') {
+    return routeLabel(value);
   }
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? INVALID : value.toISOString();

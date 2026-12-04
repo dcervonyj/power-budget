@@ -13,6 +13,7 @@ import {
   allowedLogFields,
   errorCode,
   errorStackFrames,
+  contextLabel,
   errorType,
   isLogContext,
 } from './log-fields.js';
@@ -100,7 +101,7 @@ export class PinoNestLogger implements LoggerService {
   private write(level: WriteLevel, message: unknown, optionalParams: readonly unknown[]): void {
     const texts = optionalParams.filter(isText);
     const last = texts.at(-1);
-    const context = last !== undefined && isLogContext(last) ? last : undefined;
+    const context = last !== undefined && isLogContext(last) ? contextLabel(last) : undefined;
     const stackText = level === 'error' || level === 'fatal' ? texts.find(isNotContext) : undefined;
     const text = stackText === undefined ? this.textOf(message, context) : UNHANDLED_ERROR_TEXT;
     const fields = {

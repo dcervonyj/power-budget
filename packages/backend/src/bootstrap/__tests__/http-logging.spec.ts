@@ -22,12 +22,12 @@ describe('createHttpAdapter request logging (real Fastify)', () => {
   beforeAll(async () => {
     fastify.get('/health', async () => ({ status: 'ok' }));
     fastify.get('/auth/magic-link/:id', async () => {
-      appLogger.log({ event: 'api_listening' }, 'Handler');
+      appLogger.log({ event: 'api_listening' }, 'HealthService');
 
       return {};
     });
     fastify.post('/transactions', async () => {
-      appLogger.log({ event: 'worker_started' }, 'Handler');
+      appLogger.log({ event: 'worker_started' }, 'HealthService');
 
       return {};
     });
@@ -54,7 +54,7 @@ describe('createHttpAdapter request logging (real Fastify)', () => {
     const reqId = res.headers['x-request-id'];
     expect(reqId).toMatch(UUID);
     expect(linesSince(start)).toEqual([
-      expect.objectContaining({ msg: 'api_listening', context: 'Handler', reqId }),
+      expect.objectContaining({ msg: 'api_listening', context: 'HealthService', reqId }),
       {
         level: 'info',
         time: expect.stringMatching(/Z$/),
@@ -125,5 +125,38 @@ describe('createHttpAdapter request logging (real Fastify)', () => {
 
     expect(res.statusCode).toBe(200);
     expect(linesSince(start)).toEqual([]);
+  });
+});
+
+describe('createHttpAdapter route label (real Fastify)', () => {
+  const lines: Record<string, unknown>[] = [];
+  const root = createRootLogger({
+    level: 'info',
+    role: 'api',
+    destination: { write: (line: string) => lines.push(JSON.parse(line)) },
+  });
+  const fastify: FastifyInstance = createHttpAdapter({ trustProxy: false }, root).getInstance();
+
+  beforeAll(async () => {
+    fastify.get('/accounts/:id', async () => ({}));
+    await fastify.ready();
+  });
+
+  afterAll(async () => {
+    await fastify.close();
+  });
+
+  it('logs the matched template, never the id in the url', async () => {
+    await fastify.inject({ method: 'GET', url: '/accounts/kowalski?name=kowalski' });
+
+    expect(lines.at(-1)).toMatchObject({ msg: 'request', route: '/accounts/:id' });
+    expect(JSON.stringify(lines)).not.toContain('kowalski');
+  });
+
+  it('logs unmatched for a url no route matched', async () => {
+    await fastify.inject({ method: 'GET', url: '/kowalski' });
+
+    expect(lines.at(-1)).toMatchObject({ msg: 'request', route: 'unmatched' });
+    expect(JSON.stringify(lines)).not.toContain('kowalski');
   });
 });

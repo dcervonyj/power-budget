@@ -4,6 +4,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger as PinoLogger } from 'pino';
 import type { AppConfig } from '../config/AppConfig.js';
 import { requestContext } from '../infrastructure/observability/app-logger.js';
+import { registerRouteTemplate, routeLabel } from '../infrastructure/observability/log-fields.js';
 
 export const REQUEST_ID_HEADER = 'x-request-id';
 /** Probed every few seconds by the uptime monitor and the platform: not logged per request. */
@@ -37,12 +38,17 @@ export function createHttpAdapter(
     genReqId: requestIdOf,
   });
   const fastify = adapter.getInstance();
+  fastify.addHook('onRoute', registerRoute);
   fastify.addHook('onRequest', enterRequestContext);
   // Body parsing runs on stream callbacks and loses the async context: enter it again.
   fastify.addHook('preValidation', reenterRequestContext);
   fastify.addHook('onResponse', logRequest);
 
   return adapter;
+}
+
+function registerRoute(route: { readonly url: string }): void {
+  registerRouteTemplate(route.url);
 }
 
 function enterRequestContext(request: FastifyRequest, reply: FastifyReply, done: () => void): void {
@@ -59,7 +65,7 @@ function reenterRequestContext(
 }
 
 function logRequest(request: FastifyRequest, reply: FastifyReply, done: () => void): void {
-  const route = request.routeOptions.url ?? 'unmatched';
+  const route = routeLabel(request.routeOptions.url);
   if (!UNLOGGED_ROUTES.has(route)) {
     request.log.info(
       {
