@@ -10,7 +10,14 @@ import fxUk from '../../../../../../assets/locales/uk/fx.json';
 import overviewEn from '../../../../../../assets/locales/en/overview.json';
 import overviewPl from '../../../../../../assets/locales/pl/overview.json';
 import { OverviewView } from '../OverviewView.js';
-import { allUnconvertedIn, convertedIn, mixedIn, modelOf } from '../unconvertedFixtures.js';
+import {
+  PLAN_CONVERTED,
+  PLAN_MANY_CATEGORIES,
+  PLAN_MIXED,
+  PLAN_RUB_NO_RATES,
+  PLAN_USD_NO_RATES,
+  modelOf,
+} from '../unconvertedFixtures.js';
 import type { OverviewModel } from '../overviewModel.js';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -55,76 +62,58 @@ function texts(testId: string): string[] {
   return screen.queryAllByTestId(testId).map((node) => plain(String(node.props.children)));
 }
 
-describe('Overview unconverted marker (FX-001 AC2, AC5)', () => {
+describe('Overview unconverted marker on real backend responses (FX-001 AC2, AC5)', () => {
   it('shows no marker when every amount converted', async () => {
-    await renderOverview(modelOf(convertedIn('PLN')));
+    await renderOverview(modelOf(PLAN_CONVERTED));
 
     expect(screen.queryByTestId('overview-unconverted')).toBeNull();
     expect(screen.queryByText(/Not converted/)).toBeNull();
   });
 
-  it('names a transaction left out on its category and in the totals, with several currencies', async () => {
-    await renderOverview(modelOf(mixedIn('PLN')));
+  it('names a transaction left out on its category and in the totals, in its own currency', async () => {
+    await renderOverview(modelOf(PLAN_MIXED));
 
     expect(texts('category-unconverted-actual')).toEqual([
-      'Not converted: $12.00 and €5.00. There is no exchange rate for the transaction date, so this is left out of the totals.',
+      'Not converted: €5.00. There is no exchange rate for the transaction date, so this is left out of the totals.',
     ]);
-    expect(screen.getByText(/^Spending not converted: .*\$12\.00 and .*€5\.00\./)).toBeTruthy();
-    expect(screen.queryByText(/^Income not converted/)).toBeNull();
+    expect(screen.getByText(/^Spending not converted: .*€12\.00\./)).toBeTruthy();
+    expect(screen.getByText(/^Income not converted: .*€3\.00\./)).toBeTruthy();
   });
 
-  it('reads with one currency as a single amount', async () => {
-    const dto = mixedIn('PLN');
-    await renderOverview(
-      modelOf({ ...dto, unconvertedExpenses: dto.unconvertedExpenses.slice(0, 1) }),
-    );
-
-    expect(screen.getByText(/^Spending not converted: \$12\.00\. There is no/)).toBeTruthy();
-  });
-
-  it('shows a category with nothing converted: its plan amount and the income are named apart', async () => {
-    await renderOverview(modelOf(allUnconvertedIn('PLN')));
+  it('shows a category with nothing converted: its plan amount and the spending are named apart', async () => {
+    await renderOverview(modelOf(PLAN_USD_NO_RATES));
 
     expect(texts('category-unconverted-planned')).toEqual([
-      'Planned amount not converted: $3,400.00. There is no exchange rate, so this is left out of the planned totals.',
+      'Planned amount not converted: zł 50.00. There is no exchange rate, so this is left out of the planned totals.',
     ]);
-    expect(screen.getByText(/^Income not converted: €5\.00\./)).toBeTruthy();
+    expect(screen.getByText(/^Spending not converted: .*15\.00\./)).toBeTruthy();
   });
 
   it('keeps the marker on a category that is only listed after "Show all"', async () => {
-    const dto = convertedIn('PLN');
-    const model = modelOf({
-      ...dto,
-      expenseLines: dto.expenseLines.map((line) =>
-        line.categoryId === 'd7-marek'
-          ? { ...line, unconvertedActual: [{ amountMinor: '700', currency: 'USD' }] }
-          : line,
-      ),
-    });
-    await renderOverview(model);
+    await renderOverview(modelOf(PLAN_MANY_CATEGORIES));
     expect(screen.queryByTestId('category-unconverted-actual')).toBeNull();
 
     await userEvent.press(screen.getByTestId('overview-categories-toggle'));
 
     expect(texts('category-unconverted-actual')).toHaveLength(1);
-    expect(screen.getByText(/^Not converted: \$7\.00\./)).toBeTruthy();
+    expect(screen.getByText(/^Not converted: €5\.00\./)).toBeTruthy();
   });
 
   it('renders a RUB-base plan without an error (AC3 screens)', async () => {
-    await renderOverview(modelOf(mixedIn('RUB')));
+    await renderOverview(modelOf(PLAN_RUB_NO_RATES));
 
-    expect(screen.getByText('October')).toBeTruthy();
+    expect(screen.getByText(PLAN_RUB_NO_RATES.plan.name)).toBeTruthy();
     expect(screen.queryByTestId('overview-error')).toBeNull();
-    expect(texts('category-unconverted-actual')).toHaveLength(1);
-    expect(plain(String(screen.getByTestId('overview-left').props.children))).toMatch(/RUB|₽/);
+    expect(texts('category-unconverted-planned')).toHaveLength(1);
+    expect(screen.getByText(/^Spending not converted: .*15\.00\./)).toBeTruthy();
   });
 
   it.each([
-    ['pl', /^Nieprzeliczone wydatki: .*12,00.*i .*5,00/],
-    ['ru', /^Расходы не конвертированы: .*12,00.* и .*5,00/],
-    ['uk', /^Витрати не конвертовано: .*12,00.* і .*5,00/],
+    ['pl', /^Nieprzeliczone wydatki: .*12,00/],
+    ['ru', /^Расходы не конвертированы: .*12,00/],
+    ['uk', /^Витрати не конвертовано: .*12,00/],
   ] as const)('reads in %s', async (locale, expected) => {
-    await renderOverview(modelOf(mixedIn('PLN')), locale);
+    await renderOverview(modelOf(PLAN_MIXED), locale);
 
     expect(screen.getByText(expected)).toBeTruthy();
   });

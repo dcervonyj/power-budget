@@ -272,7 +272,23 @@ function ItemRow({ line, index }: { line: DashboardLine; index: number }): React
           }}
         />
       </span>
+      <ItemUnconverted line={line} />
     </li>
+  );
+}
+
+/** What this item left out of its own amounts: spending with no rate and a plan amount with no rate. */
+function ItemUnconverted({ line }: { line: DashboardLine }): React.JSX.Element | null {
+  const planned = line.unconvertedPlanned === null ? [] : [line.unconvertedPlanned];
+  if (line.unconvertedActual.length === 0 && planned.length === 0) {
+    return null;
+  }
+
+  return (
+    <div style={{ flexBasis: '100%', display: 'grid', gap: 4 }}>
+      <UnconvertedNote kind="actual" amounts={line.unconvertedActual} />
+      <UnconvertedNote kind="planned" amounts={planned} />
+    </div>
   );
 }
 
