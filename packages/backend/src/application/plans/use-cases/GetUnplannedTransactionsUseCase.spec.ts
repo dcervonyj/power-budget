@@ -117,7 +117,11 @@ describe('GetUnplannedTransactionsUseCase', () => {
     const reader = createMock<UnplannedTransactionReader>();
     reader.list.mockResolvedValue({ items: [], nextCursor: null });
 
-    await new GetUnplannedTransactionsUseCase(plans, reader).execute({
+    await new GetUnplannedTransactionsUseCase(
+      plans,
+      reader,
+      new PlanFxRatesLoader(createMock<FxRateRepository>()),
+    ).execute({
       planId: PLAN,
       householdId: HH,
       userId: ANN,

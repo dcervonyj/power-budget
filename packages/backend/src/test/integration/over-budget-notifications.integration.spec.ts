@@ -403,10 +403,6 @@ let outbox: NotificationOutbox;
 /** The outbox on the application role, so row level security applies as in production. */
 let appOutbox: NotificationOutbox;
 
-function pause(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function setAmount(
   zloty: number,
   useCase: UpdatePlannedItemUseCase = updateItem,

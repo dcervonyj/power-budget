@@ -142,14 +142,14 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     if (plan.archivedAt !== null) {
       return;
     }
-    // The advisory lock only avoids piled-up work. The household row held FOR SHARE is what makes
-    // the check correct: the personal-account toggle (FOR UPDATE) waits for it, so the flag and the
-    // amounts read inside it are current and every row queued inside it is discarded by a later
-    // toggle. No stale email survives, even if the advisory lock is lost meanwhile.
-    await this.notificationRepo.withHouseholdLock(plan.householdId, () => this.checkLocked(plan));
+    // The household row held FOR SHARE is what makes the check correct (no advisory lock: a check
+    // may be nested in an edit that is itself being checked). The personal-account toggle
+    // (FOR UPDATE) waits for it, so the flag and the amounts read inside it are current and every
+    // row queued inside it is discarded by a later toggle: no stale email survives.
+    await this.checkWithSettings(plan);
   }
 
-  private async checkLocked(plan: Plan): Promise<void> {
+  private async checkWithSettings(plan: Plan): Promise<void> {
     // Settings and recipients do not depend on the personal flag: read before taking the row lock.
     const thresholds = await this.thresholdRepo.find(plan.householdId);
     if (thresholds.length === 0) {
