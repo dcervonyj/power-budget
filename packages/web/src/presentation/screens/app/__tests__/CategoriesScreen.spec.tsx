@@ -62,6 +62,7 @@ function editRow(name: string): HTMLElement {
 describe('CategoriesScreen', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPut.mockReset();
     mockGet.mockResolvedValue(ok([own, system]));
   });
 
@@ -370,6 +371,87 @@ describe('CategoriesScreen', () => {
     await waitFor(() => {
       expect(row.querySelector('select')).toHaveValue('full_detail');
     });
+  });
+
+  it('shows the outcome of one pending write on a reopened screen while another is still pending', async () => {
+    const finish: Record<string, () => void> = {};
+    mockPut.mockImplementation((url: string) => {
+      return new Promise((resolve) => {
+        finish[url.includes('cat-own') ? 'own' : 'sys'] = () =>
+          resolve(ok({ ...(url.includes('cat-own') ? own : system), privacy: 'total_only' }));
+      });
+    });
+    const first = render(
+      <IntlProvider locale="en" messages={{}}>
+        <ThemeProvider theme={darkTheme}>
+          <CategoriesScreen />
+        </ThemeProvider>
+      </IntlProvider>,
+    );
+    await screen.findByText('Hobbies');
+    fireEvent.change(editRow('Hobbies').querySelector('select')!, {
+      target: { value: 'total_only' },
+    });
+    fireEvent.change(editRow('Rent').querySelector('select')!, { target: { value: 'total_only' } });
+    first.unmount();
+
+    renderScreen();
+    await screen.findByText('Hobbies');
+    const rent = editRow('Rent');
+    finish['sys']?.();
+
+    await waitFor(() => {
+      expect(rent.querySelector('select')).toHaveValue('total_only');
+    });
+    finish['own']?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  it('drops an older pending outcome that arrives after a newer successful edit', async () => {
+    const finish: Record<string, (level: string) => void> = {};
+    mockPut.mockImplementation((url: string) => {
+      return new Promise((resolve) => {
+        const base = url.includes('cat-own') ? own : system;
+        finish[`${base.id}-${Object.keys(finish).filter((k) => k.startsWith(base.id)).length}`] = (
+          level: string,
+        ) => resolve(ok({ ...base, privacy: level }));
+      });
+    });
+    const first = render(
+      <IntlProvider locale="en" messages={{}}>
+        <ThemeProvider theme={darkTheme}>
+          <CategoriesScreen />
+        </ThemeProvider>
+      </IntlProvider>,
+    );
+    await screen.findByText('Hobbies');
+    fireEvent.change(editRow('Hobbies').querySelector('select')!, {
+      target: { value: 'total_with_counts' },
+    });
+    fireEvent.change(editRow('Rent').querySelector('select')!, {
+      target: { value: 'total_with_counts' },
+    });
+    first.unmount();
+
+    renderScreen();
+    await screen.findByText('Hobbies');
+    const rent = editRow('Rent');
+    finish['cat-sys-0']?.('total_with_counts');
+    await waitFor(() => {
+      expect(rent.querySelector('select')).toHaveValue('total_with_counts');
+    });
+    fireEvent.change(rent.querySelector('select')!, { target: { value: 'total_only' } });
+    finish['cat-sys-1']?.('total_only');
+    await waitFor(() => {
+      expect(rent.querySelector('select')).toHaveValue('total_only');
+    });
+    finish['cat-own-0']?.('total_with_counts');
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenCalledTimes(3);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(rent.querySelector('select')).toHaveValue('total_only');
   });
 
   it('keeps a privacy choice made while a rename of the same row is still in flight', async () => {
