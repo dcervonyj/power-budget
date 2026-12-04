@@ -12,6 +12,7 @@ import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-c
 import { RetryPendingOverBudgetEvaluationsUseCase } from '../../application/notifications/use-cases/RetryPendingOverBudgetEvaluationsUseCase.js';
 import type { Clock } from '../../domain/shared/ports.js';
 import { DrizzleOverBudgetThresholdRepository } from './DrizzleOverBudgetThresholdRepository.js';
+import { DrizzleOverBudgetEpisodeRepository } from './DrizzleOverBudgetEpisodeRepository.js';
 import { DrizzleNotificationRepository } from './DrizzleNotificationRepository.js';
 import { NotificationsModule } from './NotificationsModule.js';
 
@@ -36,6 +37,7 @@ import { NotificationsModule } from './NotificationsModule.js';
         DrizzleCategoryRepository,
         DrizzleNotificationRepository,
         DrizzleOverBudgetThresholdRepository,
+        DrizzleOverBudgetEpisodeRepository,
         OverBudgetDetectorUseCase,
         CLOCK,
       ],
@@ -46,6 +48,7 @@ import { NotificationsModule } from './NotificationsModule.js';
         categories: DrizzleCategoryRepository,
         notificationRepo: DrizzleNotificationRepository,
         thresholds: DrizzleOverBudgetThresholdRepository,
+        episodes: DrizzleOverBudgetEpisodeRepository,
         detector: OverBudgetDetectorUseCase,
         clock: Clock,
       ) =>
@@ -56,6 +59,7 @@ import { NotificationsModule } from './NotificationsModule.js';
           categories,
           notificationRepo,
           thresholds,
+          episodes,
           detector,
           clock,
           (message) => new Logger(EvaluateOverBudgetUseCase.name).error(message),
@@ -63,11 +67,16 @@ import { NotificationsModule } from './NotificationsModule.js';
     },
     {
       provide: RetryPendingOverBudgetEvaluationsUseCase,
-      inject: [DrizzleOverBudgetThresholdRepository, EvaluateOverBudgetUseCase],
+      inject: [
+        DrizzleOverBudgetThresholdRepository,
+        EvaluateOverBudgetUseCase,
+        DrizzleOverBudgetEpisodeRepository,
+      ],
       useFactory: (
         thresholds: DrizzleOverBudgetThresholdRepository,
         evaluate: EvaluateOverBudgetUseCase,
-      ) => new RetryPendingOverBudgetEvaluationsUseCase(thresholds, evaluate),
+        episodes: DrizzleOverBudgetEpisodeRepository,
+      ) => new RetryPendingOverBudgetEvaluationsUseCase(thresholds, evaluate, episodes),
     },
   ],
   exports: [EvaluateOverBudgetUseCase, RetryPendingOverBudgetEvaluationsUseCase],

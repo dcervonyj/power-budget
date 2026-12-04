@@ -7,6 +7,7 @@ import { DatabaseModule } from '../database/database.module.js';
 import { QueueModule } from '../queue/queue.module.js';
 import { QUEUE_NOTIFICATION_DISPATCH } from '../queue/queue.constants.js';
 import { DrizzleOverBudgetThresholdRepository } from './DrizzleOverBudgetThresholdRepository.js';
+import { DrizzleOverBudgetEpisodeRepository } from './DrizzleOverBudgetEpisodeRepository.js';
 import { DrizzleNotificationRepository } from './DrizzleNotificationRepository.js';
 import { DrizzleNotificationOutbox } from './DrizzleNotificationOutbox.js';
 import { NOTIFICATION_OUTBOX } from './notification-tokens.js';
@@ -27,6 +28,7 @@ import { EnqueueNotificationUseCase } from '../../application/notifications/use-
   providers: [
     DrizzleNotificationRepository,
     DrizzleOverBudgetThresholdRepository,
+    DrizzleOverBudgetEpisodeRepository,
     {
       provide: BullMQNotificationDispatchQueue,
       inject: [getQueueToken(QUEUE_NOTIFICATION_DISPATCH)],
@@ -43,6 +45,7 @@ import { EnqueueNotificationUseCase } from '../../application/notifications/use-
   exports: [
     DrizzleNotificationRepository,
     DrizzleOverBudgetThresholdRepository,
+    DrizzleOverBudgetEpisodeRepository,
     BullMQNotificationDispatchQueue,
     NOTIFICATION_OUTBOX,
     EnqueueNotificationUseCase,

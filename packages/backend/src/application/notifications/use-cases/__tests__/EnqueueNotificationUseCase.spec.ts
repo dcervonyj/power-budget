@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { HouseholdId, UserId } from '@power-budget/core';
+import { createMock } from '@golevelup/ts-vitest';
+import { HouseholdId, PlannedItemId, UserId } from '@power-budget/core';
+import type { NotificationOutbox } from '../../../../domain/notifications/ports.js';
 import { EnqueueNotificationUseCase } from '../EnqueueNotificationUseCase.js';
 import { InMemoryNotificationRepository } from '../../../../test/doubles/InMemoryNotificationRepository.js';
 import { SequentialIdGenerator } from '../../../../test/doubles/SequentialIdGenerator.js';
@@ -30,5 +32,30 @@ describe('EnqueueNotificationUseCase', () => {
       SequentialIdGenerator.idAt(1),
       SequentialIdGenerator.idAt(2),
     ]);
+  });
+
+  it('REQ-003C: passes the amount episode to the outbox and returns whether the row was written', async () => {
+    const outbox = createMock<NotificationOutbox>();
+    outbox.enqueueForEpisode.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const useCase = new EnqueueNotificationUseCase(outbox);
+    const current = {
+      plannedItemId: PlannedItemId.of('01900000-0000-7000-8000-0000000000b1'),
+      householdId: HOUSEHOLD,
+      episode: 3,
+    };
+    const input = {
+      recipientUserId: USER,
+      householdId: HOUSEHOLD,
+      kind: 'over_budget' as const,
+      dedupeKey: 'a:b:100:3',
+      payload: { planned: '100.00' },
+    };
+
+    expect(await useCase.executeForEpisode(input, current)).toBe(true);
+    expect(await useCase.executeForEpisode(input, current)).toBe(false);
+
+    expect(outbox.enqueueForEpisode).toHaveBeenCalledTimes(2);
+    expect(outbox.enqueueForEpisode).toHaveBeenCalledWith(input, current);
+    expect(outbox.enqueue).not.toHaveBeenCalled();
   });
 });

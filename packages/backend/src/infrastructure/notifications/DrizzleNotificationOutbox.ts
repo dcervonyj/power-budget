@@ -1,5 +1,6 @@
 import { NotificationEventId } from '@power-budget/core';
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { and, eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type {
   NewAddressNotification,
@@ -8,12 +9,19 @@ import type {
 import type {
   NotificationDispatchQueue,
   NotificationOutbox,
+  OverBudgetEpisodeRef,
 } from '../../domain/notifications/ports.js';
 import type { Clock, IdGenerator } from '../../domain/shared/ports.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
 import { CLOCK, ID_GENERATOR } from '../system/SystemModule.js';
 import { BullMQNotificationDispatchQueue } from './BullMQNotificationDispatchQueue.js';
 import * as schema from '../../../drizzle/schema.js';
+
+type OutboxWriter = Pick<NodePgDatabase<typeof schema>, 'select' | 'insert'>;
+
+interface InsertedRow {
+  readonly id: NotificationEventId;
+}
 
 @Injectable()
 export class DrizzleNotificationOutbox implements NotificationOutbox {
@@ -28,21 +36,23 @@ export class DrizzleNotificationOutbox implements NotificationOutbox {
   ) {}
 
   async enqueue(notification: NewNotificationOutbox): Promise<void> {
-    const inserted = await this.db
-      .insert(schema.notificationsOutbox)
-      .values({
-        id: NotificationEventId.of(this.ids.next()),
-        householdId: notification.householdId ?? null,
-        recipientUserId: notification.recipientUserId,
-        kind: notification.kind,
-        dedupeKey: notification.dedupeKey,
-        payload: notification.payload,
-        createdAt: this.clock.now(),
-      })
-      .onConflictDoNothing()
-      .returning({ id: schema.notificationsOutbox.id });
+    await this.scheduleInserted(await this.insert(this.db, notification));
+  }
 
+  async enqueueForEpisode(
+    notification: NewNotificationOutbox,
+    current: OverBudgetEpisodeRef,
+  ): Promise<boolean> {
+    const inserted = await this.db.transaction((tx) =>
+      this.insertWhileCurrent(tx, notification, current),
+    );
+    if (inserted === null) {
+      return false;
+    }
+    // Scheduled after the commit: the dispatcher must be able to read the row.
     await this.scheduleInserted(inserted);
+
+    return true;
   }
 
   async enqueueToAddress(notification: NewAddressNotification): Promise<void> {
@@ -63,6 +73,51 @@ export class DrizzleNotificationOutbox implements NotificationOutbox {
       .returning({ id: schema.notificationsOutbox.id });
 
     await this.scheduleInserted(inserted);
+  }
+
+  /**
+   * The share lock is what orders this write against an edit of the planned amount
+   * (`DrizzlePlannedItemRepository.update` locks the row FOR UPDATE before it bumps the
+   * episode). An edit that came first makes the episode condition fail once this statement
+   * gets the lock; an edit that comes second waits until this transaction has committed.
+   */
+  private async insertWhileCurrent(
+    tx: OutboxWriter,
+    notification: NewNotificationOutbox,
+    current: OverBudgetEpisodeRef,
+  ): Promise<InsertedRow[] | null> {
+    const locked = await tx
+      .select({ id: schema.plannedItems.id })
+      .from(schema.plannedItems)
+      .where(
+        and(
+          eq(schema.plannedItems.id, current.plannedItemId),
+          eq(schema.plannedItems.householdId, current.householdId),
+          eq(schema.plannedItems.overBudgetEpisode, current.episode),
+        ),
+      )
+      .for('share');
+    if (locked.length === 0) {
+      return null;
+    }
+
+    return this.insert(tx, notification);
+  }
+
+  private insert(db: OutboxWriter, notification: NewNotificationOutbox): Promise<InsertedRow[]> {
+    return db
+      .insert(schema.notificationsOutbox)
+      .values({
+        id: NotificationEventId.of(this.ids.next()),
+        householdId: notification.householdId ?? null,
+        recipientUserId: notification.recipientUserId,
+        kind: notification.kind,
+        dedupeKey: notification.dedupeKey,
+        payload: notification.payload,
+        createdAt: this.clock.now(),
+      })
+      .onConflictDoNothing()
+      .returning({ id: schema.notificationsOutbox.id });
   }
 
   private async scheduleInserted(inserted: readonly { id: NotificationEventId }[]): Promise<void> {

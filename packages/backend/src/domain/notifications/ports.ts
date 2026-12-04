@@ -43,6 +43,16 @@ export interface NotificationClaim {
  */
 export interface NotificationOutbox {
   enqueue(notification: NewNotificationOutbox): Promise<void>;
+  /**
+   * `enqueue` for an over-budget email, serialised with edits of the planned amount
+   * (REQ-003C): the row is written only while the planned item still has `current.episode`,
+   * and an edit of that amount waits until the row is committed. Returns false, writing
+   * nothing, when the amount changed in the meantime or the item is gone.
+   */
+  enqueueForEpisode(
+    notification: NewNotificationOutbox,
+    current: OverBudgetEpisodeRef,
+  ): Promise<boolean>;
   enqueueToAddress(notification: NewAddressNotification): Promise<void>;
 }
 
@@ -105,9 +115,9 @@ export interface WeeklyDigestRun {
 }
 
 /**
- * Re-checks planned items against the 80 % and 100 % over-budget thresholds after
- * their actuals changed, and queues the emails. Never throws: a failed check must
- * not fail the change that triggered it.
+ * Re-checks planned items against the household's over-budget thresholds after their actuals
+ * or their planned amount changed, and queues the emails. Never throws: a failed check must
+ * not fail the change that triggered it (a changed amount stays pending and is retried).
  */
 export interface OverBudgetEvaluator {
   evaluatePlan(input: {
@@ -149,4 +159,45 @@ export interface OverBudgetThresholdRepository {
   markEvaluated(householdId: HouseholdId, version: number): Promise<void>;
   /** Households whose last save was not checked yet, by id after `after` (keyset paging). */
   findPendingEvaluation(limit: number, after: HouseholdId | null): Promise<HouseholdId[]>;
+}
+
+/** Where one planned item stands in its over-budget email episodes (REQ-003C). */
+/** One planned amount of one planned item: the amount an over-budget email is about. */
+export interface OverBudgetEpisodeRef {
+  readonly plannedItemId: PlannedItemId;
+  readonly householdId: HouseholdId;
+  readonly episode: number;
+}
+
+export interface OverBudgetEpisode {
+  readonly plannedItemId: PlannedItemId;
+  /** Counts the changes of the planned amount; 0 until the first change. */
+  readonly episode: number;
+  /** True while the amount of this episode was not checked yet. */
+  readonly pending: boolean;
+}
+
+export interface PendingOverBudgetPlan {
+  readonly planId: PlanId;
+  readonly householdId: HouseholdId;
+}
+
+/**
+ * The over-budget episode of each planned item (REQ-003C). The planned-item write bumps the
+ * episode and sets the pending mark in the statement that changes the amount; this port reads
+ * them and clears the mark.
+ */
+export interface OverBudgetEpisodeRepository {
+  listByPlan(
+    planId: PlanId,
+    scope: { readonly householdId: HouseholdId },
+  ): Promise<OverBudgetEpisode[]>;
+  /** Clears the pending mark, unless the amount changed again since `episode` was read. */
+  markEvaluated(
+    plannedItemId: PlannedItemId,
+    episode: number,
+    scope: { readonly householdId: HouseholdId },
+  ): Promise<void>;
+  /** Unarchived plans with an amount change not checked yet, by id after `after` (keyset paging). */
+  findPendingPlans(limit: number, after: PlanId | null): Promise<PendingOverBudgetPlan[]>;
 }
