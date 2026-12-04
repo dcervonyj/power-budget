@@ -92,17 +92,13 @@ export class DrizzleNotificationRepository implements NotificationRepository {
     // FOR SHARE on the household row serializes this read with a personal toggle's commit (which
     // takes the row FOR UPDATE), so it holds even if the advisory lock was lost.
     return this.db.transaction(async (tx) => {
-      await tx
-        .select({ id: schema.households.id })
-        .from(schema.households)
-        .where(eq(schema.households.id, householdId))
-        .for('share');
+      const current = await this.readPrivacyVersion(tx, householdId);
       const rows = await tx
-        .select({ id: schema.notificationsOutbox.id })
+        .select({ version: schema.notificationsOutbox.privacyVersion })
         .from(schema.notificationsOutbox)
         .where(and(eq(schema.notificationsOutbox.id, id), this.isPending()));
 
-      return rows.length > 0;
+      return rows.length > 0 && !this.isStale(rows[0]?.version ?? null, current);
     });
   }
 
@@ -132,6 +128,19 @@ export class DrizzleNotificationRepository implements NotificationRepository {
 
       if (row === undefined) {
         return null;
+      }
+      // Version fence: a row stamped before a later personal toggle was computed from amounts the
+      // toggle changed. It is discarded here, whenever it was inserted and whether or not any
+      // cleanup ran (the share lock may have been lost, see HouseholdNotifyLock.shareRow).
+      if (row.householdId !== null && row.privacyVersion !== null) {
+        const current = await this.readPrivacyVersion(tx, row.householdId);
+        if (this.isStale(row.privacyVersion, current)) {
+          await tx
+            .delete(schema.notificationsOutbox)
+            .where(eq(schema.notificationsOutbox.id, row.id));
+
+          return null;
+        }
       }
       const notification = this.toEntity(row);
       const recipient =
@@ -261,6 +270,24 @@ export class DrizzleNotificationRepository implements NotificationRepository {
     ];
   }
 
+  /** FOR SHARE: orders this read with a toggle's commit (it takes the row FOR UPDATE). */
+  private async readPrivacyVersion(
+    tx: Pick<NodePgDatabase<typeof schema>, 'select'>,
+    householdId: HouseholdId,
+  ): Promise<number> {
+    const [household] = await tx
+      .select({ version: schema.households.privacyVersion })
+      .from(schema.households)
+      .where(eq(schema.households.id, householdId))
+      .for('share');
+
+    return household?.version ?? 0;
+  }
+
+  private isStale(rowVersion: number | null, current: number): boolean {
+    return rowVersion !== null && rowVersion < current;
+  }
+
   private isPending(): SQL | undefined {
     return and(
       isNull(schema.notificationsOutbox.sentAt),
@@ -276,7 +303,11 @@ export class DrizzleNotificationRepository implements NotificationRepository {
     const owned = new Set<string>();
     try {
       return await runCollectingRows(owned, () =>
-        this.lock.shareRow(scope.householdId, work, () => this.discardOwned(owned)),
+        this.lock.shareRow(
+          scope.householdId,
+          (probe, version) => runCollectingRows(owned, () => work(probe), version),
+          () => this.discardOwned(owned),
+        ),
       );
     } catch (error) {
       if (error instanceof HouseholdLockLostError && attemptsLeft > 1) {

@@ -1622,6 +1622,113 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     expect(await pendingKeys()).toEqual([`${F.novHousehold}:theirs`]);
   });
 
+  it('ACC-001 post5f F1: a failed share COMMIT with the row lock still live and a pool of one does not deadlock a concurrent toggle', async () => {
+    const single = new pg.Pool({ connectionString: adminDatabaseUrl, max: 1 });
+    const repo = new DrizzleNotificationRepository(drizzle(single, { schema }), getHouseholdLock());
+    const toggle = buildToggle(
+      new DrizzleAccountRepository(drizzle(single, { schema }), getHouseholdLock()),
+    );
+    const realQuery = pg.Client.prototype.query;
+    let toggleDone: Promise<unknown> = Promise.resolve();
+    let commitsFailed = 0;
+    const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (
+      this: pg.Client,
+      ...args: Parameters<typeof realQuery>
+    ) {
+      const isShare = this.connectionParameters.application_name?.endsWith('-share') === true;
+      if (isShare && args[0] === 'COMMIT' && commitsFailed === 0) {
+        commitsFailed += 1;
+
+        return this.query('select 1').then(async () => {
+          // The toggle takes the only pooled connection and waits for the live share lock.
+          toggleDone = asHousehold(() =>
+            toggle.execute({
+              userId: F.ann,
+              householdId: F.householdId,
+              accountId: F.accountId,
+              isPersonal: true,
+            }),
+          );
+          await waitForLockWaiter();
+
+          return Promise.reject(new Error('commit rejected'));
+        });
+      }
+
+      return Reflect.apply(realQuery, this, args);
+    });
+    const runs = vi.fn();
+    try {
+      const outcome = await withTimeout(
+        repo.withHouseholdShare(
+          { householdId: F.householdId, planId: F.novHousehold },
+          async () => {
+            runs();
+            if (runs.mock.calls.length === 1) {
+              await queueOverBudget(`${F.novHousehold}:f1`);
+            }
+          },
+        ),
+        LOCK_TIMEOUT_MS,
+      );
+      expect(outcome).not.toBe('timeout');
+      expect(await withTimeout(toggleDone, LOCK_TIMEOUT_MS)).not.toBe('timeout');
+    } finally {
+      spy.mockRestore();
+      await fixtures.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()`,
+      );
+      await single.end().catch(() => undefined);
+    }
+
+    expect(commitsFailed).toBe(1);
+    expect(await pendingKeys()).toEqual([]);
+  });
+
+  async function waitForLockWaiter(): Promise<void> {
+    for (let i = 0; i < 200; i++) {
+      const { rows } = await fixtures.query<{ n: string }>(
+        `SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%households%'`,
+      );
+      if (Number(rows[0]?.n) > 0) {
+        return;
+      }
+      await pause(20);
+    }
+    throw new Error('the toggle never started waiting for the share lock');
+  }
+
+  it('ACC-001 post5f F2: lock lost, toggle commits, the stale insert lands and is dispatched before any cleanup: nothing is sent', async () => {
+    const repo = new DrizzleNotificationRepository(getDb(), getHouseholdLock());
+    const runs = vi.fn();
+    let sentDuringStale = -1;
+
+    await repo.withHouseholdShare(
+      { householdId: F.householdId, planId: F.novHousehold },
+      async () => {
+        runs();
+        if (runs.mock.calls.length > 1) {
+          return;
+        }
+        await killShareConnection();
+        await asHousehold(() =>
+          setAccountPersonal.execute({
+            userId: F.ann,
+            householdId: F.householdId,
+            accountId: F.accountId,
+            isPersonal: true,
+          }),
+        );
+        await queueOverBudget(`${F.novHousehold}:stale`);
+        sentDuringStale = (await dispatchPending()).length;
+      },
+    );
+
+    expect(runs).toHaveBeenCalledTimes(2);
+    expect(sentDuringStale).toBe(0);
+    expect(email.sent).toEqual([]);
+  });
+
   it('ACC-001 post5d F3: close() during a pending row-share connect ends that client and returns only after it settled', async () => {
     const appName = `acc001-post5d-f3-${uuidv7()}`;
     const realConnect = pg.Client.prototype.connect;

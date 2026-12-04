@@ -67,11 +67,12 @@ export class DrizzleAccountRepository implements AccountRepository {
       this.db.transaction(async (tx) => {
         // The row lock is what orders this commit against an evaluation's or a send's FOR SHARE
         // read (the advisory lock may be lost at any time, see HouseholdNotifyLock).
+        // The bump is the fence for stale inserts: an over-budget row stamped with an older
+        // version is never sent (see DrizzleNotificationRepository.claimForDispatch).
         await tx
-          .select({ id: schema.households.id })
-          .from(schema.households)
-          .where(eq(schema.households.id, scope.householdId))
-          .for('update');
+          .update(schema.households)
+          .set({ privacyVersion: sql`${schema.households.privacyVersion} + 1` })
+          .where(eq(schema.households.id, scope.householdId));
         const rows = await tx
           .update(schema.bankAccounts)
           .set({ isPersonal })

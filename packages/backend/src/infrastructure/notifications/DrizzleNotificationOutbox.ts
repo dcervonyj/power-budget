@@ -14,7 +14,7 @@ import type {
 import type { Clock, IdGenerator } from '../../domain/shared/ports.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
 import { CLOCK, ID_GENERATOR } from '../system/SystemModule.js';
-import { recordAttemptRows } from './AttemptRows.js';
+import { attemptPrivacyVersion, recordAttemptRows } from './AttemptRows.js';
 import { BullMQNotificationDispatchQueue } from './BullMQNotificationDispatchQueue.js';
 import * as schema from '../../../drizzle/schema.js';
 
@@ -127,6 +127,7 @@ export class DrizzleNotificationOutbox implements NotificationOutbox {
         dedupeKey: notification.dedupeKey,
         payload: notification.payload,
         createdAt: this.clock.now(),
+        privacyVersion: attemptPrivacyVersion(),
       })
       .onConflictDoNothing()
       .returning({ id: schema.notificationsOutbox.id });

@@ -43,6 +43,7 @@ class Turn {
 /** One row-share connection: `lost` flips when the session ends, errors or is killed. */
 class RowShare {
   startedAt = new Date();
+  privacyVersion = 0;
   lost = false;
 
   constructor(readonly client: pg.Client) {}
@@ -181,27 +182,29 @@ export class HouseholdNotifyLock {
    */
   async shareRow<T>(
     householdId: HouseholdId,
-    work: (probe: () => Promise<void>) => Promise<T>,
+    work: (probe: () => Promise<void>, privacyVersion: number) => Promise<T>,
     onLost: (startedAt: Date) => Promise<void>,
   ): Promise<T> {
     this.assertOpen();
     const share = await this.opening(this.openShare(householdId));
     try {
-      const value = await work(() => share.probe());
+      const value = await work(() => share.probe(), share.privacyVersion);
       await share.probe();
       await share.commit();
 
       return value;
     } catch (error) {
       if (await share.isGone()) {
+        // Release the row lock BEFORE the cleanup needs a pooled connection: a toggle that waits
+        // on this lock may hold the only pooled connection (a failed COMMIT leaves the lock live).
+        await this.endShare(share);
         await onLost(share.startedAt);
 
         throw new HouseholdLockLostError();
       }
       throw error;
     } finally {
-      this.shares.delete(share.client);
-      await share.client.end().catch(() => undefined);
+      await this.endShare(share);
     }
   }
 
@@ -233,6 +236,11 @@ export class HouseholdNotifyLock {
     await Promise.all(shares.map((share) => share.end().catch(() => undefined)));
     await pending?.catch(() => undefined);
     await Promise.allSettled([...this.connectingShares]);
+  }
+
+  private async endShare(share: RowShare): Promise<void> {
+    this.shares.delete(share.client);
+    await share.client.end().catch(() => undefined);
   }
 
   private assertOpen(): void {
@@ -390,7 +398,11 @@ export class HouseholdNotifyLock {
       await client.query('BEGIN');
       // A trusted household id handed in by the caller: the lock must see the row whatever the scope.
       await client.query("select set_config('app.rls_bypass', 'on', true)");
-      await client.query('select id from households where id = $1 for share', [householdId]);
+      const row = await client.query<{ version: number }>(
+        'select privacy_version as version from households where id = $1 for share',
+        [householdId],
+      );
+      share.privacyVersion = row.rows[0]?.version ?? 0;
       const now = await client.query<{ startedAt: Date }>('select now() as "startedAt"');
       share.startedAt = now.rows[0]?.startedAt ?? new Date();
 
