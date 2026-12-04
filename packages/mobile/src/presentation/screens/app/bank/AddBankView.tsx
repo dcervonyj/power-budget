@@ -10,6 +10,7 @@ import { SkeletonList } from '../../../glass/overlays/Skeleton.js';
 import { makeStyles, useGlass } from '../../../theme/index.js';
 import { matchingBanks } from './matchingBanks.js';
 import { useBankLabels } from './useBankLabels.js';
+import { BankConsentIntro } from './BankConsentIntro.js';
 import { OutcomeNotice } from './OutcomeNotice.js';
 import type { ConsentOutcome } from '../../../../application/bank/BankConnectionsStore.js';
 
@@ -22,6 +23,8 @@ export interface AddBankViewProps {
   readonly outcomeBankName: string;
   /** Search text to start with (the gallery shows a search without a match). */
   readonly initialSearch?: string;
+  /** Bank whose consent intro to show first (the gallery shows the intro step). */
+  readonly initialPicked?: Bank;
   readonly onPick: (bank: Bank) => void;
   readonly onRetry: () => void;
   readonly onDismissOutcome: () => void;
@@ -58,6 +61,7 @@ export function AddBankView(props: AddBankViewProps): React.JSX.Element {
   const glass = useGlass();
   const labels = useBankLabels();
   const [search, setSearch] = useState(props.initialSearch ?? '');
+  const [picked, setPicked] = useState<Bank | null>(props.initialPicked ?? null);
   // Choices belong to a successful current load: after a failed reload nothing stale is offered.
   const banks = props.status === 'ready' ? matchingBanks(props.banks, search) : [];
   const header = (
@@ -99,6 +103,21 @@ export function AddBankView(props: AddBankViewProps): React.JSX.Element {
     </View>
   );
 
+  if (picked !== null) {
+    return (
+      <BankConsentIntro
+        bank={picked}
+        onContinue={() => {
+          setPicked(null);
+          props.onPick(picked);
+        }}
+        onCancel={() => {
+          setPicked(null);
+        }}
+      />
+    );
+  }
+
   return (
     <FlatList
       contentContainerStyle={styles.page}
@@ -114,7 +133,7 @@ export function AddBankView(props: AddBankViewProps): React.JSX.Element {
             accessibilityState={{ disabled: props.connecting }}
             disabled={props.connecting}
             onPress={() => {
-              props.onPick(item);
+              setPicked(item);
             }}
             style={[styles.row, props.connecting && styles.rowBusy]}
           >

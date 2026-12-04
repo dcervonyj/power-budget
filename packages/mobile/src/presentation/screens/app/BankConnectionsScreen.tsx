@@ -3,6 +3,7 @@ import { observer } from 'mobx-react-lite';
 import { bankConnectionsStore } from '../../../infrastructure/index.js';
 import type { AppStackScreenProps } from '../../navigation/types.js';
 import { BankConnectionsView } from './bank/BankConnectionsView.js';
+import { useNow } from './bank/useNow.js';
 
 /** Bank connections: loads the list and sends Add to the catalogue screen. */
 export function BankConnectionsScreen({
@@ -31,11 +32,13 @@ const BankConnectionsContainer = observer(function BankConnectionsContainer({
     };
   }, []);
 
+  const now = useNow(bankConnectionsStore.connections.map((row) => row.expiresAt));
+
   return (
     <BankConnectionsView
       status={bankConnectionsStore.connectionsStatus}
       connections={bankConnectionsStore.connections}
-      now={new Date()}
+      now={now}
       outcome={bankConnectionsStore.outcome}
       outcomeBankName={bankConnectionsStore.outcomeBankName}
       refreshingIds={bankConnectionsStore.refreshingIds}
