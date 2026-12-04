@@ -503,5 +503,7 @@
   "settings.accounts.description": "Konto osobiste nie wlicza się do wspólnych sum gospodarstwa, wspólnych planów ani e-maili gospodarstwa. Inni członkowie gospodarstwa nigdy nie widzą jego transakcji ani kwot. Zmiana dotyczy wszystkich okresów, przeszłych i przyszłych.",
   "settings.accounts.personal": "{name} ({currency}) to konto osobiste",
   "settings.accounts.empty": "Nie masz jeszcze żadnych kont.",
-  "settings.accounts.loadError": "Nie udało się wczytać Twoich kont."
+  "settings.accounts.loadError": "Nie udało się wczytać Twoich kont.",
+  "legal.privacy.link": "Polityka prywatności",
+  "legal.privacy.back": "Wróć do aplikacji"
 }

@@ -40,6 +40,12 @@ const BankConsentCallbackScreen = lazyChunk(() =>
   })),
 );
 
+const PrivacyPolicyScreen = lazyChunk(() =>
+  import('./screens/legal/PrivacyPolicyScreen.js').then((m) => ({
+    default: m.PrivacyPolicyScreen,
+  })),
+);
+
 // Onboarding screen — lazy loaded
 const OnboardingScreen = lazyChunk(() =>
   import('./screens/onboarding/OnboardingScreen.js').then((m) => ({
@@ -109,6 +115,8 @@ export function App() {
       }
     >
       <Routes>
+        {/* Public, outside every auth guard: linked from sign-in, sign-up and Settings. */}
+        <Route path={ROUTE_PATHS.privacyPolicy} element={<PrivacyPolicyScreen />} />
         <Route element={<AuthLayout />}>
           {/* Public auth routes */}
           <Route path={ROUTE_PATHS.login} element={<LoginScreen />} />

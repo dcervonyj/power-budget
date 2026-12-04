@@ -128,6 +128,9 @@ export function LoginView(props: LoginViewProps): React.JSX.Element {
         <AuthLink to="/register" state={props.linkState}>
           <FormattedMessage id="screen.login.createAccount" defaultMessage="Create account" />
         </AuthLink>
+        <AuthLink to="/privacy">
+          <FormattedMessage id="legal.privacy.link" defaultMessage="Privacy policy" />
+        </AuthLink>
       </AuthLinks>
     </div>
   );

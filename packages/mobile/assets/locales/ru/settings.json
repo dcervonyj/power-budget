@@ -36,5 +36,6 @@
   "settings.security.status.on": "Статус: включено",
   "settings.security.status.off": "Статус: выключено",
   "settings.security.setUp": "Настроить двухфакторную аутентификацию",
-  "settings.security.loadFailed": "Не удалось загрузить статус двухфакторной аутентификации."
+  "settings.security.loadFailed": "Не удалось загрузить статус двухфакторной аутентификации.",
+  "settings.privacyPolicy": "Политика конфиденциальности"
 }
