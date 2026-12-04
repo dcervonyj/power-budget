@@ -11,6 +11,7 @@ export { computePlanActuals, progressBand } from './compute-plan-actuals.js';
 export type { ComputePlanActualsParams } from './compute-plan-actuals.js';
 export {
   convertMoney,
+  tryConvertMoney,
   resolveFxRate,
   FX_PIVOT_CURRENCY,
   UnknownCurrencyPairError,
@@ -26,6 +27,9 @@ export {
   InvalidFxRateError,
 } from './fx-ratio.js';
 export type { FxRatio } from './fx-ratio.js';
+export { fxRateHistory } from './fx-rate-history.js';
+export type { FxRateHistory } from './fx-rate-history.js';
+export { convertOnBookingDate } from './convert-actuals.js';
 export { computeLeftover } from './compute-leftover.js';
 export { planPeriodToDateRange } from './counted-transactions.js';
 export {

@@ -83,6 +83,14 @@ export class DrizzlePlannedItemRepository implements PlannedItemRepository {
           ...(patch.amount !== undefined
             ? { amountMinor: patch.amount.amountMinor, currency: patch.amount.currency }
             : {}),
+          // REQ-003C: a new amount starts a new over-budget episode and leaves its check
+          // pending, in the statement that stores the amount (`before` is locked FOR UPDATE).
+          ...(this.amountChanges(before, patch)
+            ? {
+                overBudgetEpisode: before.overBudgetEpisode + 1,
+                overBudgetEvaluationPending: true,
+              }
+            : {}),
           ...(patch.note !== undefined ? { note: patch.note } : {}),
           ...(patch.matchHint !== undefined ? { matchHint: matchHintToJson(patch.matchHint) } : {}),
           updatedAt: new Date(),
@@ -156,6 +164,13 @@ export class DrizzlePlannedItemRepository implements PlannedItemRepository {
     return and(
       eq(schema.plannedItems.id, id),
       eq(schema.plannedItems.householdId, scope.householdId),
+    );
+  }
+
+  private amountChanges(before: schema.SelectPlannedItem, patch: PlannedItemPatch): boolean {
+    return (
+      patch.amount !== undefined &&
+      (patch.amount.amountMinor !== before.amountMinor || patch.amount.currency !== before.currency)
     );
   }
 

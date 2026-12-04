@@ -57,19 +57,19 @@ export function resolveFxRate(
 /**
  * Converts money to targetCurrency with a FxRateTable snapshot. Exact bigint
  * arithmetic, minor-unit exponents honoured, one final half-to-even rounding.
- * Throws UnknownCurrencyPairError when no rate path is found.
+ * Returns null when no rate path is found.
  */
-export function convertMoney(
+export function tryConvertMoney(
   money: Money,
   targetCurrency: CurrencyCode,
   rates: FxRateTable,
-): Money {
+): Money | null {
   if (money.currency === targetCurrency) {
     return money;
   }
   const rate = resolveFxRate(money.currency, targetCurrency, rates);
   if (rate === null) {
-    throw new UnknownCurrencyPairError(money.currency, targetCurrency);
+    return null;
   }
   const sourceScale = 10n ** BigInt(CURRENCIES[money.currency].minorUnitExponent);
   const targetScale = 10n ** BigInt(CURRENCIES[targetCurrency].minorUnitExponent);
@@ -79,6 +79,20 @@ export function convertMoney(
   );
 
   return { amountMinor, currency: targetCurrency };
+}
+
+/** As tryConvertMoney, but throws UnknownCurrencyPairError when no rate path is found. */
+export function convertMoney(
+  money: Money,
+  targetCurrency: CurrencyCode,
+  rates: FxRateTable,
+): Money {
+  const converted = tryConvertMoney(money, targetCurrency, rates);
+  if (converted === null) {
+    throw new UnknownCurrencyPairError(money.currency, targetCurrency);
+  }
+
+  return converted;
 }
 
 function lookupPair(from: CurrencyCode, to: CurrencyCode, rates: FxRateTable): FxRatio | null {

@@ -46,6 +46,8 @@ function repo(stored: CurrencyCode[] = []): FxRateRepository {
       .fn<FxRateRepository['saveBatch']>()
       .mockImplementation((rows) => Promise.resolve(rows.length)),
     getTable: vi.fn<FxRateRepository['getTable']>(),
+    getLatestOnOrBefore: vi.fn<FxRateRepository['getLatestOnOrBefore']>(),
+    listBetween: vi.fn<FxRateRepository['listBetween']>(),
     getRate: vi.fn<FxRateRepository['getRate']>(),
     listQuoteCurrencies: vi.fn<FxRateRepository['listQuoteCurrencies']>().mockResolvedValue(stored),
   };

@@ -113,6 +113,50 @@ describe('FX rates: repository, ingest and GET /fx-rates against Postgres', () =
       );
     });
 
+    it('getLatestOnOrBefore returns the latest rate per pair however old, never a later one', async () => {
+      await repo.saveBatch([
+        rate('PLN', '4.10', '2025-01-02'),
+        rate('PLN', '4.20', '2025-06-02'),
+        rate('PLN', '4.99', '2026-10-25'),
+        rate('USD', '1.05', '2024-03-04'),
+      ]);
+
+      const table = await repo.getLatestOnOrBefore(IsoDate.of('2026-10-21'));
+
+      expect(new Map([...table].map(([key, value]) => [key, value.rate]))).toEqual(
+        new Map([
+          ['EUR/PLN', '4.2'],
+          ['EUR/USD', '1.05'],
+        ]),
+      );
+    });
+
+    it('getLatestOnOrBefore finds a rate older than 36,500 days before asOf', async () => {
+      await repo.saveBatch([rate('PLN', '3.5', '1900-01-02')]);
+
+      const table = await repo.getLatestOnOrBefore(IsoDate.of('2026-10-21'));
+
+      expect(table.get('EUR/PLN')?.rate).toBe('3.5');
+    });
+
+    it('listBetween returns every stored rate of the range, both ends included', async () => {
+      await repo.saveBatch([
+        rate('PLN', '4.35', '2026-10-15'),
+        rate('PLN', '4.37', '2026-10-16'),
+        rate('USD', '1.1253', '2026-10-16'),
+        rate('PLN', '4.3768', '2026-10-20'),
+        rate('PLN', '4.38', '2026-10-21'),
+      ]);
+
+      const rates = await repo.listBetween(IsoDate.of('2026-10-16'), IsoDate.of('2026-10-20'));
+
+      expect(rates.map((r) => `${r.quoteCurrency} ${r.rateDate} ${r.rate}`).sort()).toEqual([
+        'PLN 2026-10-16 4.37',
+        'PLN 2026-10-20 4.3768',
+        'USD 2026-10-16 1.1253',
+      ]);
+    });
+
     it('lists the quote currencies stored for an exact date', async () => {
       await repo.saveBatch([
         rate('PLN', '4.3768', '2026-10-20'),

@@ -9,6 +9,7 @@ import {
 import type { HouseholdMemberRow } from '../../../../domain/notifications/entities.js';
 import type {
   NotificationRepository,
+  OverBudgetEpisodeRepository,
   OverBudgetThresholdRepository,
 } from '../../../../domain/notifications/ports.js';
 import type { CategoryRepository } from '../../../../domain/categories/ports.js';
@@ -42,6 +43,8 @@ function line(plannedMinor: bigint, actualMinor: bigint): PlannedItemActuals {
     actual: { amountMinor: actualMinor, currency: 'PLN' },
     remaining: { amountMinor: plannedMinor - actualMinor, currency: 'PLN' },
     progressBand: 'ok',
+    unconvertedActual: [],
+    unconvertedPlanned: null,
   };
 }
 
@@ -62,6 +65,7 @@ describe('EvaluateOverBudgetUseCase', () => {
   let actuals: DeepMocked<PlanActualsReader>;
   let notificationRepo: DeepMocked<NotificationRepository>;
   let thresholdRepo: DeepMocked<OverBudgetThresholdRepository>;
+  let episodes: DeepMocked<OverBudgetEpisodeRepository>;
   let detector: DeepMocked<OverBudgetDetectorUseCase>;
   let logError: ReturnType<typeof vi.fn<(message: string) => void>>;
   let useCase: EvaluateOverBudgetUseCase;
@@ -84,6 +88,8 @@ describe('EvaluateOverBudgetUseCase', () => {
     ]);
     thresholdRepo = createMock<OverBudgetThresholdRepository>();
     thresholdRepo.find.mockResolvedValue([80, 100]);
+    episodes = createMock<OverBudgetEpisodeRepository>();
+    episodes.listByPlan.mockResolvedValue([{ plannedItemId: ITEM, episode: 0, pending: false }]);
     detector = createMock<OverBudgetDetectorUseCase>();
     logError = vi.fn<(message: string) => void>();
     useCase = new EvaluateOverBudgetUseCase(
@@ -93,6 +99,7 @@ describe('EvaluateOverBudgetUseCase', () => {
       categories,
       notificationRepo,
       thresholdRepo,
+      episodes,
       detector,
       new FixedClock('2026-10-21T10:00:00Z'),
       logError,
@@ -161,6 +168,61 @@ describe('EvaluateOverBudgetUseCase', () => {
     expect(levels.filter((level) => level === 60)).toHaveLength(2);
   });
 
+  it('REQ-003C: queues with the amount episode and clears the pending mark for the episode it read', async () => {
+    episodes.listByPlan.mockResolvedValue([{ plannedItemId: ITEM, episode: 3, pending: true }]);
+    spend(100_00n, 80_00n);
+
+    await useCase.evaluatePlan({ planId: PLAN, householdId: HH });
+
+    expect(detector.execute).toHaveBeenCalledTimes(2);
+    expect(detector.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ threshold: 80, plannedItemId: ITEM, episode: 3 }),
+    );
+    expect(episodes.listByPlan).toHaveBeenCalledWith(PLAN, { householdId: HH });
+    expect(episodes.markEvaluated.mock.calls).toEqual([[ITEM, 3, { householdId: HH }]]);
+  });
+
+  it('REQ-003C: clears the pending mark of a changed amount that is under every threshold', async () => {
+    episodes.listByPlan.mockResolvedValue([{ plannedItemId: ITEM, episode: 1, pending: true }]);
+    spend(100_00n, 10_00n);
+
+    await useCase.evaluatePlan({ planId: PLAN, householdId: HH });
+
+    expect(detector.execute).not.toHaveBeenCalled();
+    expect(episodes.markEvaluated.mock.calls).toEqual([[ITEM, 1, { householdId: HH }]]);
+  });
+
+  it('REQ-003C: leaves an item whose amount changed while the actuals were read: nothing queued, mark kept', async () => {
+    episodes.listByPlan
+      .mockResolvedValueOnce([{ plannedItemId: ITEM, episode: 1, pending: false }])
+      .mockResolvedValueOnce([{ plannedItemId: ITEM, episode: 2, pending: true }]);
+    spend(100_00n, 100_00n);
+
+    await useCase.evaluatePlan({ planId: PLAN, householdId: HH });
+
+    expect(detector.execute).not.toHaveBeenCalled();
+    expect(episodes.markEvaluated).not.toHaveBeenCalled();
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it('REQ-003C: keeps the pending mark when queueing fails, and does not touch a mark that is not set', async () => {
+    episodes.listByPlan.mockResolvedValue([{ plannedItemId: ITEM, episode: 1, pending: true }]);
+    spend(100_00n, 100_00n);
+    detector.execute.mockRejectedValue(new Error('outbox down'));
+
+    await useCase.evaluatePlan({ planId: PLAN, householdId: HH });
+
+    expect(episodes.markEvaluated).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledWith(`Over-budget check of plan ${PLAN} failed: outbox down`);
+
+    detector.execute.mockReset();
+    episodes.listByPlan.mockResolvedValue([{ plannedItemId: ITEM, episode: 1, pending: false }]);
+    await useCase.evaluatePlan({ planId: PLAN, householdId: HH });
+
+    expect(detector.execute).toHaveBeenCalledTimes(4);
+    expect(episodes.markEvaluated).not.toHaveBeenCalled();
+  });
+
   it('queues nothing when the household has no thresholds', async () => {
     thresholdRepo.find.mockResolvedValue([]);
     spend(100_00n, 500_00n);
@@ -181,6 +243,7 @@ describe('EvaluateOverBudgetUseCase', () => {
       planId: PLAN,
       plannedItemId: ITEM,
       threshold: 80,
+      episode: 0,
       categoryName: 'Groceries',
       planName: 'October',
       actualAmountFormatted: '85.50',

@@ -1,5 +1,6 @@
 import { Inject } from '@nestjs/common';
 import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { uuidv7 } from 'uuidv7';
 import { FxRateId, IsoDate, IsoDateTime, isSupportedCurrency } from '@power-budget/core';
@@ -50,24 +51,30 @@ export class DrizzleFxRateRepository implements FxRateRepository {
     const oldest = new Date(Date.parse(`${asOf}T00:00:00.000Z`) - maxAgeDays * ONE_DAY_MS)
       .toISOString()
       .slice(0, 10);
+
+    return this.latestPerPair(
+      and(lte(schema.fxRates.rateOnDate, asOf), gte(schema.fxRates.rateOnDate, oldest)),
+    );
+  }
+
+  async getLatestOnOrBefore(asOf: IsoDate): Promise<FxRateTable> {
+    return this.latestPerPair(lte(schema.fxRates.rateOnDate, asOf));
+  }
+
+  async listBetween(from: IsoDate, to: IsoDate): Promise<FxRate[]> {
     const rows = await this.db
-      .selectDistinctOn([schema.fxRates.base, schema.fxRates.quote])
+      .select()
       .from(schema.fxRates)
-      .where(and(lte(schema.fxRates.rateOnDate, asOf), gte(schema.fxRates.rateOnDate, oldest)))
-      .orderBy(
-        asc(schema.fxRates.base),
-        asc(schema.fxRates.quote),
-        desc(schema.fxRates.rateOnDate),
-      );
-    const table = new Map<string, FxRate>();
+      .where(and(gte(schema.fxRates.rateOnDate, from), lte(schema.fxRates.rateOnDate, to)));
+    const rates: FxRate[] = [];
     for (const row of rows) {
       const rate = this.toEntity(row);
       if (rate !== null) {
-        table.set(`${rate.baseCurrency}/${rate.quoteCurrency}`, rate);
+        rates.push(rate);
       }
     }
 
-    return table;
+    return rates;
   }
 
   async getRate(base: CurrencyCode, quote: CurrencyCode, date: IsoDate): Promise<FxRate | null> {
@@ -123,5 +130,26 @@ export class DrizzleFxRateRepository implements FxRateRepository {
   /** numeric(24, 10) comes back padded ("4.3768000000"); drop the padding only. */
   private normaliseDecimal(value: string): string {
     return value.includes('.') ? value.replace(/\.?0+$/, '') : value;
+  }
+
+  private async latestPerPair(where: SQL | undefined): Promise<FxRateTable> {
+    const rows = await this.db
+      .selectDistinctOn([schema.fxRates.base, schema.fxRates.quote])
+      .from(schema.fxRates)
+      .where(where)
+      .orderBy(
+        asc(schema.fxRates.base),
+        asc(schema.fxRates.quote),
+        desc(schema.fxRates.rateOnDate),
+      );
+    const table = new Map<string, FxRate>();
+    for (const row of rows) {
+      const rate = this.toEntity(row);
+      if (rate !== null) {
+        table.set(`${rate.baseCurrency}/${rate.quoteCurrency}`, rate);
+      }
+    }
+
+    return table;
   }
 }

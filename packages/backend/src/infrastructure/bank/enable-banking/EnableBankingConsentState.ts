@@ -3,6 +3,9 @@ import type { BankConnectionId } from '@power-budget/core';
 
 const LABEL = 'power-budget:eb-consent-state:v1';
 const NONCE_BYTES = 16;
+const MOBILE_NONCE_PREFIX = 'm~';
+
+export type ConsentClient = 'web' | 'mobile';
 
 /**
  * The `state` of an Enable Banking consent: `<connectionId>.<nonce>.<mac>`. The MAC is an
@@ -16,10 +19,18 @@ export class EnableBankingConsentState {
     }
   }
 
+  /**
+   * `client` is the app that started the consent. A mobile consent gets a nonce that starts with
+   * `m~` (`~` is outside the base64url alphabet, so a web nonce never does). The nonce is under
+   * the MAC, so the marker cannot be changed; the callback page reads it only to pick where to
+   * send the user back to, never to grant anything.
+   */
   issue(
     connectionId: BankConnectionId,
-    nonce = randomBytes(NONCE_BYTES).toString('base64url'),
+    client: ConsentClient = 'web',
+    random = randomBytes(NONCE_BYTES).toString('base64url'),
   ): string {
+    const nonce = client === 'mobile' ? `${MOBILE_NONCE_PREFIX}${random}` : random;
     const body = `${connectionId}.${nonce}`;
 
     return `${body}.${this.mac(body)}`;

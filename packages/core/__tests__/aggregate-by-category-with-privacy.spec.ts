@@ -4,7 +4,9 @@ import type { AggregateByCategoryParams } from '../src/logic/aggregate-by-catego
 import type { Category } from '../src/domain/categories/entities.js';
 import type { CategoryPrivacyLevel } from '../src/domain/categories/enums.js';
 import type { Transaction, Transfer } from '../src/domain/transactions/entities.js';
-import type { FxRate, FxRateTable } from '../src/domain/currency/entities.js';
+import type { FxRate } from '../src/domain/currency/entities.js';
+import { fxRateHistory } from '../src/logic/fx-rate-history.js';
+import type { FxRateHistory } from '../src/logic/fx-rate-history.js';
 import type { CategoryId } from '../src/domain/categories/ids.js';
 import type { TransactionId } from '../src/domain/transactions/ids.js';
 import type { UserId } from '../src/domain/auth/ids.js';
@@ -55,18 +57,21 @@ function makeTx(
   };
 }
 
-function eurPln(rate: string): FxRateTable {
-  const fx: FxRate = {
-    id: id('fx-1'),
+function eurPlnRate(rate: string, rateDate: string): FxRate {
+  return {
+    id: id(`fx-${rateDate}`),
     baseCurrency: 'EUR',
     quoteCurrency: 'PLN',
     rate,
-    rateDate: id('2024-01-31'),
+    rateDate: id(rateDate),
     source: 'ecb',
-    fetchedAt: id('2024-01-31T16:00:00Z'),
+    fetchedAt: id(`${rateDate}T16:00:00Z`),
   };
+}
 
-  return new Map([['EUR/PLN', fx]]);
+/** One EUR/PLN rate published on the day the test transactions are booked. */
+function eurPln(rate: string): FxRateHistory {
+  return fxRateHistory([eurPlnRate(rate, '2024-01-15')]);
 }
 
 /** Every transaction is mapped to cat-1 and owned by `owners[txId]` (default: the viewer). */
@@ -89,7 +94,7 @@ function aggregate(
     transfers: [],
     period: { start: id('2024-01-01'), end: id('2024-01-31') },
     baseCurrency: 'PLN',
-    fxTable: new Map(),
+    fxHistory: fxRateHistory([]),
     ...rest,
   });
 }
@@ -163,7 +168,7 @@ describe('aggregateByCategoryWithPrivacy', () => {
         transfers: [],
         period: { start: id('2024-01-01'), end: id('2024-01-31') },
         baseCurrency: 'PLN',
-        fxTable: new Map(),
+        fxHistory: fxRateHistory([]),
       })[0]!;
 
       expect(agg.transactionCount).toBe(0);
@@ -187,13 +192,45 @@ describe('aggregateByCategoryWithPrivacy', () => {
 
     it('converts mixed currencies into the base currency instead of throwing', () => {
       const eur = makeTx('tx-eur', -1000n, { currency: 'EUR' });
-      const agg = aggregate([own, eur], { fxTable: eurPln('4.25') })[0]!;
+      const agg = aggregate([own, eur], { fxHistory: eurPln('4.25') })[0]!;
 
       expect(agg.totalAmount).toEqual({ amountMinor: 4750n, currency: 'PLN' });
-      expect(agg.transactions?.map((t) => t.amount)).toEqual([
-        { amountMinor: -500n, currency: 'PLN' },
-        { amountMinor: -4250n, currency: 'PLN' },
+      expect(agg.unconverted).toEqual([]);
+      expect(agg.transactions?.map((t) => [t.amount, t.unconverted])).toEqual([
+        [{ amountMinor: -500n, currency: 'PLN' }, false],
+        [{ amountMinor: -4250n, currency: 'PLN' }, false],
       ]);
+    });
+
+    it('converts each transaction at the rate of its own booking date', () => {
+      const early = makeTx('tx-early', -1000n, { currency: 'EUR', bookedAt: id('2024-01-10') });
+      const late = makeTx('tx-late', -1000n, { currency: 'EUR', bookedAt: id('2024-01-20') });
+      const fxHistory = fxRateHistory([
+        eurPlnRate('4.00', '2024-01-10'),
+        eurPlnRate('4.50', '2024-01-19'),
+      ]);
+
+      expect(aggregate([early, late], { fxHistory })[0]!.totalAmount.amountMinor).toBe(8500n);
+    });
+
+    it('keeps a transaction with no rate out of the total and marks it unconverted', () => {
+      const usd = makeTx('tx-usd', -700n, { currency: 'USD' });
+      const agg = aggregate([own, usd], { fxHistory: eurPln('4.25') })[0]!;
+
+      expect(agg.totalAmount).toEqual({ amountMinor: 500n, currency: 'PLN' });
+      expect(agg.unconverted).toEqual([{ amountMinor: 700n, currency: 'USD' }]);
+      expect(agg.transactionCount).toBe(2);
+      expect(agg.transactions?.map((t) => [t.amount, t.unconverted])).toEqual([
+        [{ amountMinor: -500n, currency: 'PLN' }, false],
+        [{ amountMinor: -700n, currency: 'USD' }, true],
+      ]);
+    });
+
+    it('rounds the category total once from the exact sum', () => {
+      const txs = ['a', 'b', 'c'].map((name) => makeTx(`tx-${name}`, -1n, { currency: 'EUR' }));
+
+      // 3 x 4.335 = 13.005 -> 13; rounding each transaction first would give 12.
+      expect(aggregate(txs, { fxHistory: eurPln('4.335') })[0]!.totalAmount.amountMinor).toBe(13n);
     });
 
     it('uses the base currency for an empty category', () => {
@@ -244,7 +281,7 @@ describe('aggregateByCategoryWithPrivacy', () => {
       transfers: [],
       period: { start: id('2024-01-01'), end: id('2024-01-31') },
       baseCurrency: 'PLN',
-      fxTable: new Map(),
+      fxHistory: fxRateHistory([]),
     });
 
     expect(result.map((a) => [a.categoryId, a.totalAmount.amountMinor])).toEqual([

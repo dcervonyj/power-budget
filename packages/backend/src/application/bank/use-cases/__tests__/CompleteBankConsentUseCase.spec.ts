@@ -70,6 +70,7 @@ describe('CompleteBankConsentUseCase', () => {
     connectionRepo = createMock<BankConnectionRepository>();
     connectionRepo.findById.mockImplementation(findScoped);
     connectionRepo.findActiveByUserAndBank.mockResolvedValue(null);
+    connectionRepo.consumeConsentRef.mockResolvedValue(true);
     connector = createMock<BankConnector>();
     connector.completeConsent.mockResolvedValue({ consentToken: MALLORY_TOKEN, expiresAt: null });
     const registry = createMock<BankConnectorRegistry>();
@@ -89,6 +90,7 @@ describe('CompleteBankConsentUseCase', () => {
     expect(connector.completeConsent).toHaveBeenCalledWith({
       externalConsentRef: 'wise-mallory-ref',
       callbackPayload: { apiToken: 'mallory-token' },
+      bankId: 'wise',
     });
     expect(connectionRepo.updateConsent).toHaveBeenCalledWith(MALLORY_CONN, MALLORY_TOKEN, null, {
       householdId: MALLORY_HOUSEHOLD,
@@ -148,6 +150,93 @@ describe('CompleteBankConsentUseCase', () => {
     expect(connectionRepo.markActive).toHaveBeenCalledWith(MALLORY_CONN, {
       householdId: MALLORY_HOUSEHOLD,
     });
+  });
+
+  it('refuses an Enable Banking state that another callback already consumed', async () => {
+    connections = [
+      makeConnection({
+        id: MALLORY_CONN,
+        householdId: MALLORY_HOUSEHOLD,
+        userId: MALLORY,
+        provider: 'enable_banking',
+        externalConsentRef: 'eb-state',
+      }),
+    ];
+    connectionRepo.consumeConsentRef.mockResolvedValue(false);
+
+    await expect(
+      useCase.execute({
+        connectionId: MALLORY_CONN,
+        userId: MALLORY,
+        householdId: MALLORY_HOUSEHOLD,
+        callbackPayload: { code: 'c', state: 'eb-state' },
+      }),
+    ).rejects.toBeInstanceOf(BankConsentNotFoundError);
+    expect(connectionRepo.consumeConsentRef).toHaveBeenCalledWith(MALLORY_CONN, 'eb-state', {
+      householdId: MALLORY_HOUSEHOLD,
+    });
+    expect(connector.completeConsent).not.toHaveBeenCalled();
+  });
+
+  it('keeps the state consumed when the code exchange fails, so it cannot be tried again', async () => {
+    connections = [
+      makeConnection({
+        id: MALLORY_CONN,
+        householdId: MALLORY_HOUSEHOLD,
+        userId: MALLORY,
+        provider: 'enable_banking',
+        externalConsentRef: 'eb-state',
+      }),
+    ];
+    connector.completeConsent.mockRejectedValue(new Error('exchange failed'));
+
+    await expect(
+      useCase.execute({
+        connectionId: MALLORY_CONN,
+        userId: MALLORY,
+        householdId: MALLORY_HOUSEHOLD,
+        callbackPayload: { code: 'c', state: 'eb-state' },
+      }),
+    ).rejects.toThrow('exchange failed');
+    expect(connectionRepo.consumeConsentRef).toHaveBeenCalledTimes(1);
+    expect(connectionRepo.markActive).not.toHaveBeenCalled();
+
+    // The state is gone: the store refuses the retry and no second exchange happens.
+    connectionRepo.consumeConsentRef.mockResolvedValue(false);
+    await expect(
+      useCase.execute({
+        connectionId: MALLORY_CONN,
+        userId: MALLORY,
+        householdId: MALLORY_HOUSEHOLD,
+        callbackPayload: { code: 'c2', state: 'eb-state' },
+      }),
+    ).rejects.toBeInstanceOf(BankConsentNotFoundError);
+    expect(connector.completeConsent).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses to replay the state of an Enable Banking connection that is already active', async () => {
+    connections = [
+      makeConnection({
+        id: MALLORY_CONN,
+        householdId: MALLORY_HOUSEHOLD,
+        userId: MALLORY,
+        provider: 'enable_banking',
+        externalConsentRef: 'eb-state',
+        encryptedConsent: MALLORY_TOKEN,
+        status: 'active',
+      }),
+    ];
+
+    await expect(
+      useCase.execute({
+        connectionId: MALLORY_CONN,
+        userId: MALLORY,
+        householdId: MALLORY_HOUSEHOLD,
+        callbackPayload: { code: 'another-code', state: 'eb-state' },
+      }),
+    ).rejects.toBeInstanceOf(BankConsentNotFoundError);
+    expect(connector.completeConsent).not.toHaveBeenCalled();
+    expect(connectionRepo.updateConsent).not.toHaveBeenCalled();
   });
 
   it("refuses to complete another household's connection", async () => {

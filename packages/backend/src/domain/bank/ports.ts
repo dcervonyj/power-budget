@@ -35,11 +35,15 @@ export interface BankConnector {
     userId: UserId;
     bankId: BankId;
     redirectUri: string;
+    /** The app that starts the consent; a provider may carry it through its callback state. */
+    client?: 'web' | 'mobile';
     historyDays: number;
   }): Promise<{ consentUrl: string; externalConsentRef: string }>;
   completeConsent(input: {
     externalConsentRef: string;
     callbackPayload: Record<string, string>;
+    /** The bank the pending connection was started for; a connector may check the session against it. */
+    bankId?: BankId;
   }): Promise<{ consentToken: EncryptedString; expiresAt: Date | null }>;
   /** `psu`: the present user's context when the call is attended (some banks require PSU headers). */
   listAccounts(
@@ -154,6 +158,16 @@ export interface BankConnectionRepository {
     scope: HouseholdScope,
   ): Promise<void>;
   markActive(id: BankConnectionId, scope: HouseholdScope): Promise<void>;
+  /**
+   * Atomically takes the pending connection's consent reference (clears it) when it still equals
+   * `expectedRef`. True for exactly one caller: a state is consumed once, concurrent or later
+   * callbacks of the same state get false.
+   */
+  consumeConsentRef(
+    id: BankConnectionId,
+    expectedRef: string,
+    scope: HouseholdScope,
+  ): Promise<boolean>;
   /** Marks the connection `disconnected` and drops the stored consent, so nothing can sync it. */
   markDisconnected(id: BankConnectionId, at: Date, scope: HouseholdScope): Promise<void>;
   /** The consent ended at the bank (expired, revoked, closed): nothing syncs until the owner consents again. */

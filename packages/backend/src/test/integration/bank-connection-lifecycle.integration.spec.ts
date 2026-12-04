@@ -151,6 +151,49 @@ describe('bank connection lifecycle (CLN-038, real app)', () => {
     expect(rows[0]?.provider).toBe('enable_banking');
   });
 
+  it('exchanges exactly one code for a state, however many callbacks carry it (BNK-005B)', async () => {
+    const exchanged: string[] = [];
+    class CountingConnector extends InMemoryBankConnector {
+      override async completeConsent(input: {
+        externalConsentRef: string;
+        callbackPayload: Record<string, string>;
+      }) {
+        exchanged.push(input.callbackPayload.code ?? '');
+
+        return super.completeConsent(input);
+      }
+    }
+    app
+      .get(InMemoryBankConnectorRegistry, { strict: false })
+      .register(new CountingConnector('enable_banking'));
+    const owner = await registerOwner('replay@example.com');
+    const started = await app.inject({
+      method: 'POST',
+      url: '/bank-connections',
+      headers: owner.auth,
+      payload: {
+        provider: 'enable_banking',
+        bankId: 'PL:PKO Bank Polski',
+        redirectUri: REDIRECT_URI,
+      },
+    });
+    const { connectionId } = started.json<{ connectionId: string }>();
+    const callback = (code: string) =>
+      app.inject({
+        method: 'GET',
+        url: `/bank-connections/${connectionId}/complete?code=${code}&state=s`,
+        headers: owner.auth,
+      });
+
+    const concurrent = await Promise.all([callback('code-a'), callback('code-b')]);
+    const replay = await callback('code-c');
+
+    expect(concurrent.map((r) => r.statusCode).sort()).toEqual([200, 404]);
+    expect(replay.statusCode).toBe(404);
+    expect(exchanged).toHaveLength(1);
+    expect((await connectionRow(connectionId)).external_consent_ref).toBeNull();
+  });
+
   it('rejects an unknown provider with 400 (BNK-005)', async () => {
     const owner = await registerOwner('bad-provider@example.com');
 
@@ -285,6 +328,20 @@ describe('bank connection lifecycle (CLN-038, real app)', () => {
 
       return id;
     }
+
+    it('consumes a pending consent reference for exactly one of two concurrent callers', async () => {
+      const id = await seedConnection('pending', null);
+      const scope = { householdId: owner.householdId };
+
+      const results = await Promise.all([
+        repo.consumeConsentRef(id, `ref-${id}`, scope),
+        repo.consumeConsentRef(id, `ref-${id}`, scope),
+      ]);
+
+      expect(results.filter(Boolean)).toHaveLength(1);
+      expect((await connectionRow(id)).external_consent_ref).toBeNull();
+      expect(await repo.consumeConsentRef(id, `ref-${id}`, scope)).toBe(false);
+    });
 
     it('schedules only active connections that hold a consent', async () => {
       const synced = await seedConnection('active', 'enc-token');

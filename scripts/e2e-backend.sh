@@ -27,6 +27,10 @@ export START_WORKER=true
 export BANK_MOCK_ENABLED=true
 export RESEND_API_KEY=re_e2e_fake_key
 export RESEND_BASE_URL="${E2E_FAKE_RESEND_URL:-http://localhost:3901}"
+# Google sign-in on, with the signing keys served by the fake (e2e/support/fake-google.mjs):
+# the e2e suite signs in with an ID token it signs itself (SEC-001).
+export GOOGLE_OAUTH_CLIENT_ID="${E2E_GOOGLE_CLIENT_ID:-000000000000-e2e.apps.googleusercontent.com}"
+export GOOGLE_JWKS_URL="${E2E_FAKE_GOOGLE_URL:-http://localhost:3902}/jwks"
 # Fixture calls spread over client addresses (X-Forwarded-For) so the per-IP auth
 # rate limit does not trip on one machine; see e2e/support/api.ts.
 export TRUST_PROXY=true

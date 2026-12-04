@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../support/cspTest.js';
 import { BackendApi, signInWithTokens, uniqueEmail } from '../../support/api.js';
 import { FULL_STACK } from '../../support/stack.js';
 import { escapesOfDialogTrap, walkTabOrder } from '../support/keyboard.js';

@@ -1,20 +1,71 @@
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { FormattedMessage } from 'react-intl';
+import React, { useEffect } from 'react';
+import { observer } from 'mobx-react-lite';
+import type { Bank } from '../../../application/bank/BankConnectionsStore.js';
+import { bankConnectionsStore } from '../../../infrastructure/index.js';
+import type { AppStackScreenProps } from '../../navigation/types.js';
+import { AddBankView } from './bank/AddBankView.js';
 
-export function AddBankConnectionScreen(): React.JSX.Element {
+/** Add a bank: the catalogue, then the consent in the system browser; back to the list when done. */
+export function AddBankConnectionScreen({
+  navigation,
+}: AppStackScreenProps<'AddBankConnection'>): React.JSX.Element {
   return (
-    <View style={styles.container}>
-      <Text>
-        <FormattedMessage
-          id="screen.addBankConnection.title"
-          defaultMessage="Add Bank Connection"
-        />
-      </Text>
-    </View>
+    <AddBankContainer
+      onConnected={() => {
+        navigation.navigate('BankConnections');
+      }}
+    />
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+const AddBankContainer = observer(function AddBankContainer({
+  onConnected,
+}: {
+  readonly onConnected: () => void;
+}): React.JSX.Element {
+  useEffect(() => {
+    bankConnectionsStore.dismissOutcome();
+    void bankConnectionsStore.loadCatalogue();
+  }, []);
+
+  async function pick(bank: Bank): Promise<void> {
+    await bankConnectionsStore.connect(bank);
+    if (bankConnectionsStore.outcome === 'ok') {
+      onConnected();
+    }
+  }
+
+  async function retry(): Promise<void> {
+    await bankConnectionsStore.retryConsent();
+    if (bankConnectionsStore.outcome === 'ok') {
+      onConnected();
+    }
+  }
+
+  return (
+    <AddBankView
+      status={bankConnectionsStore.catalogueStatus}
+      banks={bankConnectionsStore.catalogue}
+      connecting={bankConnectionsStore.connecting}
+      completing={bankConnectionsStore.completing}
+      outcome={bankConnectionsStore.outcome}
+      outcomeBankName={bankConnectionsStore.outcomeBankName}
+      onPick={(bank) => {
+        void pick(bank);
+      }}
+      onRetry={() => {
+        void bankConnectionsStore.loadCatalogue();
+      }}
+      onRetryConsent={
+        bankConnectionsStore.lastBank === null
+          ? undefined
+          : () => {
+              void retry();
+            }
+      }
+      onDismissOutcome={() => {
+        bankConnectionsStore.dismissOutcome();
+      }}
+    />
+  );
 });

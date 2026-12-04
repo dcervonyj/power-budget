@@ -1,5 +1,5 @@
 {
-  "id": "25469267-fa4a-4ac6-8c8a-51f736eee773",
+  "id": "95dff7b1-f414-4984-a515-253d07a071b5",
   "prevId": "3f427b9c-5445-459e-8fa9-c6a425e006a7",
   "version": "7",
   "dialect": "postgresql",
@@ -321,13 +321,6 @@
           "type": "varchar(255)",
           "primaryKey": false,
           "notNull": true
-        },
-        "is_personal": {
-          "name": "is_personal",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "iban": {
           "name": "iban",
@@ -2650,6 +2643,20 @@
           "primaryKey": false,
           "notNull": false
         },
+        "over_budget_episode": {
+          "name": "over_budget_episode",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "over_budget_evaluation_pending": {
+          "name": "over_budget_evaluation_pending",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2692,6 +2699,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "planned_items_over_budget_pending_idx": {
+          "name": "planned_items_over_budget_pending_idx",
+          "columns": [
+            {
+              "expression": "plan_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"planned_items\".\"over_budget_evaluation_pending\"",
           "concurrently": false,
           "method": "btree",
           "with": {}

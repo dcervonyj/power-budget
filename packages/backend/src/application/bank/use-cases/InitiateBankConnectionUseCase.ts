@@ -15,6 +15,7 @@ export interface InitiateBankConnectionInput {
   readonly provider: BankProvider;
   readonly bankId: BankId;
   readonly redirectUri: string;
+  readonly client?: 'web' | 'mobile';
 }
 
 export interface InitiateBankConnectionOutput {
@@ -52,6 +53,7 @@ export class InitiateBankConnectionUseCase {
       userId: input.userId,
       bankId: input.bankId,
       redirectUri: input.redirectUri,
+      client: input.client,
       historyDays: 90,
     });
 

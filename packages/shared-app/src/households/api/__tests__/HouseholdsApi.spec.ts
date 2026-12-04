@@ -33,6 +33,7 @@ const dashboard: HouseholdDashboardResponseDto = {
       totalAmountMinor: '150000',
       currency: 'PLN',
       transactionCount: 3,
+      unconverted: [],
     },
   ],
 };

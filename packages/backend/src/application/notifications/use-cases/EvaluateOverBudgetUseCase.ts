@@ -8,6 +8,8 @@ import {
 import { type HouseholdMemberRow } from '../../../domain/notifications/entities.js';
 import type {
   NotificationRepository,
+  OverBudgetEpisode,
+  OverBudgetEpisodeRepository,
   OverBudgetEvaluator,
   OverBudgetThresholdRepository,
 } from '../../../domain/notifications/ports.js';
@@ -26,6 +28,12 @@ import type { OverBudgetDetectorUseCase } from './OverBudgetDetectorUseCase.js';
  * amount edited). Each expense item queues every threshold of the household
  * (default 80 % and 100 %) it has reached; the outbox dedupe key keeps repeats out.
  * Household plans notify every member, personal plans their owner.
+ *
+ * REQ-003C: the dedupe key also holds the item's amount episode, so a changed planned amount
+ * sends the levels it has reached once more. The episode is read before and after the
+ * actuals: an item whose amount changed in between is skipped (its change left a pending
+ * mark, so it is checked again), which keeps an old amount from going out under the new
+ * episode and the new amount from going out twice.
  */
 export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
   constructor(
@@ -35,6 +43,7 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     private readonly categories: CategoryRepository,
     private readonly notificationRepo: NotificationRepository,
     private readonly thresholdRepo: OverBudgetThresholdRepository,
+    private readonly episodes: OverBudgetEpisodeRepository,
     private readonly detector: OverBudgetDetectorUseCase,
     private readonly clock: Clock,
     private readonly logError: (message: string) => void,
@@ -157,18 +166,53 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     thresholds: readonly number[],
     recipients: readonly HouseholdMemberRow[],
   ): Promise<void> {
+    const scope = { householdId: plan.householdId };
+    const before = await this.episodes.listByPlan(plan.id, scope);
     const view = await this.actuals.read(plan, this.clock.now());
+    const settled = this.settledOf(before, await this.episodes.listByPlan(plan.id, scope));
+    // An edit can still land after the second episode read. The detector passes the episode
+    // to the outbox, which writes a row only while the item still has it and holds a lock
+    // an edit waits for: an older amount is never queued after a newer one was checked.
     for (const line of view.expenseLines) {
+      const episode = settled.get(line.plannedItemId);
+      if (episode === undefined) {
+        continue;
+      }
       for (const threshold of this.thresholdsOf(line, thresholds)) {
-        await this.notify(plan, line, threshold, recipients);
+        await this.notify(plan, line, threshold, episode.episode, recipients);
       }
     }
+    for (const episode of settled.values()) {
+      if (episode.pending) {
+        await this.episodes.markEvaluated(episode.plannedItemId, episode.episode, scope);
+      }
+    }
+  }
+
+  /** The items whose amount episode was the same before and after the actuals were read. */
+  private settledOf(
+    before: readonly OverBudgetEpisode[],
+    after: readonly OverBudgetEpisode[],
+  ): Map<PlannedItemId, OverBudgetEpisode> {
+    const earlier = new Map<PlannedItemId, number>();
+    for (const item of before) {
+      earlier.set(item.plannedItemId, item.episode);
+    }
+    const settled = new Map<PlannedItemId, OverBudgetEpisode>();
+    for (const item of after) {
+      if (earlier.get(item.plannedItemId) === item.episode) {
+        settled.set(item.plannedItemId, item);
+      }
+    }
+
+    return settled;
   }
 
   private async notify(
     plan: Plan,
     line: PlannedItemActuals,
     threshold: number,
+    episode: number,
     recipients: readonly HouseholdMemberRow[],
   ): Promise<void> {
     const category = await this.categories.findById(line.categoryId, {
@@ -181,6 +225,7 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
         planId: plan.id,
         plannedItemId: line.plannedItemId,
         threshold,
+        episode,
         categoryName: category?.name ?? '',
         planName: plan.name,
         actualAmountFormatted: formatMoneyInput(line.actual.amountMinor, line.actual.currency),

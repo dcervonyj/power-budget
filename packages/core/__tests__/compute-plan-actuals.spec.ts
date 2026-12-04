@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computePlanActuals, progressBand } from '../src/logic/compute-plan-actuals.js';
-import { UnknownCurrencyPairError } from '../src/logic/convert-money.js';
+import { fxRateHistory } from '../src/logic/fx-rate-history.js';
 import type { Plan, PlannedItem } from '../src/domain/plans/entities.js';
 import type { Transaction, Mapping, Transfer } from '../src/domain/transactions/entities.js';
 import type { FxRateTable, FxRate } from '../src/domain/currency/entities.js';
@@ -92,6 +92,27 @@ function makeEurPlnTable(): FxRateTable {
   return m;
 }
 
+const emptyFxHistory = fxRateHistory([]);
+
+function fxRate(pair: string, rate: string, rateDate: string): FxRate {
+  const [baseCurrency, quoteCurrency] = pair.split('/') as ['EUR', 'PLN'];
+
+  return {
+    id: id(`fx-${pair}-${rateDate}`),
+    baseCurrency,
+    quoteCurrency,
+    rate,
+    rateDate: id(rateDate),
+    source: 'ecb',
+    fetchedAt: id(`${rateDate}T16:30:00Z`),
+  };
+}
+
+/** EUR/PLN = 4.25, published on the day the test transactions are booked. */
+function eurPlnHistory(): ReturnType<typeof fxRateHistory> {
+  return fxRateHistory([fxRate('EUR/PLN', '4.25', '2024-01-15')]);
+}
+
 describe('computePlanActuals', () => {
   it('returns empty view for plan with no items or transactions', () => {
     const result = computePlanActuals({
@@ -101,6 +122,7 @@ describe('computePlanActuals', () => {
       mappings: [],
       transfers: [],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     expect(result.planId).toBe('plan-1');
@@ -124,6 +146,7 @@ describe('computePlanActuals', () => {
       mappings: [makeMapping('tx-1', 'item-1')],
       transfers: [],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     expect(result.expenseLines).toHaveLength(1);
@@ -144,6 +167,7 @@ describe('computePlanActuals', () => {
       mappings: [makeMapping('tx-1', 'item-1')],
       transfers: [],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     const line = result.expenseLines[0]!;
@@ -160,6 +184,7 @@ describe('computePlanActuals', () => {
       mappings: [makeMapping('tx-1', 'item-1')],
       transfers: [],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     expect(result.expenseLines[0]!.progressBand).toBe('ok');
@@ -174,6 +199,7 @@ describe('computePlanActuals', () => {
       mappings: [makeMapping('tx-1', 'item-1')],
       transfers: [],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     expect(result.expenseLines[0]!.actual.amountMinor).toBe(0n);
@@ -196,6 +222,7 @@ describe('computePlanActuals', () => {
       mappings: [makeMapping('tx-1', 'item-1')],
       transfers: [transfer],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     expect(result.expenseLines[0]!.actual.amountMinor).toBe(0n);
@@ -218,6 +245,7 @@ describe('computePlanActuals', () => {
       mappings: [makeMapping('tx-1', 'item-1')],
       transfers: [transfer],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     expect(result.expenseLines[0]!.actual.amountMinor).toBe(8000n);
@@ -234,6 +262,7 @@ describe('computePlanActuals', () => {
       mappings: [],
       transfers: [],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     expect(result.unplannedIncome.amountMinor).toBe(5000n);
@@ -249,6 +278,7 @@ describe('computePlanActuals', () => {
       mappings: [makeMapping('tx-1', 'item-1')],
       transfers: [],
       fxTable,
+      fxHistory: eurPlnHistory(),
       clock: CLOCK,
     });
     expect(result.expenseLines[0]!.actual.amountMinor).toBe(4250n);
@@ -264,6 +294,7 @@ describe('computePlanActuals', () => {
       mappings: [],
       transfers: [],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: customClock,
     });
     expect(result.asOf).toBe('2024-06-15');
@@ -291,6 +322,7 @@ describe('computePlanActuals', () => {
       ],
       transfers: [],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     expect(result.totalActualIncome.amountMinor).toBe(20000n);
@@ -308,6 +340,7 @@ describe('computePlanActuals', () => {
       mappings: [],
       transfers: [],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     expect(result.period.start).toBe('2024-02-01');
@@ -322,6 +355,7 @@ describe('computePlanActuals', () => {
       mappings: [],
       transfers: [],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     expect(result.period.start).toBe('2024-01-01');
@@ -336,6 +370,7 @@ describe('computePlanActuals', () => {
       mappings: [makeMapping('tx-1', 'item-1')],
       transfers: [],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     expect(result.expenseLines[0]!.progressBand).toBe('over');
@@ -349,6 +384,7 @@ describe('computePlanActuals', () => {
       mappings: [],
       transfers: [],
       fxTable: emptyFxTable,
+      fxHistory: emptyFxHistory,
       clock: CLOCK,
     });
     expect(result.expenseLines[0]!.progressBand).toBe('ok');
@@ -365,6 +401,7 @@ describe('computePlanActuals', () => {
         mappings: [],
         transfers: [],
         fxTable: emptyFxTable,
+        fxHistory: emptyFxHistory,
         clock: CLOCK,
         ...overrides,
       });
@@ -493,6 +530,7 @@ describe('computePlanActuals', () => {
           makeMapping('tx-eur', 'item-eur', 'm-2'),
         ],
         fxTable: makeEurPlnTable(), // 1 EUR = 4.25 PLN
+        fxHistory: eurPlnHistory(),
       });
       expect(result.expenseLines.map((l) => [l.planned.amountMinor, l.actual.amountMinor])).toEqual(
         [
@@ -512,15 +550,22 @@ describe('computePlanActuals', () => {
         transactions: [makeTx('tx-pln', -850n)],
         mappings: [makeMapping('tx-pln', 'item-1')],
         fxTable: makeEurPlnTable(),
+        fxHistory: eurPlnHistory(),
       });
       expect(result.expenseLines[0]!.planned).toEqual({ amountMinor: 1000n, currency: 'EUR' });
       expect(result.expenseLines[0]!.actual).toEqual({ amountMinor: 200n, currency: 'EUR' });
     });
 
-    it('throws UnknownCurrencyPairError when a needed rate is missing', () => {
-      expect(() =>
-        actuals({ transactions: [makeTx('tx-usd', -100n, 'USD')], fxTable: makeEurPlnTable() }),
-      ).toThrow(UnknownCurrencyPairError);
+    it('never throws for a missing rate: the transaction is reported unconverted', () => {
+      const result = actuals({
+        transactions: [makeTx('tx-usd', -100n, 'USD'), makeTx('tx-pln', -300n)],
+        fxTable: makeEurPlnTable(),
+        fxHistory: eurPlnHistory(),
+      });
+
+      expect(result.unplannedExpenses).toEqual({ amountMinor: 300n, currency: 'PLN' });
+      expect(result.unconvertedExpenses).toEqual([{ amountMinor: 100n, currency: 'USD' }]);
+      expect(result.unconvertedIncome).toEqual([]);
     });
 
     it('includes unplanned money in the net (PRODUCT §4.11)', () => {
@@ -555,5 +600,179 @@ describe('progressBand', () => {
     [0n, 1n, 'over'],
   ] as const)('planned %s, actual %s is %s', (planned, actual, band) => {
     expect(progressBand(planned, actual)).toBe(band);
+  });
+
+  describe('FX-001 rate of the booking date', () => {
+    const history = fxRateHistory([
+      fxRate('EUR/PLN', '4.00', '2024-01-05'), // Friday
+      fxRate('EUR/PLN', '4.50', '2024-01-08'), // Monday
+      fxRate('EUR/PLN', '5.00', '2024-01-31'),
+    ]);
+
+    function eurTx(txId: string, amountMinor: bigint, bookedAt: string): Transaction {
+      return makeTx(txId, amountMinor, 'EUR', { bookedAt: id(bookedAt) });
+    }
+
+    function mixed(
+      transactions: readonly Transaction[],
+      overrides: Partial<Parameters<typeof computePlanActuals>[0]> = {},
+    ): ReturnType<typeof computePlanActuals> {
+      return computePlanActuals({
+        plan: makePlan(),
+        plannedItems: [makePlannedItem()],
+        transactions,
+        mappings: transactions.map((tx) => makeMapping(tx.id, 'item-1', `m-${tx.id}`)),
+        transfers: [],
+        fxTable: makeEurPlnTable(), // plan amounts: 4.25, the period-end snapshot
+        fxHistory: history,
+        clock: CLOCK,
+        ...overrides,
+      });
+    }
+
+    it('converts each transaction at the rate of its own booking date', () => {
+      const result = mixed([
+        eurTx('tx-fri', -1000n, '2024-01-05'), // 10 EUR x 4.00
+        eurTx('tx-sun', -1000n, '2024-01-07'), // weekend: Friday's 4.00
+        eurTx('tx-mon', -1000n, '2024-01-08'), // 10 EUR x 4.50
+      ]);
+
+      expect(result.expenseLines[0]!.actual).toEqual({ amountMinor: 12500n, currency: 'PLN' });
+      expect(result.expenseLines[0]!.unconvertedActual).toEqual([]);
+    });
+
+    it('converts with the nearest previous rate however old it is', () => {
+      const result = mixed([eurTx('tx-late', -1000n, '2024-01-30')]); // 22 days after 8 Jan: 4.50
+
+      expect(result.expenseLines[0]!.actual).toEqual({ amountMinor: 4500n, currency: 'PLN' });
+      expect(result.expenseLines[0]!.unconvertedActual).toEqual([]);
+    });
+
+    it('keeps the single snapshot rate for plan amounts', () => {
+      const result = mixed([eurTx('tx-fri', -1000n, '2024-01-05')], {
+        plannedItems: [makePlannedItem({ amount: { amountMinor: 1000n, currency: 'EUR' } })],
+      });
+
+      expect(result.expenseLines[0]!.planned).toEqual({ amountMinor: 4250n, currency: 'PLN' });
+      expect(result.expenseLines[0]!.actual).toEqual({ amountMinor: 4000n, currency: 'PLN' });
+      expect(result.expenseLines[0]!.remaining).toEqual({ amountMinor: 250n, currency: 'PLN' });
+    });
+
+    it('leaves a transaction with no rate out of the line and the totals, and reports it', () => {
+      const result = mixed([
+        eurTx('tx-fri', -1000n, '2024-01-05'),
+        eurTx('tx-gap', -700n, '2024-01-02'), // no rate published on or before it
+        makeTx('tx-usd', -300n, 'USD'),
+        makeTx('tx-usd-refund', 100n, 'USD'),
+      ]);
+      const line = result.expenseLines[0]!;
+
+      expect(line.actual).toEqual({ amountMinor: 4000n, currency: 'PLN' });
+      expect(line.unconvertedActual).toEqual([
+        { amountMinor: 700n, currency: 'EUR' },
+        { amountMinor: 200n, currency: 'USD' },
+      ]);
+      expect(result.totalActualExpenses).toEqual({ amountMinor: 4000n, currency: 'PLN' });
+      expect(result.net).toEqual({ amountMinor: -4000n, currency: 'PLN' });
+      expect(result.unconvertedExpenses).toEqual(line.unconvertedActual);
+    });
+
+    it('splits unconverted unplanned money into income and expenses', () => {
+      const result = mixed([makeTx('tx-usd-in', 900n, 'USD'), makeTx('tx-usd-out', -400n, 'USD')], {
+        mappings: [],
+      });
+
+      expect(result.unplannedIncome.amountMinor).toBe(0n);
+      expect(result.unplannedExpenses.amountMinor).toBe(0n);
+      expect(result.unconvertedIncome).toEqual([{ amountMinor: 900n, currency: 'USD' }]);
+      expect(result.unconvertedExpenses).toEqual([{ amountMinor: 400n, currency: 'USD' }]);
+    });
+
+    it('does not break on a base currency that has no rates at all (RUB)', () => {
+      const result = mixed(
+        [eurTx('tx-fri', -1000n, '2024-01-05'), makeTx('tx-rub', -500n, 'RUB')],
+        {
+          plan: makePlan({ baseCurrency: 'RUB' }),
+          plannedItems: [
+            makePlannedItem({ amount: { amountMinor: 90000n, currency: 'RUB' } }),
+            makePlannedItem({
+              id: id('item-eur'),
+              amount: { amountMinor: -2000n, currency: 'EUR' },
+            }),
+          ],
+        },
+      );
+      const [rubLine, eurLine] = result.expenseLines;
+
+      expect(rubLine).toMatchObject({
+        planned: { amountMinor: 90000n, currency: 'RUB' },
+        actual: { amountMinor: 500n, currency: 'RUB' },
+        unconvertedActual: [{ amountMinor: 1000n, currency: 'EUR' }],
+        unconvertedPlanned: null,
+      });
+      expect(eurLine).toMatchObject({
+        planned: { amountMinor: 0n, currency: 'RUB' },
+        remaining: { amountMinor: 0n, currency: 'RUB' },
+        progressBand: 'ok',
+        unconvertedPlanned: { amountMinor: 2000n, currency: 'EUR' },
+      });
+      expect(result.totalPlannedExpenses).toEqual({ amountMinor: 90000n, currency: 'RUB' });
+    });
+
+    it('does not flag a line as over budget when its plan amount has no rate', () => {
+      const result = mixed([makeTx('tx-pln', -5000n)], {
+        plannedItems: [makePlannedItem({ amount: { amountMinor: 100n, currency: 'USD' } })],
+      });
+
+      expect(result.expenseLines[0]).toMatchObject({
+        actual: { amountMinor: 5000n, currency: 'PLN' },
+        progressBand: 'ok',
+        unconvertedPlanned: { amountMinor: 100n, currency: 'USD' },
+      });
+    });
+
+    describe('rounding boundary (full precision until the displayed figure)', () => {
+      const thirds = fxRateHistory([fxRate('EUR/PLN', '4.335', '2024-01-05')]);
+
+      it('rounds a line once from the exact sum, not once per transaction', () => {
+        // 3 x 0.01 EUR x 4.335 = 0.13005 PLN. Per transaction: 3 x round(4.335) = 12.
+        const result = mixed(
+          [
+            eurTx('tx-a', -1n, '2024-01-05'),
+            eurTx('tx-b', -1n, '2024-01-06'),
+            eurTx('tx-c', -1n, '2024-01-07'),
+          ],
+          { fxHistory: thirds },
+        );
+
+        expect(result.expenseLines[0]!.actual.amountMinor).toBe(13n);
+      });
+
+      it('rounds an exact half to even', () => {
+        const half = fxRateHistory([fxRate('EUR/PLN', '4.5', '2024-01-05')]);
+
+        expect(
+          mixed([eurTx('tx-a', -1n, '2024-01-05')], { fxHistory: half }).expenseLines[0]!.actual
+            .amountMinor,
+        ).toBe(4n); // 4.5 -> 4
+        expect(
+          mixed([eurTx('tx-a', -3n, '2024-01-05')], { fxHistory: half }).expenseLines[0]!.actual
+            .amountMinor,
+        ).toBe(14n); // 13.5 -> 14
+      });
+
+      it('rounds the total and the net from the exact sum across lines', () => {
+        // Two lines of 0.01 EUR x 4.335 = 4.335 each: lines show 4 + 4, the total is 8.67 -> 9.
+        const result = mixed([eurTx('tx-a', -1n, '2024-01-05'), eurTx('tx-b', -1n, '2024-01-05')], {
+          plannedItems: [makePlannedItem(), makePlannedItem({ id: id('item-2') })],
+          mappings: [makeMapping('tx-a', 'item-1', 'm-a'), makeMapping('tx-b', 'item-2', 'm-b')],
+          fxHistory: thirds,
+        });
+
+        expect(result.expenseLines.map((line) => line.actual.amountMinor)).toEqual([4n, 4n]);
+        expect(result.totalActualExpenses.amountMinor).toBe(9n);
+        expect(result.net.amountMinor).toBe(-9n);
+      });
+    });
   });
 });

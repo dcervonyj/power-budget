@@ -55,6 +55,12 @@ export default defineConfig({
             reuseExistingServer: !process.env['CI'],
           },
           {
+            command: 'node e2e/support/fake-google.mjs',
+            url: `${STACK.fakeGoogleUrl}/health`,
+            env: { FAKE_GOOGLE_PORT: new URL(STACK.fakeGoogleUrl).port },
+            reuseExistingServer: !process.env['CI'],
+          },
+          {
             // The backend built from the repo (see scripts/e2e-backend.sh).
             command: 'bash ../../scripts/e2e-backend.sh',
             url: `${STACK.apiUrl}/health`,

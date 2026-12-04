@@ -552,12 +552,25 @@ export const plannedItems = pgTable(
     note: text('note'),
     /** AI-004: counterparty pattern, amount +- tolerance, day-of-month window (null = no hint). */
     matchHint: jsonb('match_hint'),
+    /**
+     * Counts the changes of the amount. Each change starts a new over-budget email episode:
+     * the levels already sent for the old amount can be sent again for the new one (REQ-003C).
+     */
+    overBudgetEpisode: integer('over_budget_episode').notNull().default(0),
+    /**
+     * Set in the statement that changes the amount, cleared once the over-budget check ran
+     * for that episode: a check that failed stays pending and the worker retries it (REQ-003C).
+     */
+    overBudgetEvaluationPending: boolean('over_budget_evaluation_pending').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index('planned_items_plan_idx').on(t.planId),
     index('planned_items_category_idx').on(t.categoryId),
+    index('planned_items_over_budget_pending_idx')
+      .on(t.planId)
+      .where(sql`${t.overBudgetEvaluationPending}`),
   ],
 );
 

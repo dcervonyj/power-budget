@@ -177,6 +177,16 @@ describe('EnableBankingBankConnector', () => {
       expect(new EnableBankingConsentState(SECRET).verify(state)).toBe(CONNECTION);
     });
 
+    it('signs a mobile marker into the state of a mobile consent', async () => {
+      const { connector, calls } = setup(routes);
+
+      await connector.initiateConsent({ ...input, client: 'mobile' });
+
+      const state = bodyAs<{ state: string }>(calls.find((c) => c.path === '/auth')?.body).state;
+      expect(state.split('.')[1]).toMatch(/^m~/);
+      expect(new EnableBankingConsentState(SECRET).verify(state)).toBe(CONNECTION);
+    });
+
     it('uses the ASPSP maximum, not a fixed window', async () => {
       const shorter = {
         aspsps: [
@@ -264,6 +274,36 @@ describe('EnableBankingBankConnector', () => {
           requiredPsuHeaders: [],
         }),
       );
+    });
+
+    it('rejects a session of another bank than the one the consent was started for', async () => {
+      const { connector, calls } = setup({
+        ...sessionRoutes('session-pko.json'),
+        [`DELETE /sessions/${PKO_SESSION}`]: new Response(null, { status: 204 }),
+      });
+
+      await expect(
+        connector.completeConsent({
+          externalConsentRef: state,
+          callbackPayload: { code: 'auth-code', state },
+          bankId: 'PL:mBank',
+        }),
+      ).rejects.toMatchObject({ problem: 'bank_mismatch' });
+      expect(
+        calls.some((c) => c.method === 'DELETE' && c.path === `/sessions/${PKO_SESSION}`),
+      ).toBe(true);
+    });
+
+    it('accepts a session of the bank the consent was started for', async () => {
+      const { connector } = setup(sessionRoutes('session-pko.json'));
+
+      const result = await connector.completeConsent({
+        externalConsentRef: state,
+        callbackPayload: { code: 'auth-code', state },
+        bankId: 'PL:PKO Bank Polski',
+      });
+
+      expect(result.expiresAt).toEqual(new Date('2027-04-28T10:00:00Z'));
     });
 
     it('keeps the session when the catalogue lookup fails after the code is used', async () => {

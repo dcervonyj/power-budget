@@ -2,6 +2,14 @@ import { ApiProperty } from '@nestjs/swagger';
 import type { CategoryAggregate } from '@power-budget/core';
 import { minorUnitsToString } from '../../http/money.js';
 
+export class HouseholdDashboardUnconvertedDto {
+  @ApiProperty({ type: String, description: 'Minor units as an integer string', example: '1500' })
+  amountMinor!: string;
+
+  @ApiProperty({ type: String, description: 'Original currency (ISO 4217)', example: 'USD' })
+  currency!: string;
+}
+
 export class HouseholdDashboardCategoryDto {
   @ApiProperty({ type: String, description: 'Category ID' })
   categoryId!: string;
@@ -33,6 +41,13 @@ export class HouseholdDashboardCategoryDto {
       "The viewer's own transactions, plus the partner's unless privacyLevel is total_only",
   })
   transactionCount!: number;
+
+  @ApiProperty({
+    type: [HouseholdDashboardUnconvertedDto],
+    description:
+      'Transactions with no exchange rate on their booking date, summed per original currency and signed like the total. Not part of totalAmountMinor. Empty when everything converted',
+  })
+  unconverted!: HouseholdDashboardUnconvertedDto[];
 }
 
 export class HouseholdDashboardResponseDto {
@@ -53,5 +68,9 @@ export function toHouseholdDashboardCategoryDto(
     totalAmountMinor: minorUnitsToString(aggregate.totalAmount.amountMinor),
     currency: aggregate.totalAmount.currency,
     transactionCount: aggregate.transactionCount,
+    unconverted: aggregate.unconverted.map((money) => ({
+      amountMinor: minorUnitsToString(money.amountMinor),
+      currency: money.currency,
+    })),
   };
 }

@@ -100,6 +100,13 @@ export class InMemoryNotificationRepository implements NotificationRepository, N
     });
   }
 
+  /** No planned items live in this double: the amount is always the current one. */
+  async enqueueForEpisode(notification: NewNotificationOutbox): Promise<boolean> {
+    await this.enqueue(notification);
+
+    return true;
+  }
+
   async enqueueToAddress(notification: NewAddressNotification): Promise<void> {
     this.seedAddressRow({
       id: NotificationEventId.of(this.ids.next()),

@@ -13,4 +13,7 @@ export const STACK = {
     process.env['BASE_URL'] ?? (FULL_STACK ? 'http://localhost:4173' : 'http://localhost:5173'),
   apiUrl: process.env['E2E_API_URL'] ?? 'http://localhost:3100',
   fakeResendUrl: process.env['E2E_FAKE_RESEND_URL'] ?? 'http://localhost:3901',
+  fakeGoogleUrl: process.env['E2E_FAKE_GOOGLE_URL'] ?? 'http://localhost:3902',
+  googleClientId:
+    process.env['E2E_GOOGLE_CLIENT_ID'] ?? '000000000000-e2e.apps.googleusercontent.com',
 } as const;

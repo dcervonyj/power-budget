@@ -1,17 +1,76 @@
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { FormattedMessage } from 'react-intl';
+import React, { useEffect } from 'react';
+import { observer } from 'mobx-react-lite';
+import { bankConnectionsStore } from '../../../infrastructure/index.js';
+import type { AppStackScreenProps } from '../../navigation/types.js';
+import { BankConnectionsView } from './bank/BankConnectionsView.js';
 
-export function BankConnectionsScreen(): React.JSX.Element {
+/** Bank connections: loads the list and sends Add to the catalogue screen. */
+export function BankConnectionsScreen({
+  navigation,
+}: AppStackScreenProps<'BankConnections'>): React.JSX.Element {
   return (
-    <View style={styles.container}>
-      <Text>
-        <FormattedMessage id="screen.bankConnections.title" defaultMessage="Bank Connections" />
-      </Text>
-    </View>
+    <BankConnectionsContainer
+      onAdd={() => {
+        navigation.navigate('AddBankConnection');
+      }}
+    />
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+const BankConnectionsContainer = observer(function BankConnectionsContainer({
+  onAdd,
+}: {
+  readonly onAdd: () => void;
+}): React.JSX.Element {
+  useEffect(() => {
+    void bankConnectionsStore.loadConnections();
+
+    // Leaving the screen closes the notice, so coming back does not show an old result again.
+    return () => {
+      bankConnectionsStore.dismissOutcome();
+    };
+  }, []);
+
+  return (
+    <BankConnectionsView
+      status={bankConnectionsStore.connectionsStatus}
+      connections={bankConnectionsStore.connections}
+      now={new Date()}
+      outcome={bankConnectionsStore.outcome}
+      outcomeBankName={bankConnectionsStore.outcomeBankName}
+      refreshingIds={bankConnectionsStore.refreshingIds}
+      refreshFailedId={bankConnectionsStore.failedRefreshId}
+      onRetryRefresh={() => {
+        const id = bankConnectionsStore.failedRefreshId;
+        if (id !== null) {
+          void bankConnectionsStore.refresh(id);
+        }
+      }}
+      connecting={bankConnectionsStore.connecting}
+      completing={bankConnectionsStore.completing}
+      onReconnect={(row) => {
+        void bankConnectionsStore.reconnect(row);
+      }}
+      onRefresh={(id) => {
+        void bankConnectionsStore.refresh(id);
+      }}
+      onAdd={() => {
+        bankConnectionsStore.dismissOutcome();
+        onAdd();
+      }}
+      onRetry={() => {
+        void bankConnectionsStore.loadConnections();
+      }}
+      onRetryConsent={
+        bankConnectionsStore.lastBank === null
+          ? undefined
+          : () => {
+              void bankConnectionsStore.retryConsent();
+            }
+      }
+      onDismissOutcome={() => {
+        bankConnectionsStore.dismissOutcome();
+      }}
+    />
+  );
 });

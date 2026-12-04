@@ -36,7 +36,8 @@ export interface GetHouseholdDashboardInput {
 
 /**
  * Per-category totals of a plan for the household view. Totals include both
- * members' transactions, converted into the plan's base currency; the partner's
+ * members' transactions, converted into the plan's base currency at the rate
+ * of each booking date (no rate: reported unconverted, never an error); the partner's
  * transactions are only counted or listed as far as the category's privacy
  * level allows (core aggregateByCategoryWithPrivacy).
  */
@@ -59,7 +60,7 @@ export class GetHouseholdDashboardUseCase {
     });
     const baseCurrency = this.fxRates.baseCurrencyOf(plan);
     const scope: HouseholdScope = { householdId: input.householdId };
-    const [items, activity, categories, privacy, rates] = await Promise.all([
+    const [items, activity, categories, privacy, fxHistory] = await Promise.all([
       this.itemRepo.listByPlan(plan.id, scope),
       this.activityReader.read({
         householdId: input.householdId,
@@ -68,32 +69,28 @@ export class GetHouseholdDashboardUseCase {
       }),
       this.categoryRepo.list(scope, { includeArchived: true }),
       this.privacyRepo.listByHousehold(scope),
-      this.fxRates.load(plan, input.asOf),
+      this.fxRates.loadHistory(plan),
     ]);
     const plannedCategories = new Set<CategoryId>(items.map((item) => item.categoryId));
 
-    try {
-      return {
-        categories: aggregateByCategoryWithPrivacy({
-          transactions: activity.transactions,
-          txCategoryMap: this.categoryByTransaction(activity, items),
-          txOwnerMap: activity.owners,
-          categories: categories
-            .filter((category) => this.isShown(category, plannedCategories))
-            .map((category, index) => this.toCoreCategory(category, index)),
-          viewerUserId: input.viewerUserId,
-          privacyMap: new Map<CategoryId, CategoryPrivacyLevel>(
-            privacy.map((row) => [row.categoryId, row.level]),
-          ),
-          transfers: activity.transfers,
-          period: plan.period,
-          baseCurrency,
-          fxTable: rates.table,
-        }),
-      };
-    } catch (error) {
-      throw this.fxRates.translateError(error, rates);
-    }
+    return {
+      categories: aggregateByCategoryWithPrivacy({
+        transactions: activity.transactions,
+        txCategoryMap: this.categoryByTransaction(activity, items),
+        txOwnerMap: activity.owners,
+        categories: categories
+          .filter((category) => this.isShown(category, plannedCategories))
+          .map((category, index) => this.toCoreCategory(category, index)),
+        viewerUserId: input.viewerUserId,
+        privacyMap: new Map<CategoryId, CategoryPrivacyLevel>(
+          privacy.map((row) => [row.categoryId, row.level]),
+        ),
+        transfers: activity.transfers,
+        period: plan.period,
+        baseCurrency,
+        fxHistory,
+      }),
+    };
   }
 
   /** Transaction → category, through the mapping to one of this plan's items. */

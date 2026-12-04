@@ -1454,6 +1454,11 @@ export interface components {
        * @example https://app.power-budget.test/connect/callback
        */
       redirectUri: string;
+      /**
+       * @description The app that starts the consent; a mobile consent is sent back to the app by the web callback page
+       * @enum {string}
+       */
+      client?: 'web' | 'mobile';
     };
     BankConsentLinkDto: {
       /** @description Provider consent page to redirect the user to */
@@ -1731,6 +1736,10 @@ export interface components {
       remaining: components['schemas']['MoneyDto'];
       /** @enum {string} */
       progressBand: 'ok' | 'warning' | 'over';
+      /** @description Transactions with no exchange rate on their booking date, summed per original currency (spend positive on an expense line). Not part of `actual` or of any total. Empty when everything converted */
+      unconvertedActual: components['schemas']['MoneyDto'][];
+      /** @description The plan amount in its own currency when it has no exchange rate, else null. When set, `planned` and `remaining` are zero, the band is `ok` and the amount is not in the planned totals */
+      unconvertedPlanned: components['schemas']['MoneyDto'] | null;
     };
     PlanDashboardResponseDto: {
       planId: string;
@@ -1747,6 +1756,10 @@ export interface components {
       unplannedIncome: components['schemas']['MoneyDto'];
       /** @description (actual + unplanned income) - (actual + unplanned expenses), in the base currency */
       net: components['schemas']['MoneyDto'];
+      /** @description Income (planned and unplanned) with no exchange rate on its booking date, per original currency. Not part of any total. Each transaction converts at the latest rate published on or before its booking date, at most 7 days older */
+      unconvertedIncome: components['schemas']['MoneyDto'][];
+      /** @description As unconvertedIncome, for expenses (spend positive) */
+      unconvertedExpenses: components['schemas']['MoneyDto'][];
       /** @example 2024-06-15 */
       asOf: string;
     };
@@ -1764,6 +1777,8 @@ export interface components {
       occurredOn: string;
       accountId: string;
       source: string;
+      /** @description True when there is no exchange rate into the plan's base currency on the booking date: the row is not part of the dashboard totals */
+      unconverted: boolean;
     };
     UnplannedTransactionPageDto: {
       /** @description Only the caller's own transactions; a partner's count in the dashboard totals only */
@@ -1776,6 +1791,18 @@ export interface components {
        * @enum {boolean}
        */
       ok: true;
+    };
+    HouseholdDashboardUnconvertedDto: {
+      /**
+       * @description Minor units as an integer string
+       * @example 1500
+       */
+      amountMinor: string;
+      /**
+       * @description Original currency (ISO 4217)
+       * @example USD
+       */
+      currency: string;
     };
     HouseholdDashboardCategoryDto: {
       /** @description Category ID */
@@ -1799,6 +1826,8 @@ export interface components {
       currency: string;
       /** @description The viewer's own transactions, plus the partner's unless privacyLevel is total_only */
       transactionCount: number;
+      /** @description Transactions with no exchange rate on their booking date, summed per original currency and signed like the total. Not part of totalAmountMinor. Empty when everything converted */
+      unconverted: components['schemas']['HouseholdDashboardUnconvertedDto'][];
     };
     HouseholdDashboardResponseDto: {
       /** @description Plan ID this dashboard is computed for */

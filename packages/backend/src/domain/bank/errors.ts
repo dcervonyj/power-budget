@@ -104,7 +104,9 @@ export type BankConsentFlowProblem =
   | 'expired_authorization_code'
   | 'wrong_session_status'
   // The callback lacks its code or state, or the state is not the one this consent started with.
-  | 'invalid_callback';
+  | 'invalid_callback'
+  // The bank of the session that came back is not the bank this consent was started for.
+  | 'bank_mismatch';
 
 /** `EXPIRED_AUTHORIZATION_CODE`, `WRONG_SESSION_STATUS` or a callback that fails the state check: the consent redirect must start again. */
 export class BankConsentFlowError extends BankConnectorError {

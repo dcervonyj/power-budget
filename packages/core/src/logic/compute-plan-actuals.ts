@@ -11,13 +11,18 @@ import type { PlannedItemId } from '../domain/plans/ids.js';
 import type { IsoDate } from '../domain/shared/ids.js';
 import type { CurrencyCode } from '../domain/shared/currency.js';
 import { Money } from '../domain/shared/money.js';
-import { convertMoney } from './convert-money.js';
+import { tryConvertMoney } from './convert-money.js';
+import type { ExactAmount } from './convert-actuals.js';
 import {
-  absMinor,
-  countedTransactions,
-  directedSumMinor,
-  planPeriodToDateRange,
-} from './counted-transactions.js';
+  EXACT_ZERO,
+  addExact,
+  mergeUnconverted,
+  roundExact,
+  subtractExact,
+  sumActuals,
+} from './convert-actuals.js';
+import { absMinor, countedTransactions, planPeriodToDateRange } from './counted-transactions.js';
+import type { FxRateHistory } from './fx-rate-history.js';
 
 export interface ComputePlanActualsParams {
   /** Only the id, period and base currency are read. */
@@ -30,9 +35,17 @@ export interface ComputePlanActualsParams {
   transactions: readonly Transaction[];
   mappings: readonly Mapping[];
   transfers: readonly Transfer[];
-  /** Rates used to convert every amount into the plan's base currency. */
+  /** One rate snapshot for the plan amounts (planned items). */
   fxTable: FxRateTable;
+  /** Rates for actual spending: each transaction converts at the rate of its booking date. */
+  fxHistory: FxRateHistory;
   clock: () => IsoDate;
+}
+
+interface ItemLine {
+  readonly line: PlannedItemActuals;
+  /** The line's actual before rounding, so totals round once too. */
+  readonly exactActual: ExactAmount;
 }
 
 interface TransactionsByItem {
@@ -88,29 +101,73 @@ function itemLine(
   transactions: readonly Transaction[],
   base: CurrencyCode,
   fxTable: FxRateTable,
-): PlannedItemActuals {
-  const plannedMinor = absMinor(convertMoney(item.amount, base, fxTable).amountMinor);
-  const actualMinor = directedSumMinor(item.direction, transactions, base, fxTable);
-
-  return {
+  fxHistory: FxRateHistory,
+): ItemLine {
+  const planned = tryConvertMoney(item.amount, base, fxTable);
+  const plannedMinor = planned === null ? 0n : absMinor(planned.amountMinor);
+  const actuals = sumActuals(item.direction, transactions, base, fxHistory);
+  const actualMinor = roundExact(actuals.exact);
+  const common = {
     plannedItemId: item.id,
     categoryId: item.categoryId,
     direction: item.direction,
     planned: Money.of(plannedMinor, base),
     actual: Money.of(actualMinor, base),
-    remaining: Money.of(plannedMinor - actualMinor, base),
-    progressBand: progressBand(plannedMinor, actualMinor),
+    unconvertedActual: actuals.unconverted,
+  };
+  if (planned === null) {
+    // No rate for the plan amount: no remaining and no band can be claimed.
+    return {
+      line: {
+        ...common,
+        remaining: Money.zero(base),
+        progressBand: 'ok',
+        unconvertedPlanned: Money.of(absMinor(item.amount.amountMinor), item.amount.currency),
+      },
+      exactActual: actuals.exact,
+    };
+  }
+
+  return {
+    line: {
+      ...common,
+      remaining: Money.of(plannedMinor - actualMinor, base),
+      progressBand: progressBand(plannedMinor, actualMinor),
+      unconvertedPlanned: null,
+    },
+    exactActual: actuals.exact,
   };
 }
 
-function sumMinor(lines: readonly PlannedItemActuals[], pick: 'planned' | 'actual'): bigint {
-  return lines.reduce((sum, line) => sum + line[pick].amountMinor, 0n);
+function sumPlannedMinor(lines: readonly ItemLine[]): bigint {
+  return lines.reduce((sum, { line }) => sum + line.planned.amountMinor, 0n);
+}
+
+function sumExactActual(lines: readonly ItemLine[]): ExactAmount {
+  return lines.reduce((sum, { exactActual }) => addExact(sum, exactActual), EXACT_ZERO);
+}
+
+function toLine(itemLine: ItemLine): PlannedItemActuals {
+  return itemLine.line;
+}
+
+function unconvertedOf(itemLine: ItemLine): readonly Money[] {
+  return itemLine.line.unconvertedActual;
 }
 
 /**
  * The plan dashboard: planned vs actual per item, unplanned totals and the net,
  * all in the plan's base currency. Sums are signed per direction, so a refund
  * mapped to an expense item reduces its spend.
+ *
+ * Plan amounts convert with one rate snapshot (`fxTable`), rounded per item.
+ * Actual spending converts each transaction at the rate of its own booking
+ * date (`fxHistory`) and keeps full precision: every figure (line actual,
+ * totals, unplanned, net) is rounded once, half to even, from the exact sum,
+ * so a total can differ from the sum of its rounded lines by a minor unit.
+ * A transaction with no rate on its booking date is left out of every figure
+ * and reported per currency in `unconvertedActual` / `unconvertedIncome` /
+ * `unconvertedExpenses`; nothing throws because of a missing rate.
  */
 export function computePlanActuals({
   plan,
@@ -119,6 +176,7 @@ export function computePlanActuals({
   mappings,
   transfers,
   fxTable,
+  fxHistory,
   clock,
 }: ComputePlanActualsParams): PlanActualsView {
   const base = plan.baseCurrency;
@@ -126,10 +184,10 @@ export function computePlanActuals({
   const counted = countedTransactions(transactions, transfers, period);
   const { mapped, unmapped } = groupByItem(counted, mappings, plannedItems);
 
-  const incomeLines: PlannedItemActuals[] = [];
-  const expenseLines: PlannedItemActuals[] = [];
+  const incomeLines: ItemLine[] = [];
+  const expenseLines: ItemLine[] = [];
   for (const item of plannedItems) {
-    const line = itemLine(item, mapped.get(item.id) ?? [], base, fxTable);
+    const line = itemLine(item, mapped.get(item.id) ?? [], base, fxTable, fxHistory);
     if (item.direction === 'income') {
       incomeLines.push(line);
     } else {
@@ -138,38 +196,50 @@ export function computePlanActuals({
   }
 
   // Unplanned money has no direction of its own: inflows are income, outflows expense.
-  let unplannedIncomeMinor = 0n;
-  let unplannedExpenseMinor = 0n;
-  for (const tx of unmapped) {
-    const converted = convertMoney(tx.amount, base, fxTable).amountMinor;
-    if (converted > 0n) {
-      unplannedIncomeMinor += converted;
-    } else {
-      unplannedExpenseMinor -= converted;
-    }
-  }
-
-  const totalActualIncomeMinor = sumMinor(incomeLines, 'actual');
-  const totalActualExpensesMinor = sumMinor(expenseLines, 'actual');
+  const unplannedIncome = sumActuals(
+    'income',
+    unmapped.filter((tx) => tx.amount.amountMinor > 0n),
+    base,
+    fxHistory,
+  );
+  const unplannedExpenses = sumActuals(
+    'expense',
+    unmapped.filter((tx) => tx.amount.amountMinor <= 0n),
+    base,
+    fxHistory,
+  );
+  const exactIncome = sumExactActual(incomeLines);
+  const exactExpenses = sumExactActual(expenseLines);
 
   return {
     planId: plan.id,
     period,
     baseCurrency: base,
-    incomeLines,
-    expenseLines,
-    totalPlannedIncome: Money.of(sumMinor(incomeLines, 'planned'), base),
-    totalActualIncome: Money.of(totalActualIncomeMinor, base),
-    totalPlannedExpenses: Money.of(sumMinor(expenseLines, 'planned'), base),
-    totalActualExpenses: Money.of(totalActualExpensesMinor, base),
-    unplannedExpenses: Money.of(unplannedExpenseMinor, base),
-    unplannedIncome: Money.of(unplannedIncomeMinor, base),
+    incomeLines: incomeLines.map(toLine),
+    expenseLines: expenseLines.map(toLine),
+    totalPlannedIncome: Money.of(sumPlannedMinor(incomeLines), base),
+    totalActualIncome: Money.of(roundExact(exactIncome), base),
+    totalPlannedExpenses: Money.of(sumPlannedMinor(expenseLines), base),
+    totalActualExpenses: Money.of(roundExact(exactExpenses), base),
+    unplannedExpenses: Money.of(roundExact(unplannedExpenses.exact), base),
+    unplannedIncome: Money.of(roundExact(unplannedIncome.exact), base),
     // PRODUCT §4.11: (planned + unplanned income) - (planned + unplanned expense).
     net: Money.of(
-      totalActualIncomeMinor +
-        unplannedIncomeMinor -
-        (totalActualExpensesMinor + unplannedExpenseMinor),
+      roundExact(
+        subtractExact(
+          addExact(exactIncome, unplannedIncome.exact),
+          addExact(exactExpenses, unplannedExpenses.exact),
+        ),
+      ),
       base,
+    ),
+    unconvertedIncome: mergeUnconverted(
+      ...incomeLines.map(unconvertedOf),
+      unplannedIncome.unconverted,
+    ),
+    unconvertedExpenses: mergeUnconverted(
+      ...expenseLines.map(unconvertedOf),
+      unplannedExpenses.unconverted,
     ),
     asOf: clock(),
   };
