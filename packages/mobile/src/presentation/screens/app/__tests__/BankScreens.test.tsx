@@ -416,6 +416,50 @@ describe('BankConnectionsScreen expiry banner', () => {
     expect(screen.getByText('Renewal due')).toBeTruthy();
   });
 
+  it('brings the banner up one millisecond after the exact renewal boundary', async () => {
+    clockAt(WINDOW_OPENS);
+    http.get.mockReturnValue(ok([PKO_ROW]));
+    await listScreen();
+    await screen.findByText('Connected');
+    expect(screen.queryByTestId('bank-expiry-banner')).toBeNull();
+
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+
+    expect(await screen.findByText('Bank access for PKO Bank Polski ends in 7 days')).toBeTruthy();
+  });
+
+  it('counts the days left down while the screen stays open', async () => {
+    clockAt(PKO_EXPIRES.getTime() - 2.5 * DAY);
+    http.get.mockReturnValue(ok([PKO_ROW]));
+    await listScreen();
+    expect(await screen.findByText('Bank access for PKO Bank Polski ends in 3 days')).toBeTruthy();
+
+    await act(async () => {
+      jest.advanceTimersByTime(0.5 * DAY + 1);
+    });
+
+    expect(await screen.findByText('Bank access for PKO Bank Polski ends in 2 days')).toBeTruthy();
+    expect(screen.getByText(/2 days left/)).toBeTruthy();
+  });
+
+  it('reads the clock again when a slow load finishes', async () => {
+    clockAt(WINDOW_OPENS - MINUTE);
+    const load = deferred<ReturnType<typeof listOf>>();
+    http.get.mockReturnValue(load.promise);
+    await listScreen();
+    await act(async () => {
+      jest.advanceTimersByTime(2 * MINUTE);
+    });
+
+    await act(async () => {
+      load.resolve(listOf([PKO_ROW]));
+    });
+
+    expect(await screen.findByText('Bank access for PKO Bank Polski ends in 7 days')).toBeTruthy();
+  });
+
   it('takes the banner down when the access ends while the screen stays open', async () => {
     clockAt(PKO_EXPIRES.getTime() - MINUTE);
     http.get.mockReturnValue(ok([PKO_ROW]));
