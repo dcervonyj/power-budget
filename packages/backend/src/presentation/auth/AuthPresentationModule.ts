@@ -53,6 +53,7 @@ import {
 import { GoogleSigninNotConfiguredError } from '../../domain/auth/errors.js';
 import type { GoogleIdentityVerifier } from '../../domain/auth/ports.js';
 import { APP_CONFIG, type AppConfig } from '../../config/AppConfig.js';
+import { GetTotpStatusUseCase } from '../../application/auth/use-cases/GetTotpStatusUseCase.js';
 import { EnableTotpUseCase } from '../../application/auth/use-cases/EnableTotpUseCase.js';
 import { VerifyTotpUseCase } from '../../application/auth/use-cases/VerifyTotpUseCase.js';
 import { RefreshTokenUseCase } from '../../application/auth/use-cases/RefreshTokenUseCase.js';
@@ -268,6 +269,11 @@ import { DrizzleUserProfileRepository } from '../../infrastructure/auth/DrizzleU
       inject: [DrizzleUserRepository, TotpAuthenticator],
       useFactory: (userRepo: DrizzleUserRepository, totp: TotpAuthenticator) =>
         new EnableTotpUseCase(userRepo, totp),
+    },
+    {
+      provide: GetTotpStatusUseCase,
+      inject: [TotpAuthenticator],
+      useFactory: (totp: TotpAuthenticator) => new GetTotpStatusUseCase(totp),
     },
     {
       provide: VerifyTotpUseCase,

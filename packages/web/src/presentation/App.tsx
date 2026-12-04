@@ -9,6 +9,7 @@ import { SettingsProfileTab } from './screens/settings/SettingsProfileTab.js';
 import { SettingsLocaleTab } from './screens/settings/SettingsLocaleTab.js';
 import { SettingsCurrencyTab } from './screens/settings/SettingsCurrencyTab.js';
 import { SettingsNotificationsTab } from './screens/settings/SettingsNotificationsTab.js';
+import { SettingsSecurityTab } from './screens/settings/SettingsSecurityTab.js';
 import { SettingsDataTab } from './screens/settings/SettingsDataTab.js';
 import { AppShell } from './shell/AppShell.js';
 import { AppearanceSettings } from './shell/AppearanceSettings.js';
@@ -149,6 +150,7 @@ export function App() {
                   path={ROUTE_PATHS.settingsNotifications}
                   element={<SettingsNotificationsTab />}
                 />
+                <Route path={ROUTE_PATHS.settingsSecurity} element={<SettingsSecurityTab />} />
                 <Route path={ROUTE_PATHS.settingsData} element={<SettingsDataTab />} />
               </Route>
               <Route path={ROUTE_PATHS.audit} element={<AuditLogScreen />} />

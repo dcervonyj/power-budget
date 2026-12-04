@@ -7,6 +7,7 @@ import { bankConnectionStore } from '../../../../composition.js';
 import { goToConsent } from '../../../../application/bank/consentRedirect.js';
 import { AddBankConnectionScreen } from '../AddBankConnectionScreen.js';
 import { spyOnApiClient } from '../../../../test/apiClientSpies.js';
+import { REQUIRES_TOTP_ENROLLMENT_ERROR } from '../../../../test/totpFixtures.js';
 
 const api = spyOnApiClient();
 
@@ -147,6 +148,41 @@ describe('AddBankConnectionScreen', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Failed to connect');
     expect(goToConsent).not.toHaveBeenCalled();
+  });
+
+  it('keeps the generic message for other API errors such as a 403 without the 2FA code', async () => {
+    respond(CATALOGUE);
+    api.post.mockRejectedValueOnce({
+      response: { status: 403, data: { message: 'Connection to this bank already exists' } },
+    });
+    renderWithProviders(<AddBankConnectionScreen />);
+    await pickBank('mBank');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to your bank' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to connect');
+    expect(
+      screen.queryByRole('button', { name: 'Set up two-factor authentication' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('asks to set up 2FA instead of "Failed to connect" when the API requires enrolment', async () => {
+    respond(CATALOGUE);
+    api.post.mockRejectedValueOnce(REQUIRES_TOTP_ENROLLMENT_ERROR);
+    renderWithProviders(<AddBankConnectionScreen />);
+    await pickBank('mBank');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to your bank' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Set up two-factor authentication to connect a bank',
+    );
+    expect(screen.queryByText(/Failed to connect/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Set up two-factor authentication' }),
+    ).toBeInTheDocument();
   });
 
   it('goes back one step at a time', async () => {

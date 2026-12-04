@@ -30,6 +30,7 @@ import {
   GoogleSigninConfigDto,
   RegisterResultDto,
   TotpEnrollmentDto,
+  TotpStatusDto,
   toAuthTokensDto,
   toRegisterResultDto,
   toTotpEnrollmentDto,
@@ -41,6 +42,7 @@ import { ConsumeMagicLinkUseCase } from '../../application/auth/use-cases/Consum
 import { LoginWithGoogleUseCase } from '../../application/auth/use-cases/LoginWithGoogleUseCase.js';
 import { GoogleSigninChallengeUseCase } from '../../application/auth/use-cases/GoogleSigninChallengeUseCase.js';
 import { EnableTotpUseCase } from '../../application/auth/use-cases/EnableTotpUseCase.js';
+import { GetTotpStatusUseCase } from '../../application/auth/use-cases/GetTotpStatusUseCase.js';
 import { VerifyTotpUseCase } from '../../application/auth/use-cases/VerifyTotpUseCase.js';
 import { RefreshTokenUseCase } from '../../application/auth/use-cases/RefreshTokenUseCase.js';
 import { VerifyEmailUseCase } from '../../application/auth/use-cases/VerifyEmailUseCase.js';
@@ -65,6 +67,7 @@ export class AuthController {
     @Inject(GoogleSigninChallengeUseCase)
     private readonly googleChallenge: GoogleSigninChallengeUseCase,
     @Inject(EnableTotpUseCase) private readonly enableTotp: EnableTotpUseCase,
+    @Inject(GetTotpStatusUseCase) private readonly totpStatus: GetTotpStatusUseCase,
     @Inject(VerifyTotpUseCase) private readonly verifyTotp: VerifyTotpUseCase,
     @Inject(RefreshTokenUseCase) private readonly refreshToken: RefreshTokenUseCase,
     @Inject(LogoutUseCase) private readonly logout: LogoutUseCase,
@@ -224,6 +227,16 @@ export class AuthController {
     const result = await this.loginWithGoogle.execute({ idToken: dto.idToken, totp: dto.totp });
 
     return toAuthTokensDto(result);
+  }
+
+  @Get('totp/status')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Whether TOTP 2FA is enabled for the current user' })
+  @ApiResponse({ status: 200, description: 'TOTP status', type: TotpStatusDto })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async totpStatusOf(@CurrentUser() user: AuthenticatedUser): Promise<TotpStatusDto> {
+    return this.totpStatus.execute({ userId: user.userId });
   }
 
   @Post('totp/enable')
