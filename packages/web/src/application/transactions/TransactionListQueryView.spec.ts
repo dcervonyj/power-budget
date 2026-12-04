@@ -53,6 +53,8 @@ function dashboard(planned: bigint, actual: bigint, unplanned: bigint): PlanDash
       unplannedIncome: money(0n),
       unplannedExpenses: money(unplanned),
       net: money(0n),
+      unconvertedIncome: [],
+      unconvertedExpenses: [],
     },
   };
 }

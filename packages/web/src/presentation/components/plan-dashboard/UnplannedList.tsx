@@ -2,6 +2,7 @@ import React from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { observer } from 'mobx-react-lite';
 import { Button } from '../Button.js';
+import { UnconvertedRowMark } from '../shared/UnconvertedNote.js';
 import { AmountText } from '../../glass/atoms/AmountText.js';
 import { Icon } from '../../glass/atoms/Icon.js';
 import { formatIsoDate } from '../../i18n/formatAmount.js';
@@ -18,6 +19,7 @@ export interface UnplannedListProps {
 
 const ROW_STYLE: React.CSSProperties = {
   display: 'flex',
+  flexWrap: 'wrap',
   justifyContent: 'space-between',
   gap: 12,
   padding: '9px 0',
@@ -85,6 +87,11 @@ export const UnplannedList = observer(function UnplannedList({
                 </span>
               </span>
               <AmountText amount={tx.amount} />
+              {tx.unconverted ? (
+                <div style={{ flexBasis: '100%' }}>
+                  <UnconvertedRowMark />
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>

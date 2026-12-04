@@ -55,6 +55,8 @@ export function toPlanDashboard(
       unplannedIncome: toMoney(dto.unplannedIncome),
       unplannedExpenses: toMoney(dto.unplannedExpenses),
       net: toMoney(dto.net),
+      unconvertedIncome: dto.unconvertedIncome.map(toMoney),
+      unconvertedExpenses: dto.unconvertedExpenses.map(toMoney),
     },
   };
 }
@@ -65,6 +67,7 @@ export function toUnplannedTransaction(dto: UnplannedTransactionDto): UnplannedT
     description: dto.description,
     amount: { amountMinor: parseMinorUnits(dto.amountMinor), currency: dto.currency },
     occurredOn: dto.occurredOn,
+    unconverted: dto.unconverted,
   };
 }
 
@@ -105,6 +108,8 @@ function toGroup(
     remaining: { amountMinor: planned - actual, currency: baseCurrency },
     band: progressBand(planned, actual),
     lines,
+    unconvertedActual: sumPerCurrency(lines.flatMap(unconvertedActualOf)),
+    unconvertedPlanned: sumPerCurrency(lines.flatMap(unconvertedPlannedOf)),
   };
 }
 
@@ -123,7 +128,27 @@ function toLine(
     original:
       item === undefined || item.amount.currency === baseCurrency ? null : toMoney(item.amount),
     note: item?.note ?? NO_LABEL,
+    unconvertedActual: line.unconvertedActual.map(toMoney),
+    unconvertedPlanned: line.unconvertedPlanned === null ? null : toMoney(line.unconvertedPlanned),
   };
+}
+
+function unconvertedActualOf(line: DashboardLine): readonly MoneyAmount[] {
+  return line.unconvertedActual;
+}
+
+function unconvertedPlannedOf(line: DashboardLine): readonly MoneyAmount[] {
+  return line.unconvertedPlanned === null ? [] : [line.unconvertedPlanned];
+}
+
+/** One amount per currency, in the order the currencies first appear. */
+function sumPerCurrency(amounts: readonly MoneyAmount[]): MoneyAmount[] {
+  const totals = new Map<string, bigint>();
+  for (const amount of amounts) {
+    totals.set(amount.currency, (totals.get(amount.currency) ?? 0n) + amount.amountMinor);
+  }
+
+  return [...totals.entries()].map(([currency, amountMinor]) => ({ amountMinor, currency }));
 }
 
 function sum(lines: readonly DashboardLine[], pick: 'planned' | 'actual'): bigint {

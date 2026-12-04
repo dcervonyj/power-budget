@@ -119,6 +119,8 @@ test.describe('web <-> backend contract', () => {
         actual: { amountMinor: 0n, currency: 'PLN' },
         remaining: { amountMinor: 9007199254740993n, currency: 'PLN' },
         band: 'ok',
+        unconvertedActual: [],
+        unconvertedPlanned: [],
         lines: [
           {
             plannedItemId: item.id,
@@ -129,6 +131,8 @@ test.describe('web <-> backend contract', () => {
             band: 'ok',
             original: null,
             note: '',
+            unconvertedActual: [],
+            unconvertedPlanned: null,
           },
         ],
       },

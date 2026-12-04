@@ -43,6 +43,8 @@ function line(
     actual: pln(actual),
     remaining: pln(String(BigInt(planned) - BigInt(actual))),
     progressBand,
+    unconvertedActual: [],
+    unconvertedPlanned: null,
   };
 }
 
@@ -63,6 +65,8 @@ const dashboard = {
   unplannedExpenses: pln('17824'),
   unplannedIncome: pln('0'),
   net: pln('522176'),
+  unconvertedIncome: [],
+  unconvertedExpenses: [],
   asOf: '2026-10-21',
 };
 
@@ -129,6 +133,7 @@ const unplannedExpenses = {
       occurredOn: '2026-10-12',
       accountId: 'acc-1',
       source: 'bank',
+      unconverted: false,
     },
     {
       id: 'tx-2',
@@ -138,6 +143,7 @@ const unplannedExpenses = {
       occurredOn: '2026-10-14',
       accountId: 'acc-2',
       source: 'bank',
+      unconverted: false,
     },
   ],
   nextCursor: null,
@@ -247,6 +253,7 @@ async function stubApi(page: Page, me: Record<string, unknown>): Promise<StubSta
               totalAmountMinor: '140000',
               currency: 'PLN',
               transactionCount: 9,
+              unconverted: [],
             },
             {
               categoryId: 'cat-rent',
@@ -255,6 +262,7 @@ async function stubApi(page: Page, me: Record<string, unknown>): Promise<StubSta
               totalAmountMinor: '320000',
               currency: 'PLN',
               transactionCount: 1,
+              unconverted: [],
             },
           ],
         });
