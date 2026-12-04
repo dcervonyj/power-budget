@@ -478,7 +478,7 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       const counted = await groceriesFor(anna);
       expect(counted.privacyLevel).toBe('total_with_counts');
       expect(counted.transactionCount).toBe(3);
-      expect(counted.totalAmountMinor).toBe('19250');
+      expect(counted.totalAmountMinor).toBe('19200');
       expect(counted.raw).not.toContain('Bob secret');
       expect(descriptions(counted)).toEqual(['Market', 'Market refund']);
 
@@ -492,7 +492,7 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
         transactionId: bobGroceriesTx,
         merchantName: null,
         description: 'Bob secret',
-        amountMinor: '-4250',
+        amountMinor: '-4200',
         currency: 'PLN',
         bookedAt: '2026-09-10',
       });
@@ -502,7 +502,7 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       const hidden = await groceriesFor(anna);
       expect(hidden.privacyLevel).toBe('total_only');
       expect(hidden.transactionCount).toBe(2);
-      expect(hidden.totalAmountMinor).toBe('19250');
+      expect(hidden.totalAmountMinor).toBe('19200');
       expect(descriptions(hidden)).toEqual(['Market', 'Market refund']);
       expect(hidden.raw).not.toContain('Bob secret');
       expect(await storedLevels()).toEqual([{ owner_user_id: bob.userId, level: 'total_only' }]);
