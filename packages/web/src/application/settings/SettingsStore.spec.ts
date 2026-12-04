@@ -458,3 +458,38 @@ describe('SettingsStore.resetSession', () => {
     vi.useRealTimers();
   });
 });
+
+describe('SettingsStore.loadTotpStatus', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('keeps the newer status when an older request resolves after it', async () => {
+    const older = deferred<Awaited<ReturnType<SettingsHttp['get']>>>();
+    mockGet.mockReturnValueOnce(older.promise);
+    mockGet.mockResolvedValueOnce({ status: 200, data: { enabled: true }, headers: {} });
+    const store = newStore();
+
+    const first = store.loadTotpStatus();
+    await store.loadTotpStatus();
+    older.resolve({ status: 200, data: { enabled: false }, headers: {} });
+    await first;
+
+    expect(store.totpEnabled).toBe(true);
+  });
+
+  it('ignores the failure of an older request after a newer one succeeded', async () => {
+    const older = deferred<never>();
+    mockGet.mockReturnValueOnce(older.promise);
+    mockGet.mockResolvedValueOnce({ status: 200, data: { enabled: true }, headers: {} });
+    const store = newStore();
+
+    const first = store.loadTotpStatus();
+    await store.loadTotpStatus();
+    older.reject(new Error('offline'));
+    await first;
+
+    expect(store.totpEnabled).toBe(true);
+    expect(store.totpStatusFailed).toBe(false);
+  });
+});

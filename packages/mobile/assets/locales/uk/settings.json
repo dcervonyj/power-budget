@@ -31,5 +31,10 @@
   "settings.accounts.description": "Особистий рахунок не враховується у спільних підсумках домогосподарства, спільних планах і листах домогосподарства. Інші учасники домогосподарства ніколи не бачать його транзакцій і сум. Зміна стосується всіх періодів, минулих і майбутніх.",
   "settings.accounts.personal": "{name} ({currency}): особистий рахунок",
   "settings.accounts.empty": "У вас ще немає рахунків.",
-  "settings.accounts.loadError": "Не вдалося завантажити ваші рахунки."
+  "settings.accounts.loadError": "Не вдалося завантажити ваші рахунки.",
+  "settings.security.title": "Двофакторна автентифікація",
+  "settings.security.status.on": "Статус: увімкнено",
+  "settings.security.status.off": "Статус: вимкнено",
+  "settings.security.setUp": "Налаштувати двофакторну автентифікацію",
+  "settings.security.loadFailed": "Не вдалося завантажити статус двофакторної автентифікації."
 }

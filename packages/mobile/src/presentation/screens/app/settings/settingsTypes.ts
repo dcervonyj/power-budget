@@ -40,6 +40,14 @@ export interface SettingsProfile {
   readonly locale: SettingsLocale;
 }
 
+export interface SettingsSecurityProps {
+  readonly loadState: SettingsLoadState;
+  /** Whether two-factor authentication is on; meaningful when `loadState` is `ready`. */
+  readonly enabled: boolean;
+  readonly onRetry: () => void;
+  readonly onSetUp: () => void;
+}
+
 export interface SettingsViewProps {
   readonly loadState: SettingsLoadState;
   readonly profile: SettingsProfile | null;
@@ -64,6 +72,8 @@ export interface SettingsViewProps {
   readonly thresholds?: OverBudgetThresholdsProps;
   /** The caller's own accounts and their "personal" mark; the section is hidden when absent. */
   readonly accounts?: PersonalAccountsProps;
+  /** Two-factor authentication status and its set-up entry; hidden when absent. */
+  readonly security?: SettingsSecurityProps;
 }
 
 export type OverBudgetThresholdsLoadState = 'loading' | 'ready' | 'not_owner' | 'failed';

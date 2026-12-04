@@ -15,5 +15,6 @@
   "shell.title.transaction": "Transaction",
   "shell.title.planEditor": "Edit plan",
   "shell.title.planDashboard": "Plan",
-  "shell.title.addBank": "Add a bank"
+  "shell.title.addBank": "Add a bank",
+  "shell.title.totpEnrollment": "Two-factor authentication"
 }

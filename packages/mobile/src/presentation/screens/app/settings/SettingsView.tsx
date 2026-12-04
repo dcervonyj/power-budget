@@ -13,6 +13,7 @@ import { ErrorBanner } from '../../../glass/overlays/ErrorBanner.js';
 import { Skeleton } from '../../../glass/overlays/Skeleton.js';
 import { Button } from '../../../components/Button.js';
 import { Input } from '../../../components/Input.js';
+import { SecuritySection } from './SecuritySection.js';
 import { makeStyles } from '../../../theme/index.js';
 import type { ThemePreference } from '../../../theme/index.js';
 import { LOCALE_NAMES, SETTINGS_CURRENCIES, SETTINGS_LOCALES } from './settingsTypes.js';
@@ -77,6 +78,7 @@ export function SettingsView(props: SettingsViewProps): React.JSX.Element {
       {props.profile === null ? null : <PreferencesSection {...props} profile={props.profile} />}
       {props.thresholds === undefined ? null : <ThresholdsSection {...props.thresholds} />}
       {props.accounts === undefined ? null : <AccountsSection {...props.accounts} />}
+      {props.security === undefined ? null : <SecuritySection {...props.security} />}
       {props.biometricAvailable ? <BiometricSection {...props} /> : null}
       {signOut}
     </ScrollView>

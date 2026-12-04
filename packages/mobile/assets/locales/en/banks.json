@@ -36,6 +36,8 @@
   "banks.outcome.dismiss": "Dismiss",
   "banks.outcome.error": "The bank connection did not complete. Please try again.",
   "banks.outcome.ok": "{name} connected.",
+  "banks.outcome.requires_totp_enrollment": "Set up two-factor authentication to connect a bank",
+  "banks.outcome.requires_totp_enrollment.action": "Set up two-factor authentication",
   "banks.status.active": "Connected",
   "banks.status.disconnected": "Disconnected",
   "banks.status.expired": "Access ended",

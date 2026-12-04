@@ -3,5 +3,11 @@
   "settings.tabs.label": "Розділи налаштувань",
   "settings.appearance.title": "Оформлення",
   "settings.appearance.description": "Оберіть Ніч, День або тему пристрою. Вибір зберігається на цьому пристрої.",
-  "screen.auditLog.error": "Не вдалося завантажити журнал аудиту"
+  "screen.auditLog.error": "Не вдалося завантажити журнал аудиту",
+  "settings.tab.security": "Безпека",
+  "settings.security.title": "Двофакторна автентифікація",
+  "settings.security.status.on": "Статус: увімкнено",
+  "settings.security.status.off": "Статус: вимкнено",
+  "settings.security.setUp": "Налаштувати двофакторну автентифікацію",
+  "settings.security.loadFailed": "Не вдалося завантажити статус двофакторної автентифікації."
 }

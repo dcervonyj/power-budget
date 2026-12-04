@@ -17,6 +17,7 @@ import { JwtAuthGuard } from '../guards/JwtAuthGuard.js';
 import type { SessionVersionReader } from '../../../infrastructure/auth/session-version.js';
 import type { RegisterUserUseCase } from '../../../application/auth/use-cases/RegisterUserUseCase.js';
 import { RefreshTokenUseCase } from '../../../application/auth/use-cases/RefreshTokenUseCase.js';
+import type { GetTotpStatusUseCase } from '../../../application/auth/use-cases/GetTotpStatusUseCase.js';
 import type { Household, User } from '../../../domain/auth/entities.js';
 
 const TEST_USER_ID = UserId.of('01900000-0000-7000-8000-000000000001');
@@ -43,6 +44,7 @@ describe('AuthController — register', () => {
     // Build controller with all other use cases as mocks
     controller = new AuthController(
       registerUseCase,
+      createMock(),
       createMock(),
       createMock(),
       createMock(),
@@ -221,6 +223,7 @@ describe('RefreshTokenUseCase wiring — AuthController', () => {
       createMock(),
       createMock(),
       createMock(),
+      createMock(),
       refreshUseCase,
       createMock(),
       createMock(),
@@ -243,5 +246,35 @@ describe('RefreshTokenUseCase wiring — AuthController', () => {
     expect(result.refreshToken).toBe('new-refresh-token');
     expect(result.userId).toBe(TEST_USER_ID);
     expect(refreshTokenStore.rotate).toHaveBeenCalledWith('old-refresh-token');
+  });
+});
+
+describe('AuthController — totp status', () => {
+  it('returns the status the use case reports for the signed-in user', async () => {
+    const status = createMock<GetTotpStatusUseCase>();
+    status.execute.mockResolvedValue({ enabled: true });
+    const controller = new AuthController(
+      createMock(),
+      createMock(),
+      createMock(),
+      createMock(),
+      createMock(),
+      createMock(),
+      createMock(),
+      status,
+      createMock(),
+      createMock(),
+      createMock(),
+      createMock(),
+      createMock(),
+    );
+
+    const result = await controller.totpStatusOf({
+      userId: TEST_USER_ID,
+      householdId: TEST_HOUSEHOLD_ID,
+    });
+
+    expect(result).toEqual({ enabled: true });
+    expect(status.execute).toHaveBeenCalledWith({ userId: TEST_USER_ID });
   });
 });

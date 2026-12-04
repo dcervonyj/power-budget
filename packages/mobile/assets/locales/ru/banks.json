@@ -36,6 +36,8 @@
   "banks.outcome.dismiss": "Закрыть",
   "banks.outcome.error": "Не удалось завершить подключение банка. Попробуйте ещё раз.",
   "banks.outcome.ok": "Подключено: {name}.",
+  "banks.outcome.requires_totp_enrollment": "Настройте двухфакторную аутентификацию, чтобы подключить банк",
+  "banks.outcome.requires_totp_enrollment.action": "Настроить двухфакторную аутентификацию",
   "banks.status.active": "Подключено",
   "banks.status.disconnected": "Отключено",
   "banks.status.expired": "Доступ истёк",

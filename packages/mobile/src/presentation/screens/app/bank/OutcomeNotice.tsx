@@ -5,6 +5,7 @@ import { Icon } from '../../../glass/atoms/Icon.js';
 import { BODY_FONT, TOUCH_TARGET } from '../../../glass/controls/fonts.js';
 import { GlassPanel } from '../../../glass/material/GlassPanel.js';
 import { ErrorBanner } from '../../../glass/overlays/ErrorBanner.js';
+import { Button } from '../../../components/Button.js';
 import { makeStyles, useGlass } from '../../../theme/index.js';
 import type { BankLabels } from './useBankLabels.js';
 
@@ -15,6 +16,8 @@ export interface OutcomeNoticeProps {
   readonly onDismiss: () => void;
   /** Restarts the consent; given only when the bank of the failed consent is known. */
   readonly onRetry?: () => void;
+  /** Opens the 2FA enrolment; shown with the `requires_totp_enrollment` outcome. */
+  readonly onSetUpTotp?: () => void;
 }
 
 const ICON_SIZE = 18;
@@ -55,6 +58,7 @@ export function OutcomeNotice({
   labels,
   onDismiss,
   onRetry,
+  onSetUpTotp,
 }: OutcomeNoticeProps): React.JSX.Element {
   const styles = useStyles();
   const glass = useGlass();
@@ -69,6 +73,19 @@ export function OutcomeNotice({
       <Icon name="close" size={ICON_SIZE} color={glass.colors.dim} />
     </Pressable>
   );
+  if (outcome === 'requires_totp_enrollment') {
+    return (
+      <View style={styles.row}>
+        <View style={styles.grow}>
+          <ErrorBanner message={message} />
+          <Button variant="primary" onPress={onSetUpTotp}>
+            {labels.totpAction()}
+          </Button>
+        </View>
+        {close}
+      </View>
+    );
+  }
   if (outcome === 'error') {
     return (
       <View style={styles.row}>

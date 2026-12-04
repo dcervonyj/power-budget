@@ -11,7 +11,11 @@ import {
 } from '../../../application/bank/addBankFlow.js';
 import { consentRedirectUri, goToConsent } from '../../../application/bank/consentRedirect.js';
 import { ROUTE_PATHS } from '../../../infrastructure/navigation/routePaths.js';
-import { AddBankConnectionView } from '../../components/bank/AddBankConnectionView.js';
+import {
+  AddBankConnectionView,
+  type ConnectError,
+} from '../../components/bank/AddBankConnectionView.js';
+import { totpEnrollUrl } from '../auth/totpReturn.js';
 
 export const AddBankConnectionScreen = observer(
   function AddBankConnectionScreen(): React.JSX.Element {
@@ -20,7 +24,7 @@ export const AddBankConnectionScreen = observer(
     const [bankSearch, setBankSearch] = useState('');
     const [selectedBank, setSelectedBank] = useState<Bank | null>(null);
     const [submitting, setSubmitting] = useState(false);
-    const [failed, setFailed] = useState(false);
+    const [connectError, setConnectError] = useState<ConnectError | null>(null);
 
     useEffect(() => {
       void bankConnectionStore.fetchCatalogue();
@@ -31,7 +35,7 @@ export const AddBankConnectionScreen = observer(
         return;
       }
       setSubmitting(true);
-      setFailed(false);
+      setConnectError(null);
       const consentUrl = await bankConnectionStore.connect(
         selectedBank.provider,
         selectedBank.id,
@@ -39,7 +43,11 @@ export const AddBankConnectionScreen = observer(
       );
       setSubmitting(false);
       if (consentUrl === null) {
-        setFailed(true);
+        setConnectError(
+          bankConnectionStore.actionError === 'requires_totp_enrollment'
+            ? 'requires_totp_enrollment'
+            : 'failed',
+        );
 
         return;
       }
@@ -52,7 +60,7 @@ export const AddBankConnectionScreen = observer(
 
         return;
       }
-      setFailed(false);
+      setConnectError(null);
       setStep(previousStep(step));
     }
 
@@ -65,7 +73,10 @@ export const AddBankConnectionScreen = observer(
         bankSearch={bankSearch}
         selectedBank={selectedBank}
         submitting={submitting}
-        failed={failed}
+        connectError={connectError}
+        onSetUpTotp={() => {
+          void navigate(totpEnrollUrl(ROUTE_PATHS.addBankConnection));
+        }}
         onSearch={setBankSearch}
         onBank={(bank) => {
           setSelectedBank(bank);

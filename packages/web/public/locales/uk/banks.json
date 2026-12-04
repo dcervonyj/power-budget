@@ -44,5 +44,7 @@
   "bank.add.connect.action": "Перейти до банку",
   "bank.provider.enable_banking": "Open Banking (PSD2)",
   "bank.add.bank.loading": "Завантаження банків…",
-  "bank.add.bank.loadFailed": "Не вдалося завантажити банки. Спробуйте ще раз."
+  "bank.add.bank.loadFailed": "Не вдалося завантажити банки. Спробуйте ще раз.",
+  "bank.error.totpRequired": "Налаштуйте двофакторну автентифікацію, щоб підключити банк",
+  "bank.error.totpRequired.action": "Налаштувати двофакторну автентифікацію"
 }

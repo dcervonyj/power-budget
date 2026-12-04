@@ -191,6 +191,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/auth/totp/status': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Whether TOTP 2FA is enabled for the current user */
+    get: operations['AuthController_totpStatusOf'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/auth/totp/enable': {
     parameters: {
       query?: never;
@@ -1126,6 +1143,10 @@ export interface components {
        * @example 123456
        */
       totp?: string;
+    };
+    TotpStatusDto: {
+      /** @description True once a TOTP enrolment was confirmed with a code */
+      enabled: boolean;
     };
     TotpEnrollmentDto: {
       /** @description otpauth:// URI to render as a QR code */
@@ -2386,6 +2407,33 @@ export interface operations {
       };
       /** @description Too many attempts */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  AuthController_totpStatusOf: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description TOTP status */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TotpStatusDto'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
         headers: {
           [name: string]: unknown;
         };

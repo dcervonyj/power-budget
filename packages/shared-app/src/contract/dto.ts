@@ -30,6 +30,7 @@ export type GoogleNonceDto = Schemas['GoogleNonceDto'];
 export type RequestMagicLinkDto = Schemas['RequestMagicLinkDto'];
 export type ConsumeMagicLinkDto = Schemas['ConsumeMagicLinkDto'];
 export type TotpEnrollmentDto = Schemas['TotpEnrollmentDto'];
+export type TotpStatusDto = Schemas['TotpStatusDto'];
 export type VerifyTotpDto = Schemas['VerifyTotpDto'];
 export type RefreshTokenDto = Schemas['RefreshTokenDto'];
 export type LogoutDto = Schemas['LogoutDto'];

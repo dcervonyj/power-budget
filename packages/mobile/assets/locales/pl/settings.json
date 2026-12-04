@@ -31,5 +31,10 @@
   "settings.accounts.description": "Konto osobiste nie wlicza się do wspólnych sum gospodarstwa, wspólnych planów ani e-maili gospodarstwa. Inni członkowie gospodarstwa nigdy nie widzą jego transakcji ani kwot. Zmiana dotyczy wszystkich okresów, przeszłych i przyszłych.",
   "settings.accounts.personal": "{name} ({currency}) to konto osobiste",
   "settings.accounts.empty": "Nie masz jeszcze żadnych kont.",
-  "settings.accounts.loadError": "Nie udało się wczytać Twoich kont."
+  "settings.accounts.loadError": "Nie udało się wczytać Twoich kont.",
+  "settings.security.title": "Uwierzytelnianie dwuskładnikowe",
+  "settings.security.status.on": "Status: włączone",
+  "settings.security.status.off": "Status: wyłączone",
+  "settings.security.setUp": "Skonfiguruj uwierzytelnianie dwuskładnikowe",
+  "settings.security.loadFailed": "Nie udało się wczytać statusu uwierzytelniania dwuskładnikowego."
 }

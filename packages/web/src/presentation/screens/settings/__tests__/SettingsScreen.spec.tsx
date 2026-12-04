@@ -30,7 +30,7 @@ describe('SettingsScreen appearance', () => {
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
 
     expect(nav.textContent).toBe(
-      'ProfileAppearanceLanguageCurrencyEmail alertsAccountsData & Privacy',
+      'ProfileAppearanceLanguageCurrencyEmail alertsAccountsSecurityData & Privacy',
     );
     expect(screen.getByRole('link', { name: 'Appearance' })).toHaveAttribute(
       'aria-current',
