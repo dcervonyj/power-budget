@@ -62,6 +62,14 @@ interface Sleeper {
  * `pg_try_advisory_lock` every {@link RETRY_MS} ms, never a blocking call on the shared client.
  * If the lock connection drops, Postgres frees the lock: the work then fails with
  * {@link HouseholdLockLostError} (also checked by `assertHeld` right before an irreversible step).
+ *
+ * DESIGN RULE: this advisory lock only keeps queued work from piling up. It is NOT what makes a
+ * decision correct, because it can be lost at any moment (the session drops, Postgres frees it).
+ * Correctness comes from the `households` row lock, taken on the same pooled connection and in
+ * the same transaction as the writes that depend on the personal-account flag: the toggle takes it
+ * FOR UPDATE; the over-budget evaluation and the dispatch pre-send check take it FOR SHARE and
+ * read the flag and the amounts while holding it. A stale decision therefore cannot commit, even
+ * after the advisory lock is lost.
  */
 export class HouseholdNotifyLock {
   private client: pg.Client | null = null;
@@ -74,7 +82,10 @@ export class HouseholdNotifyLock {
   private readonly closedSignal: Promise<void>;
   private readonly aborter = new AbortController();
 
-  constructor(private readonly connectionString: string) {
+  constructor(
+    private readonly connectionString: string,
+    private readonly applicationName = 'power-budget-household-lock',
+  ) {
     this.closedSignal = new Promise<void>((resolve) => {
       this.aborter.signal.addEventListener('abort', () => resolve(), { once: true });
     });
@@ -126,7 +137,11 @@ export class HouseholdNotifyLock {
     const current = this.client;
     this.client = null;
     this.epoch += 1;
+    // A connect still in flight ends its own client as soon as it resolves (see connect()):
+    // wait for it so no session outlives close().
+    const pending = this.connecting;
     await current?.end().catch(() => undefined);
+    await pending?.catch(() => undefined);
   }
 
   private assertOpen(): void {
@@ -218,7 +233,7 @@ export class HouseholdNotifyLock {
 
   private connected(): Promise<pg.Client> {
     if (this.closed) {
-      return Promise.reject(new Error('household notification lock is closed'));
+      return Promise.reject(new HouseholdLockClosedError());
     }
     if (this.client !== null) {
       return Promise.resolve(this.client);
@@ -231,11 +246,22 @@ export class HouseholdNotifyLock {
   }
 
   private async connect(): Promise<pg.Client> {
-    const client = new pg.Client({ connectionString: this.connectionString });
+    const client = new pg.Client({
+      connectionString: this.connectionString,
+      application_name: this.applicationName,
+    });
     client.on('error', () => this.drop(client));
     client.on('end', () => this.drop(client));
     await client.connect();
+    if (this.closed) {
+      await client.end().catch(() => undefined);
+      throw new HouseholdLockClosedError();
+    }
     const backend = await client.query<{ pid: number }>('select pg_backend_pid() as pid');
+    if (this.closed) {
+      await client.end().catch(() => undefined);
+      throw new HouseholdLockClosedError();
+    }
     this.pid = backend.rows[0]?.pid ?? 0;
     this.client = client;
 

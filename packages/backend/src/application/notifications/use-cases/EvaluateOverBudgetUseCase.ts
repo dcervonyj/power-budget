@@ -133,19 +133,31 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     if (plan.archivedAt !== null) {
       return;
     }
-    // Read of the actuals and queueing of the emails happen under the household lock that the
-    // personal-account toggle holds: a check that read the old flag cannot queue its email
-    // after the toggle discarded the queue, so no stale email with personal amounts survives.
+    // The advisory lock only avoids piled-up work. The household row held FOR SHARE is what makes
+    // the check correct: the personal-account toggle (FOR UPDATE) waits for it, so the flag and the
+    // amounts read inside it are current and every row queued inside it is discarded by a later
+    // toggle. No stale email survives, even if the advisory lock is lost meanwhile.
     await this.notificationRepo.withHouseholdLock(plan.householdId, () => this.checkLocked(plan));
   }
 
   private async checkLocked(plan: Plan): Promise<void> {
+    // Settings and recipients do not depend on the personal flag: read before taking the row lock.
     const thresholds = await this.thresholdRepo.find(plan.householdId);
     if (thresholds.length === 0) {
       return;
     }
-    const view = await this.actuals.read(plan, this.clock.now());
     const recipients = await this.recipientsOf(plan);
+    await this.notificationRepo.withHouseholdShare(plan.householdId, () =>
+      this.checkShared(plan, thresholds, recipients),
+    );
+  }
+
+  private async checkShared(
+    plan: Plan,
+    thresholds: readonly number[],
+    recipients: readonly HouseholdMemberRow[],
+  ): Promise<void> {
+    const view = await this.actuals.read(plan, this.clock.now());
     for (const line of view.expenseLines) {
       for (const threshold of this.thresholdsOf(line, thresholds)) {
         await this.notify(plan, line, threshold, recipients);

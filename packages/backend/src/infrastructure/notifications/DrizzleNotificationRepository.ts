@@ -17,6 +17,7 @@ import {
   HOUSEHOLD_NOTIFY_LOCK,
   type HouseholdNotifyLock,
 } from '../database/HouseholdNotifyLock.js';
+import { ShareSlots } from '../database/ShareSlots.js';
 import { DrizzleNotificationClaim } from './DrizzleNotificationClaim.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
 import * as schema from '../../../drizzle/schema.js';
@@ -28,8 +29,13 @@ interface ExpiringConnectionSource extends Omit<ExpiringConnectionRow, 'expiresA
   readonly defaultLocale: string;
 }
 
+/** Below the default pool size (10): a share holder always finds the connections its work waits for. */
+const MAX_CONCURRENT_SHARES = 4;
+
 @Injectable()
 export class DrizzleNotificationRepository implements NotificationRepository {
+  private readonly shareSlots = new ShareSlots(MAX_CONCURRENT_SHARES);
+
   constructor(
     @Inject(DRIZZLE_DB) private readonly db: NodePgDatabase<typeof schema>,
     @Inject(HOUSEHOLD_NOTIFY_LOCK) private readonly lock: HouseholdNotifyLock,
@@ -62,6 +68,22 @@ export class DrizzleNotificationRepository implements NotificationRepository {
   ): Promise<T> {
     // The lock holds no pooled connection: `work` runs on the normal pool.
     return this.lock.run(householdId, (assertHeld) => work(assertHeld));
+  }
+
+  async withHouseholdShare<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T> {
+    // The transaction only carries the row lock: it commits after `work`, so a toggle that
+    // waits on the lock starts after every row `work` queued and then discards them.
+    return this.shareSlots.run(() =>
+      this.db.transaction(async (tx) => {
+        await tx
+          .select({ id: schema.households.id })
+          .from(schema.households)
+          .where(eq(schema.households.id, householdId))
+          .for('share');
+
+        return work();
+      }),
+    );
   }
 
   async isStillQueued(householdId: HouseholdId, id: NotificationEventId): Promise<boolean> {

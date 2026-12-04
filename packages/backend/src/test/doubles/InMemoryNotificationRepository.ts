@@ -149,6 +149,10 @@ export class InMemoryNotificationRepository implements NotificationRepository, N
     return work(() => undefined);
   }
 
+  async withHouseholdShare<T>(_householdId: unknown, work: () => Promise<T>): Promise<T> {
+    return work();
+  }
+
   async isStillQueued(_householdId: unknown, id: NotificationEventId): Promise<boolean> {
     const row = this._outbox.find((n) => n.id === id);
 

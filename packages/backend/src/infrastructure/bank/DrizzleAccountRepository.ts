@@ -65,14 +65,13 @@ export class DrizzleAccountRepository implements AccountRepository {
     // (their amounts predate the change) commit together or not at all.
     return this.lockHousehold(scope.householdId, (fence) =>
       this.db.transaction(async (tx) => {
-        // Fence: the row lock orders this commit against a send's FOR SHARE check, and the
-        // pg_locks check rolls the toggle back if the advisory lock was lost meanwhile.
+        // The row lock is what orders this commit against an evaluation's or a send's FOR SHARE
+        // read (the advisory lock may be lost at any time, see HouseholdNotifyLock).
         await tx
           .select({ id: schema.households.id })
           .from(schema.households)
           .where(eq(schema.households.id, scope.householdId))
           .for('update');
-        await this.assertFenceHeld(tx, fence);
         const rows = await tx
           .update(schema.bankAccounts)
           .set({ isPersonal })
@@ -99,6 +98,11 @@ export class DrizzleAccountRepository implements AccountRepository {
             ),
           );
 
+        // Fence, last statement before the commit: roll the toggle back if the advisory lock was
+        // lost during the writes. A loss after this point cannot let a stale decision through,
+        // because the row lock above is held until the commit.
+        await this.assertFenceHeld(tx, fence);
+
         return this.toAccount(row);
       }),
     );
@@ -111,7 +115,7 @@ export class DrizzleAccountRepository implements AccountRepository {
     return this.lock.run(householdId, (_assertHeld, fence) => work(fence));
   }
 
-  private async assertFenceHeld(
+  protected async assertFenceHeld(
     tx: Pick<NodePgDatabase<typeof schema>, 'execute'>,
     fence: LockFence | null,
   ): Promise<void> {

@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { join } from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import pg from 'pg';
 import type { Pool } from 'pg';
 import { uuidv7 } from 'uuidv7';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -48,10 +49,7 @@ import { LearnMerchantRuleUseCase } from '../../application/categorisation/Learn
 import { SuggestFromPlannedHintsUseCase } from '../../application/categorisation/SuggestFromPlannedHintsUseCase.js';
 import { SuggestFromMerchantRulesUseCase } from '../../application/categorisation/SuggestFromMerchantRulesUseCase.js';
 import { EnqueueNotificationUseCase } from '../../application/notifications/use-cases/EnqueueNotificationUseCase.js';
-import {
-  OverBudgetDetectorUseCase,
-  type OverBudgetInput,
-} from '../../application/notifications/use-cases/OverBudgetDetectorUseCase.js';
+import { OverBudgetDetectorUseCase } from '../../application/notifications/use-cases/OverBudgetDetectorUseCase.js';
 import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-cases/EvaluateOverBudgetUseCase.js';
 import { IngestBankTransactionsUseCase } from '../../application/transactions/use-cases/IngestBankTransactionsUseCase.js';
 import { MapTransactionUseCase } from '../../application/transactions/use-cases/MapTransactionUseCase.js';
@@ -170,6 +168,16 @@ class UnlockedNotificationRepository extends DrizzleNotificationRepository {
   }
 }
 
+/** The household row lock of the evaluation removed: only the advisory lock (which can be lost) remains. */
+class UnsharedNotificationRepository extends DrizzleNotificationRepository {
+  override async withHouseholdShare<T>(
+    _householdId: HouseholdId,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    return work();
+  }
+}
+
 /** Renders for real, then kills the lock session: the lock is gone between rendering and sending. */
 class LockDroppingRenderer implements TemplateRenderer {
   constructor(
@@ -212,20 +220,6 @@ let buildEvaluator: (
   repo: DrizzleNotificationRepository,
   detector: OverBudgetDetectorUseCase,
 ) => EvaluateOverBudgetUseCase;
-
-class GatedDetector extends OverBudgetDetectorUseCase {
-  constructor(
-    enqueue: EnqueueNotificationUseCase,
-    private readonly gate: Promise<void>,
-  ) {
-    super(enqueue);
-  }
-
-  override async execute(input: OverBudgetInput): Promise<void> {
-    await this.gate;
-    await super.execute(input);
-  }
-}
 
 function asHousehold<T>(fn: () => Promise<T>): Promise<T> {
   return runInDbScope({ kind: 'household', householdId: F.householdId, userId: F.ann }, fn);
@@ -988,36 +982,156 @@ describe('Integration: over-budget emails at 80 % and 100 % (REQ-003)', () => {
     expect(acquired).toBe(true);
   });
 
-  async function evaluateAcrossToggle(repo: DrizzleNotificationRepository): Promise<number> {
-    await mapTo(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent, controlMap);
-    const committed = deferred();
-    const evaluator = buildEvaluator(repo, new GatedDetector(realEnqueue, committed.promise));
-    const taken = deferred();
-    // The toggle holds the lock and has not committed: a check that read the old flag now ends
-    // up queueing its row only after the toggle discarded the queue.
-    const toggle = notificationRepo.withHouseholdLock(F.householdId, async () => {
-      taken.resolve();
-      await pause(400);
-      await fixtures.query(`UPDATE bank_accounts SET is_personal = true WHERE id = $1`, [
-        F.accountId,
-      ]);
-      await discardQueuedOverBudget();
-    });
-    await taken.promise;
-    const check = asHousehold(() => evaluator.evaluateHousehold({ householdId: F.householdId }));
-    await toggle;
-    committed.resolve();
-    await check;
+  /**
+   * The real toggle, paused right before its commit (writes done, fence passed, household row held
+   * FOR UPDATE), with its advisory lock then lost. `concurrent` is a real caller (another process,
+   * so its own lock object) that runs while the toggle is parked.
+   */
+  async function whileToggleIsParkedWithLostLock(
+    concurrent: (lock: HouseholdNotifyLock) => Promise<void>,
+  ): Promise<boolean> {
+    const atCommit = deferred();
+    const release = deferred();
+    class ParkedToggleRepository extends DrizzleAccountRepository {
+      protected override async assertFenceHeld(
+        ...args: Parameters<DrizzleAccountRepository['assertFenceHeld']>
+      ): Promise<void> {
+        await super.assertFenceHeld(...args);
+        await dropLockSessions();
+        atCommit.resolve();
+        await release.promise;
+      }
+    }
+    const togglePool = ScopedPool.create({ connectionString: appDatabaseUrl, max: 2 }, null);
+    const otherProcess = new HouseholdNotifyLock(appDatabaseUrl);
+    try {
+      const toggling = asHousehold(() =>
+        buildToggle(
+          new ParkedToggleRepository(drizzle(togglePool, { schema }), getHouseholdLock()),
+        ).execute({
+          userId: F.ann,
+          householdId: F.householdId,
+          accountId: F.accountId,
+          isPersonal: true,
+        }),
+      ).catch((error: unknown) =>
+        error instanceof HouseholdLockLostError ? null : Promise.reject(error),
+      );
+      await atCommit.promise;
+      const running = concurrent(otherProcess);
+      await pause(500);
+      release.resolve();
+      await toggling;
+      await running;
+      const { rows } = await fixtures.query<{ is_personal: boolean }>(
+        `SELECT is_personal FROM bank_accounts WHERE id = $1`,
+        [F.accountId],
+      );
 
-    return (await outboxKinds()).length;
+      return rows[0]?.is_personal === true;
+    } finally {
+      release.resolve();
+      await otherProcess.close();
+      await togglePool.end();
+    }
   }
 
-  it('ACC-001 lock: a check that read before the toggle cannot queue a row with the old amounts after it', async () => {
-    expect(await evaluateAcrossToggle(notificationRepo)).toBe(0);
+  async function evaluateWhileParked(
+    build: (lock: HouseholdNotifyLock) => DrizzleNotificationRepository,
+  ): Promise<{ queued: number; toggled: boolean }> {
+    await mapTo(await ingestRow('2026-11-03', 'q-1', 900), F.novHouseholdRent, controlMap);
+    const toggled = await whileToggleIsParkedWithLostLock((lock) => {
+      const evaluator = buildEvaluator(build(lock), new OverBudgetDetectorUseCase(realEnqueue));
+
+      return asHousehold(() => evaluator.evaluateHousehold({ householdId: F.householdId })).then(
+        () => undefined,
+      );
+    });
+
+    return { queued: (await outboxKinds()).length, toggled };
+  }
+
+  const sharing = (lock: HouseholdNotifyLock) => new DrizzleNotificationRepository(getDb(), lock);
+  const unsharing = (lock: HouseholdNotifyLock) =>
+    new UnsharedNotificationRepository(getDb(), lock);
+
+  it('ACC-001 F1+F2 evaluation: with the advisory lock lost after the toggle fence check, a check started during the uncommitted toggle waits on the household row and queues nothing for the personal account', async () => {
+    expect(await evaluateWhileParked(sharing)).toEqual({ queued: 0, toggled: true });
   });
 
-  it('ACC-001 lock, positive control: without the lock the check queues the stale row after the toggle', async () => {
-    expect(await evaluateAcrossToggle(unlockedRepo)).toBeGreaterThan(0);
+  it('ACC-001 F1 mutation control: without the FOR SHARE row lock the check queues the stale row after the toggle discarded the queue', async () => {
+    const outcome = await evaluateWhileParked(unsharing);
+
+    expect(outcome.toggled).toBe(true);
+    expect(outcome.queued).toBeGreaterThan(0);
+  });
+
+  it('ACC-001 F2 toggle: the advisory lock lost during the writes rolls the toggle back (fence is the last statement before the commit)', async () => {
+    const blocker = await fixtures.connect();
+    const lock = new HouseholdNotifyLock(appDatabaseUrl);
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query(`SELECT 1 FROM bank_accounts WHERE id = $1 FOR UPDATE`, [F.accountId]);
+      const toggling = asHousehold(() =>
+        buildToggle(new DrizzleAccountRepository(drizzle(appPool, { schema }), lock)).execute({
+          userId: F.ann,
+          householdId: F.householdId,
+          accountId: F.accountId,
+          isPersonal: true,
+        }),
+      );
+      const outcome = expect(toggling).rejects.toBeInstanceOf(HouseholdLockLostError);
+      // The toggle holds the lock and waits on the account row, i.e. inside its writes.
+      await pause(400);
+      await dropLockSessions();
+      await blocker.query('ROLLBACK');
+      await outcome;
+      const { rows } = await fixtures.query<{ is_personal: boolean }>(
+        `SELECT is_personal FROM bank_accounts WHERE id = $1`,
+        [F.accountId],
+      );
+      expect(rows[0]?.is_personal).toBe(false);
+    } finally {
+      blocker.release();
+      await lock.close();
+    }
+  });
+
+  it('ACC-001 F3 lock: close() during a slow connect ends the late session, rejects the waiter and leaves no open session', async () => {
+    const appName = `acc001-f3-${uuidv7()}`;
+    const sessions = async (): Promise<number> => {
+      const { rows } = await fixtures.query<{ n: string }>(
+        `SELECT count(*) AS n FROM pg_stat_activity WHERE application_name = $1`,
+        [appName],
+      );
+
+      return Number(rows[0]?.n);
+    };
+    const realConnect = pg.Client.prototype.connect;
+    const slow = vi.spyOn(pg.Client.prototype, 'connect').mockImplementation(async function (
+      this: pg.Client,
+    ) {
+      await Reflect.apply(realConnect, this, []);
+      await pause(600);
+    });
+    const lock = new HouseholdNotifyLock(appDatabaseUrl, appName);
+    try {
+      const waiter = lock.run(F.householdId, () => Promise.resolve());
+      const outcome = expect(waiter).rejects.toBeInstanceOf(HouseholdLockClosedError);
+      await pause(200);
+      const closing = lock.close();
+      await outcome;
+      await closing;
+      await pause(300);
+
+      expect(await sessions()).toBe(0);
+      await expect(lock.run(F.householdId, () => Promise.resolve())).rejects.toBeInstanceOf(
+        HouseholdLockClosedError,
+      );
+    } finally {
+      slow.mockRestore();
+      await lock.close();
+    }
   });
 
   it('ACC-001 atomic: a failing queue deletion rolls the flag back with it, so the account never turns personal with stale emails left', async () => {

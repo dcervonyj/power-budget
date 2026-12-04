@@ -55,6 +55,12 @@ export interface NotificationRepository {
     work: (assertHeld: () => void) => Promise<T>,
   ): Promise<T>;
   /**
+   * Runs `work` while holding the household row FOR SHARE in a pooled transaction: a personal
+   * toggle (FOR UPDATE) waits for it, and work that starts after the toggle committed reads the
+   * new flag. The over-budget check reads the flag and the amounts and queues its rows inside it.
+   */
+  withHouseholdShare<T>(householdId: HouseholdId, work: () => Promise<T>): Promise<T>;
+  /**
    * Final pre-send check for a household over-budget row: still pending (a personal toggle deletes
    * the queued rows). Reads under FOR SHARE on the household row, one short pooled transaction.
    */
