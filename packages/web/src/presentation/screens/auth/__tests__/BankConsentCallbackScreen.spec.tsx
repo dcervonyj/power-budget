@@ -1,12 +1,18 @@
 import React from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { IntlProvider } from 'react-intl';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { darkTheme } from '@power-budget/design-tokens';
 import { ThemeProvider } from '../../../components/ThemeContext.js';
 import { BankConsentCallbackScreen } from '../BankConsentCallbackScreen.js';
+import { returnToApp } from '../../../../application/bank/consentRedirect.js';
 import { spyOnApiClient } from '../../../../test/apiClientSpies.js';
+
+vi.mock('../../../../application/bank/consentRedirect.js', async (importActual) => ({
+  ...(await importActual<typeof import('../../../../application/bank/consentRedirect.js')>()),
+  returnToApp: vi.fn(),
+}));
 
 const PKO = '01900000-0000-7000-8000-000000000001';
 const MBANK = '01900000-0000-7000-8000-000000000002';
@@ -37,6 +43,7 @@ function renderAt(path: string): void {
 describe('BankConsentCallbackScreen', () => {
   beforeEach(() => {
     mockGet.mockClear();
+    vi.mocked(returnToApp).mockClear();
   });
 
   it('completes the connection named by the state the bank returns', async () => {
@@ -85,5 +92,34 @@ describe('BankConsentCallbackScreen', () => {
     renderAt(`/bank/consent/callback?code=abc&state=${PKO}.n.m`);
 
     expect(await screen.findByText('at /bank-connections?error=consent_failed')).toBeTruthy();
+  });
+
+  describe('a consent the mobile app started', () => {
+    const MOBILE_STATE = `${PKO}.m~n1.mac1`;
+
+    it('hands the code and state to the app and does not call the API', async () => {
+      renderAt(`/bank/consent/callback?code=abc&state=${MOBILE_STATE}`);
+
+      await waitFor(() => {
+        expect(returnToApp).toHaveBeenCalledWith(
+          `powerbudget://bank/consent/callback?status=ok&code=abc&state=${PKO}.m%7En1.mac1`,
+        );
+      });
+      expect(mockGet).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the bank reports an error', `?error=access_denied&state=${MOBILE_STATE}`],
+      ['code is missing', `?state=${MOBILE_STATE}`],
+    ])('returns status=error to the app when %s', async (_name, query) => {
+      renderAt(`/bank/consent/callback${query}`);
+
+      await waitFor(() => {
+        expect(returnToApp).toHaveBeenCalledWith(
+          'powerbudget://bank/consent/callback?status=error',
+        );
+      });
+      expect(mockGet).not.toHaveBeenCalled();
+    });
   });
 });

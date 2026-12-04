@@ -14,6 +14,9 @@ import { ApiClient, CategoriesApi, OnboardingApi, PlansApi } from '@power-budget
 import { ExpoSecureStoreTokenStore } from './tokens/ExpoSecureStoreTokenStore.js';
 import { resolveApiBaseUrl } from './config/ApiBaseUrl.js';
 import { AuthService } from './auth/AuthService.js';
+import { BankConnectionsStore } from '../application/bank/BankConnectionsStore.js';
+import { bindBankSession } from './bank/bindBankSession.js';
+import { ExpoConsentBrowser } from './bank/ExpoConsentBrowser.js';
 
 // Expo only inlines the literal `process.env.EXPO_PUBLIC_*` form.
 const API_BASE_URL = resolveApiBaseUrl(process.env.EXPO_PUBLIC_API_URL, __DEV__);
@@ -32,3 +35,8 @@ export const categoriesApi = new CategoriesApi(apiClient);
 
 /** Onboarding completion on the profile (shared with web). */
 export const onboardingApi = new OnboardingApi(apiClient);
+
+/** Bank connections and the consent flow in the system browser. */
+export const bankConnectionsStore = new BankConnectionsStore(apiClient, new ExpoConsentBrowser());
+
+bindBankSession(tokenStore, bankConnectionsStore);

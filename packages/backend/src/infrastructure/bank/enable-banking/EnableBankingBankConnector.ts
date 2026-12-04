@@ -82,10 +82,11 @@ export class EnableBankingBankConnector implements BankConnector {
     userId: UserId;
     bankId: BankId;
     redirectUri: string;
+    client?: 'web' | 'mobile';
     historyDays: number;
   }): Promise<{ consentUrl: string; externalConsentRef: string }> {
     const aspsp = await this.findOffered(input.bankId);
-    const state = this.state.issue(input.connectionId);
+    const state = this.state.issue(input.connectionId, input.client);
     const auth = await this.client.startAuth({
       access: { valid_until: this.validUntil(aspsp) },
       aspsp: { name: aspsp.name, country: aspsp.country },
@@ -100,12 +101,18 @@ export class EnableBankingBankConnector implements BankConnector {
   async completeConsent(input: {
     externalConsentRef: string;
     callbackPayload: Record<string, string>;
+    bankId?: BankId;
   }): Promise<{ consentToken: EncryptedString; expiresAt: Date | null }> {
     const { code, state } = input.callbackPayload;
     if (!code || !state || !this.isStateOfThisConsent(state, input.externalConsentRef)) {
       throw new BankConsentFlowError('invalid_callback');
     }
     const session = await this.client.createSession(code);
+    if (input.bankId !== undefined && !this.isBankOfSession(session, input.bankId)) {
+      // A session of another bank (a foreign code paired with this state) is never attached.
+      await this.endQuietly(session.session_id);
+      throw new BankConsentFlowError('bank_mismatch');
+    }
     // The authorization code is single-use: the session must be kept even when the catalogue is down.
     const payload: ConsentPayload = {
       v: CONSENT_VERSION,
@@ -230,6 +237,18 @@ export class EnableBankingBankConnector implements BankConnector {
     const status = mapSessionStatus(session, this.now());
     if (status === 'expired' || status === 'revoked' || status === 'closed') {
       throw new BankConsentEndedError(status);
+    }
+  }
+
+  private isBankOfSession(session: EbSession, bankId: BankId): boolean {
+    return bankId === `${session.aspsp.country}:${session.aspsp.name}`;
+  }
+
+  private async endQuietly(sessionId: string): Promise<void> {
+    try {
+      await this.client.deleteSession(sessionId);
+    } catch {
+      // The mismatch is the error to report; an unended session expires by itself.
     }
   }
 

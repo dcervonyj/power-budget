@@ -26,6 +26,16 @@ export class InitiateBankConnectionDto {
   @IsString()
   @IsNotEmpty()
   redirectUri!: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    enum: ['web', 'mobile'],
+    description:
+      'The app that starts the consent; a mobile consent is sent back to the app by the web callback page',
+  })
+  @IsOptional()
+  @IsIn(['web', 'mobile'])
+  client?: 'web' | 'mobile';
 }
 
 export class GetCatalogQueryDto {

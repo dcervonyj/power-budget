@@ -1,7 +1,12 @@
 import { apiClient } from '../../../composition.js';
 import React, { useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { connectionIdOfState } from '../../../application/bank/consentRedirect.js';
+import {
+  connectionIdOfState,
+  isMobileState,
+  mobileReturnUrl,
+  returnToApp,
+} from '../../../application/bank/consentRedirect.js';
 import { BankConsentCallbackView } from './BankConsentCallbackView.js';
 
 const FAILED_PATH = '/bank-connections?error=consent_failed';
@@ -16,12 +21,19 @@ export function BankConsentCallbackScreen(): React.JSX.Element {
   const errorParam = searchParams.get('error');
   const connectionId = state === null ? null : connectionIdOfState(state);
   const invalid = errorParam !== null || !code || !state || connectionId === null;
+  const mobile = state !== null && isMobileState(state);
 
   useEffect(() => {
     if (didRun.current) {
       return;
     }
     didRun.current = true;
+
+    if (state !== null && isMobileState(state)) {
+      returnToApp(mobileReturnUrl(errorParam !== null || !code ? null : { code, state }));
+
+      return;
+    }
 
     if (errorParam !== null || !code || !state || connectionId === null) {
       void navigate(FAILED_PATH, { replace: true });
@@ -41,5 +53,5 @@ export function BankConsentCallbackScreen(): React.JSX.Element {
     void completeConsent();
   }, [errorParam, code, state, connectionId, navigate]);
 
-  return <BankConsentCallbackView failed={invalid} />;
+  return <BankConsentCallbackView failed={invalid && !mobile} />;
 }

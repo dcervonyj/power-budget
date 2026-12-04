@@ -9,6 +9,8 @@ export interface ButtonProps {
   readonly variant?: ButtonVariant;
   readonly loading?: boolean;
   readonly disabled?: boolean;
+  /** Spoken name when the visible text alone does not say which item the button acts on. */
+  readonly accessibilityLabel?: string;
   readonly onPress?: () => void;
   readonly children: string;
 }
@@ -40,6 +42,7 @@ export function Button({
   variant = 'primary',
   loading = false,
   disabled = false,
+  accessibilityLabel,
   onPress,
   children,
 }: ButtonProps): React.JSX.Element {
@@ -56,7 +59,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={children}
+      accessibilityLabel={accessibilityLabel ?? children}
       accessibilityState={{ disabled: isDisabled }}
       aria-busy={loading}
       onPress={onPress}
@@ -72,7 +75,7 @@ export function Button({
       {loading ? (
         <ActivityIndicator
           size="small"
-          accessibilityLabel={children}
+          accessibilityLabel={accessibilityLabel ?? children}
           color={variant === 'primary' ? glass.colors.accentInk : glass.colors.fg}
         />
       ) : (

@@ -107,15 +107,13 @@ beforeEach(() => {
   page.mockReset();
   setMapping.mockReset();
   navigate.mockReset();
-  jest
-    .mocked(plansApi.list)
-    .mockResolvedValue([
-      createMock<PlanDto>({
-        id: 'now',
-        name: 'October',
-        period: { start: '2000-01-01', end: '2999-12-31' },
-      }),
-    ]);
+  jest.mocked(plansApi.list).mockResolvedValue([
+    createMock<PlanDto>({
+      id: 'now',
+      name: 'October',
+      period: { start: '2000-01-01', end: '2999-12-31' },
+    }),
+  ]);
   jest.mocked(plansApi.dashboard).mockResolvedValue(
     createMock<PlanDashboardResponseDto>({
       planId: 'now',

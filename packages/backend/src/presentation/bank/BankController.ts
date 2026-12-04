@@ -138,6 +138,7 @@ export class BankController {
         provider: dto.provider,
         bankId: dto.bankId,
         redirectUri: dto.redirectUri,
+        client: dto.client,
       });
 
       return toBankConsentLinkDto(output);
