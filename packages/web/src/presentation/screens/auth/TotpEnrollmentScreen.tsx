@@ -1,6 +1,6 @@
 import { apiClient } from '../../../composition.js';
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { readApiError } from '@power-budget/shared-app';
 import type { TotpEnrollmentDto, VerifyTotpDto } from '@power-budget/shared-app/contract';
 import {
@@ -8,6 +8,7 @@ import {
   type TotpLoadError,
   type TotpVerifyError,
 } from './TotpEnrollmentView.js';
+import { totpReturnPath } from './totpReturn.js';
 
 // `POST /auth/totp/enable` answers TotpEnrollmentDto `{ qrCodeUri, secret }`: the API
 // issues no recovery codes, so there is no recovery-code step.
@@ -24,6 +25,7 @@ function classifyVerifyError(err: unknown): TotpVerifyError {
 
 export function TotpEnrollmentScreen(): React.JSX.Element {
   const navigate = useNavigate();
+  const { search } = useLocation();
 
   const [totpData, setTotpData] = useState<TotpEnrollmentDto | null>(null);
   const [loadError, setLoadError] = useState<TotpLoadError | null>(null);
@@ -59,7 +61,7 @@ export function TotpEnrollmentScreen(): React.JSX.Element {
     try {
       const body: VerifyTotpDto = { code };
       await apiClient.post('/auth/totp/verify', body);
-      void navigate('/dashboard');
+      void navigate(totpReturnPath(search));
     } catch (err: unknown) {
       setVerifyError(classifyVerifyError(err));
     } finally {

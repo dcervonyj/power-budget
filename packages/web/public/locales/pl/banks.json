@@ -44,5 +44,7 @@
   "bank.add.connect.action": "Przejdź do banku",
   "bank.provider.enable_banking": "Open Banking (PSD2)",
   "bank.add.bank.loading": "Ładowanie banków…",
-  "bank.add.bank.loadFailed": "Nie udało się wczytać banków. Spróbuj ponownie."
+  "bank.add.bank.loadFailed": "Nie udało się wczytać banków. Spróbuj ponownie.",
+  "bank.error.totpRequired": "Skonfiguruj uwierzytelnianie dwuskładnikowe, aby połączyć bank",
+  "bank.error.totpRequired.action": "Skonfiguruj uwierzytelnianie dwuskładnikowe"
 }

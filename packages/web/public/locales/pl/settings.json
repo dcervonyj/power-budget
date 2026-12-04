@@ -3,5 +3,11 @@
   "settings.tabs.label": "Sekcje ustawień",
   "settings.appearance.title": "Wygląd",
   "settings.appearance.description": "Wybierz Noc, Dzień albo ustawienie urządzenia. Wybór jest zapamiętany na tym urządzeniu.",
-  "screen.auditLog.error": "Nie udało się wczytać dziennika zdarzeń"
+  "screen.auditLog.error": "Nie udało się wczytać dziennika zdarzeń",
+  "settings.tab.security": "Bezpieczeństwo",
+  "settings.security.title": "Uwierzytelnianie dwuskładnikowe",
+  "settings.security.status.on": "Status: włączone",
+  "settings.security.status.off": "Status: wyłączone",
+  "settings.security.setUp": "Skonfiguruj uwierzytelnianie dwuskładnikowe",
+  "settings.security.loadFailed": "Nie udało się wczytać statusu uwierzytelniania dwuskładnikowego."
 }

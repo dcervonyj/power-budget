@@ -10,6 +10,7 @@ import { AddBankConnectionScreen } from '../screens/app/AddBankConnectionScreen.
 import { CategoriesScreen } from '../screens/app/CategoriesScreen.js';
 import { HouseholdScreen } from '../screens/app/HouseholdScreen.js';
 import { AuditLogScreen } from '../screens/app/AuditLogScreen.js';
+import { AppTotpEnrollmentScreen } from '../screens/app/AppTotpEnrollmentScreen.js';
 import { AddExpenseScreen } from '../screens/app/AddExpenseScreen.js';
 import { renderStackHeader } from './headers.js';
 import { useShellLabels } from './useShellLabels.js';
@@ -66,6 +67,11 @@ export function AppStackNavigator(): React.JSX.Element {
         name="AddExpense"
         component={AddExpenseScreen}
         options={{ title: labels.title('addExpense'), presentation: 'modal' }}
+      />
+      <Stack.Screen
+        name="TotpEnrollment"
+        component={AppTotpEnrollmentScreen}
+        options={{ title: labels.title('totpEnrollment') }}
       />
     </Stack.Navigator>
   );

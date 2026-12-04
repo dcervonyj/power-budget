@@ -39,6 +39,8 @@ export interface BankConnectionsViewProps {
   readonly onDismissOutcome: () => void;
   /** Retry of a failed consent; absent when its bank is not known. */
   readonly onRetryConsent?: () => void;
+  /** Opens the 2FA enrolment (the outcome `requires_totp_enrollment`). */
+  readonly onSetUpTotp?: () => void;
 }
 
 const useStyles = makeStyles((glass) => ({
@@ -68,6 +70,7 @@ export function BankConnectionsView(props: BankConnectionsViewProps): React.JSX.
           labels={labels}
           onDismiss={props.onDismissOutcome}
           onRetry={props.onRetryConsent}
+          onSetUpTotp={props.onSetUpTotp}
         />
       )}
       {failedRow === undefined ? null : (

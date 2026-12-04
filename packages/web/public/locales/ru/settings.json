@@ -3,5 +3,11 @@
   "settings.tabs.label": "Разделы настроек",
   "settings.appearance.title": "Оформление",
   "settings.appearance.description": "Выберите Ночь, День или тему устройства. Выбор сохраняется на этом устройстве.",
-  "screen.auditLog.error": "Не удалось загрузить журнал аудита"
+  "screen.auditLog.error": "Не удалось загрузить журнал аудита",
+  "settings.tab.security": "Безопасность",
+  "settings.security.title": "Двухфакторная аутентификация",
+  "settings.security.status.on": "Статус: включено",
+  "settings.security.status.off": "Статус: выключено",
+  "settings.security.setUp": "Настроить двухфакторную аутентификацию",
+  "settings.security.loadFailed": "Не удалось загрузить статус двухфакторной аутентификации."
 }

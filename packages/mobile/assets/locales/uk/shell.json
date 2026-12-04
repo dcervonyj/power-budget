@@ -15,5 +15,6 @@
   "shell.title.transaction": "Транзакція",
   "shell.title.planEditor": "Редагувати план",
   "shell.title.planDashboard": "План",
-  "shell.title.addBank": "Додати банк"
+  "shell.title.addBank": "Додати банк",
+  "shell.title.totpEnrollment": "Двофакторна автентифікація"
 }

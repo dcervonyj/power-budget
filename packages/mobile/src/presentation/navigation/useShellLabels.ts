@@ -9,7 +9,8 @@ export type ShellTitleKey =
   | 'planEditor'
   | 'planDashboard'
   | 'addBank'
-  | 'addExpense';
+  | 'addExpense'
+  | 'totpEnrollment';
 
 export interface ShellLabels {
   tab(key: ShellTabKey): string;
@@ -59,6 +60,12 @@ export function useShellLabels(): ShellLabels {
       }
       if (key === 'addBank') {
         return intl.formatMessage({ id: 'shell.title.addBank', defaultMessage: 'Add a bank' });
+      }
+      if (key === 'totpEnrollment') {
+        return intl.formatMessage({
+          id: 'shell.title.totpEnrollment',
+          defaultMessage: 'Two-factor authentication',
+        });
       }
       if (key === 'addExpense') {
         return intl.formatMessage({ id: 'shell.tab.add', defaultMessage: 'Add expense' });

@@ -8,6 +8,9 @@ import { Input } from '../Input.js';
 import { ErrorBanner } from '../shared/ErrorBanner.js';
 import type { Bank, Step } from '../../../application/bank/addBankFlow.js';
 
+/** Why the connect request failed: 2FA must be set up first, or anything else. */
+export type ConnectError = 'failed' | 'requires_totp_enrollment';
+
 export interface AddBankConnectionViewProps {
   readonly step: Step;
   readonly banks: readonly Bank[];
@@ -16,7 +19,8 @@ export interface AddBankConnectionViewProps {
   readonly bankSearch: string;
   readonly selectedBank: Bank | null;
   readonly submitting: boolean;
-  readonly failed: boolean;
+  readonly connectError: ConnectError | null;
+  readonly onSetUpTotp: () => void;
   readonly onSearch: (value: string) => void;
   readonly onBank: (bank: Bank) => void;
   readonly onBack: () => void;
@@ -274,9 +278,10 @@ function ScopeRow({ children }: { children: React.ReactNode }): React.JSX.Elemen
 function ConnectStep({
   selectedBank,
   submitting,
-  failed,
+  connectError,
   onBack,
   onConnect,
+  onSetUpTotp,
 }: AddBankConnectionViewProps): React.JSX.Element {
   return (
     <>
@@ -297,7 +302,7 @@ function ConnectStep({
           />
         </p>
       </GlassPanel>
-      {failed && (
+      {connectError === 'failed' && (
         <ErrorBanner
           message={
             <FormattedMessage
@@ -306,6 +311,26 @@ function ConnectStep({
             />
           }
         />
+      )}
+      {connectError === 'requires_totp_enrollment' && (
+        <ErrorBanner
+          message={
+            <FormattedMessage
+              id="bank.error.totpRequired"
+              defaultMessage="Set up two-factor authentication to connect a bank"
+            />
+          }
+        />
+      )}
+      {connectError === 'requires_totp_enrollment' && (
+        <div>
+          <Button variant="primary" onClick={onSetUpTotp}>
+            <FormattedMessage
+              id="bank.error.totpRequired.action"
+              defaultMessage="Set up two-factor authentication"
+            />
+          </Button>
+        </div>
       )}
       <div style={ACTIONS_STYLE}>
         <Button variant="secondary" onClick={onBack}>

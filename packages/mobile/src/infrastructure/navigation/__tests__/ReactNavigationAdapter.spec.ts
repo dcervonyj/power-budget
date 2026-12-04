@@ -39,4 +39,12 @@ describe('ReactNavigationAdapter', () => {
       params: { planId: 'p2' },
     });
   });
+
+  it('opens the 2FA enrolment in the logged-in stack, not the gone pre-login stack', () => {
+    const { adapter, navigate } = setup();
+
+    adapter.navigate({ type: 'auth/totp-enrolment' });
+
+    expect(navigate).toHaveBeenCalledWith('App', { screen: 'TotpEnrollment', params: undefined });
+  });
 });

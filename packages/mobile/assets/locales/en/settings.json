@@ -26,5 +26,10 @@
   "settings.notifications.error.notInteger": "Use whole numbers only, for example 80, 100.",
   "settings.notifications.error.outOfRange": "Each percentage must be between 1 and 200.",
   "settings.notifications.error.duplicate": "Each percentage can appear only once.",
-  "settings.notifications.error.notOwner": "Only the household owner can change this."
+  "settings.notifications.error.notOwner": "Only the household owner can change this.",
+  "settings.security.title": "Two-factor authentication",
+  "settings.security.status.on": "Status: on",
+  "settings.security.status.off": "Status: off",
+  "settings.security.setUp": "Set up two-factor authentication",
+  "settings.security.loadFailed": "Could not load the two-factor authentication status."
 }

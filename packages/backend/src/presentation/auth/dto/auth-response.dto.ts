@@ -30,6 +30,14 @@ export class TotpEnrollmentDto {
   secret!: string;
 }
 
+export class TotpStatusDto {
+  @ApiProperty({
+    type: Boolean,
+    description: 'True once a TOTP enrolment was confirmed with a code',
+  })
+  enabled!: boolean;
+}
+
 export class GoogleSigninConfigDto {
   @ApiProperty({ type: Boolean, description: 'False until GOOGLE_OAUTH_CLIENT_ID is set' })
   enabled!: boolean;

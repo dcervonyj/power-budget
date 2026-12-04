@@ -44,5 +44,7 @@
   "bank.add.connect.action": "Continue to your bank",
   "bank.provider.enable_banking": "Open Banking (PSD2)",
   "bank.add.bank.loading": "Loading banks…",
-  "bank.add.bank.loadFailed": "Could not load the banks. Please try again."
+  "bank.add.bank.loadFailed": "Could not load the banks. Please try again.",
+  "bank.error.totpRequired": "Set up two-factor authentication to connect a bank",
+  "bank.error.totpRequired.action": "Set up two-factor authentication"
 }
