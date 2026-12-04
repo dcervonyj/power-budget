@@ -44,6 +44,7 @@ function aggregate(
     totalAmountMinor,
     currency: 'PLN',
     transactionCount,
+    unconverted: [],
   };
 }
 

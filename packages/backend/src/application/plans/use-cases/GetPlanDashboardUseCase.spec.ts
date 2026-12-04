@@ -43,6 +43,8 @@ function makeMockView(): PlanActualsView {
     totalActualExpenses: zero,
     unplannedExpenses: zero,
     unplannedIncome: zero,
+    unconvertedIncome: [],
+    unconvertedExpenses: [],
     net: zero,
     asOf: IsoDate.of('2024-01-15'),
   };

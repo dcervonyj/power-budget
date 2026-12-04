@@ -16,9 +16,17 @@ import type { DispatchNotificationJobPayload } from '../../infrastructure/notifi
 
 const PASSWORD = 'Str0ngPass!';
 const GROCERIES = '550e8400-e29b-41d4-a716-446655440000';
-// A past month, so the dashboard takes its FX rates for the period end (2026-09-30).
+// A past month, so plan amounts take the FX rates of the period end (2026-09-30).
 const PERIOD_START = '2026-09-01';
-const RATE_DATE = '2026-09-30';
+/**
+ * EUR/PLN as published: Thursday 10 Sep, Friday 11 Sep and the period end. Nothing on the
+ * weekend of 12-13 Sep, and nothing from 12 Sep to 29 Sep.
+ */
+const EUR_PLN_RATES: readonly (readonly [string, string])[] = [
+  ['2026-09-10', '4.20'],
+  ['2026-09-11', '4.30'],
+  ['2026-09-30', '4.25'],
+];
 const TEMPLATE_DIR = join(__dirname, '../../infrastructure/notifications/templates');
 const INVITE_LINK = /href="http:\/\/localhost:3000\/invite\/accept\?token=([0-9a-f]{64})"/;
 
@@ -37,6 +45,8 @@ interface LineBody {
   readonly plannedItemId: string;
   readonly planned: MoneyBody;
   readonly actual: MoneyBody;
+  readonly unconvertedActual: MoneyBody[];
+  readonly unconvertedPlanned: MoneyBody | null;
 }
 
 interface DashboardBody {
@@ -47,6 +57,12 @@ interface DashboardBody {
   readonly unplannedExpenses: MoneyBody;
   readonly unplannedIncome: MoneyBody;
   readonly net: MoneyBody;
+  readonly unconvertedIncome: MoneyBody[];
+  readonly unconvertedExpenses: MoneyBody[];
+}
+
+interface UnplannedBody {
+  readonly items: { description: string; currency: string; unconverted: boolean }[];
 }
 
 interface CategoryBody {
@@ -55,6 +71,7 @@ interface CategoryBody {
   readonly totalAmountMinor: string;
   readonly currency: string;
   readonly transactionCount: number;
+  readonly unconverted: MoneyBody[];
 }
 
 /**
@@ -70,6 +87,7 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
   let groceriesItem: string;
   let travelItem: string;
   let annaAccount: string;
+  let bobAccount: string;
 
   beforeAll(async () => {
     await startContainers();
@@ -83,11 +101,13 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
        VALUES ($1, NULL, 'expense.groceries', 'Groceries', 'expense')`,
       [GROCERIES],
     );
-    await getPool().query(
-      `INSERT INTO fx_rates (id, base, quote, rate_on_date, rate, source)
-       VALUES ($1, 'EUR', 'PLN', $2, '4.25', 'ecb')`,
-      [uuidv7(), RATE_DATE],
-    );
+    for (const [date, rate] of EUR_PLN_RATES) {
+      await getPool().query(
+        `INSERT INTO fx_rates (id, base, quote, rate_on_date, rate, source)
+         VALUES ($1, 'EUR', 'PLN', $2, $3, 'ecb')`,
+        [uuidv7(), date, rate],
+      );
+    }
     anna = await register('anna-d@example.com');
     bob = await partnerOf(anna, 'bob-d@example.com');
     await seedActivity();
@@ -101,8 +121,8 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
   /**
    * Household plan in PLN: Groceries 1 000.00 PLN (seeded category) and Travel 100.00 EUR.
    * Anna (PLN account): groceries -200.00, refund +50.00, plus an ignored, a transfer
-   * and an out-of-period transaction. Bob (private EUR account): groceries -10.00 EUR,
-   * unplanned taxi -20.00 EUR.
+   * and an out-of-period transaction. Bob (private EUR account): groceries -10.00 EUR on
+   * Thursday 10 Sep, unplanned taxi -20.00 EUR on Saturday 12 Sep.
    */
   async function seedActivity(): Promise<void> {
     planId = await createPlan(anna, 'household', 'PLN');
@@ -111,14 +131,14 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
     travelItem = await addItem(anna, planId, travel, '10000', 'EUR');
 
     annaAccount = await insertAccount(anna, 'PLN');
-    const bobAccount = await insertAccount(bob, 'EUR');
+    bobAccount = await insertAccount(bob, 'EUR');
     const buy = await insertTx(anna, annaAccount, '2026-09-05', -20000n, 'PLN', 'Market');
     const refund = await insertTx(anna, annaAccount, '2026-09-06', 5000n, 'PLN', 'Market refund');
     await insertTx(anna, annaAccount, '2026-09-07', -99900n, 'PLN', 'Ignored', true);
     const toSavings = await insertTx(anna, annaAccount, '2026-09-08', -30000n, 'PLN', 'Savings');
     await insertTx(anna, annaAccount, '2026-10-01', -7000n, 'PLN', 'Next month');
     const bobGroceries = await insertTx(bob, bobAccount, '2026-09-10', -1000n, 'EUR', 'Bob secret');
-    await insertTx(bob, bobAccount, '2026-09-11', -2000n, 'EUR', 'Bob private taxi');
+    await insertTx(bob, bobAccount, '2026-09-12', -2000n, 'EUR', 'Bob private taxi');
 
     await insertMapping(buy, groceriesItem, anna);
     await insertMapping(refund, groceriesItem, anna);
@@ -131,26 +151,131 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
   }
 
   describe('GET /plans/:id/dashboard', () => {
-    it('converts PLN and EUR into the base currency, signs refunds and skips ignored, transfers and other periods', async () => {
+    it('converts each EUR transaction at the rate of its booking date, signs refunds and skips ignored, transfers and other periods', async () => {
       const res = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
 
       expect(res.status).toBe(200);
       const lines = new Map(res.body.expenseLines.map((l) => [l.plannedItemId, l]));
-      // -200.00 + 50.00 PLN, and Bob's -10.00 EUR = 42.50 PLN
+      // -200.00 + 50.00 PLN, and Bob's -10.00 EUR at the 10 Sep rate 4.20 = 42.00 PLN
       expect(lines.get(groceriesItem)).toMatchObject({
         planned: { amountMinor: '100000', currency: 'PLN' },
-        actual: { amountMinor: '19250', currency: 'PLN' },
+        actual: { amountMinor: '19200', currency: 'PLN' },
+        unconvertedActual: [],
+        unconvertedPlanned: null,
       });
+      // The plan amount keeps its rule: the rate of the period end, 4.25.
       expect(lines.get(travelItem)).toMatchObject({
         planned: { amountMinor: '42500', currency: 'PLN' },
         actual: { amountMinor: '0', currency: 'PLN' },
       });
       expect(res.body.totalPlannedExpenses).toEqual({ amountMinor: '142500', currency: 'PLN' });
-      expect(res.body.totalActualExpenses).toEqual({ amountMinor: '19250', currency: 'PLN' });
-      // Bob's unplanned taxi counts in the household total (aggregate only): 20.00 EUR
-      expect(res.body.unplannedExpenses).toEqual({ amountMinor: '8500', currency: 'PLN' });
+      expect(res.body.totalActualExpenses).toEqual({ amountMinor: '19200', currency: 'PLN' });
+      // Bob's unplanned taxi counts in the household total (aggregate only): 20.00 EUR booked
+      // on Saturday 12 Sep takes Friday's rate 4.30 = 86.00 PLN.
+      expect(res.body.unplannedExpenses).toEqual({ amountMinor: '8600', currency: 'PLN' });
       expect(res.body.unplannedIncome).toEqual({ amountMinor: '0', currency: 'PLN' });
-      expect(res.body.net).toEqual({ amountMinor: '-27750', currency: 'PLN' });
+      expect(res.body.net).toEqual({ amountMinor: '-27800', currency: 'PLN' });
+      expect(res.body.unconvertedExpenses).toEqual([]);
+      expect(res.body.unconvertedIncome).toEqual([]);
+    });
+
+    it('rounds a total once, from the exact sum, not per transaction', async () => {
+      // 3 x 0.01 EUR at 4.30 = 0.129 PLN: 0.13 from the sum, 0.12 if each row were rounded.
+      await insertTx(bob, bobAccount, '2026-09-11', -1n, 'EUR', 'Cent 1');
+      await insertTx(bob, bobAccount, '2026-09-11', -1n, 'EUR', 'Cent 2');
+      await insertTx(bob, bobAccount, '2026-09-11', -1n, 'EUR', 'Cent 3');
+
+      const res = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.unplannedExpenses).toEqual({ amountMinor: '8613', currency: 'PLN' });
+      expect(res.body.net).toEqual({ amountMinor: '-27813', currency: 'PLN' });
+    });
+
+    it('converts a transaction at the nearest previous published rate however old it is', async () => {
+      // 25 Sep: the last rate on or before it is 11 Sep (14 days old), 4.30; 30 Sep is later.
+      const late = await insertTx(bob, bobAccount, '2026-09-25', -500n, 'EUR', 'Late groceries');
+      await insertMapping(late, groceriesItem, bob);
+      await insertTx(bob, bobAccount, '2026-09-25', -700n, 'EUR', 'Late taxi');
+      await insertTx(bob, bobAccount, '2026-09-26', 300n, 'EUR', 'Late cashback');
+
+      const res = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
+
+      expect(res.status).toBe(200);
+      const lines = new Map(res.body.expenseLines.map((l) => [l.plannedItemId, l]));
+      expect(lines.get(groceriesItem)).toMatchObject({
+        actual: { amountMinor: '21350', currency: 'PLN' },
+        unconvertedActual: [],
+      });
+      expect(res.body.totalActualExpenses).toEqual({ amountMinor: '21350', currency: 'PLN' });
+      expect(res.body.unplannedExpenses).toEqual({ amountMinor: '11610', currency: 'PLN' });
+      expect(res.body.unplannedIncome).toEqual({ amountMinor: '1290', currency: 'PLN' });
+      expect(res.body.unconvertedExpenses).toEqual([]);
+      expect(res.body.unconvertedIncome).toEqual([]);
+    });
+
+    it('uses the latest rate published before the period when none is published inside it up to the day', async () => {
+      await getPool().query(
+        `INSERT INTO fx_rates (id, base, quote, rate_on_date, rate, source)
+         VALUES ($1, 'EUR', 'PLN', '2026-07-15', '4.10', 'ecb')`,
+        [uuidv7()],
+      );
+      const early = await insertTx(bob, bobAccount, '2026-09-05', -1000n, 'EUR', 'Early groceries');
+      await insertMapping(early, groceriesItem, bob);
+
+      const res = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
+
+      expect(res.status).toBe(200);
+      const lines = new Map(res.body.expenseLines.map((l) => [l.plannedItemId, l]));
+      // 10.00 EUR at 4.10 (48 days before the period) = 41.00 PLN on top of 192.00.
+      expect(lines.get(groceriesItem)).toMatchObject({
+        actual: { amountMinor: '23300', currency: 'PLN' },
+        unconvertedActual: [],
+      });
+      expect(res.body.unconvertedExpenses).toEqual([]);
+    });
+
+    it('converts with a rate published more than 36,500 days before the period', async () => {
+      await getPool().query(`DELETE FROM fx_rates WHERE rate_on_date >= '2026-01-01'`);
+      await getPool().query(
+        `INSERT INTO fx_rates (id, base, quote, rate_on_date, rate, source)
+         VALUES ($1, 'EUR', 'PLN', '1900-01-02', '4.00', 'ecb')`,
+        [uuidv7()],
+      );
+      const early = await insertTx(bob, bobAccount, '2026-09-05', -1000n, 'EUR', 'Ancient rate');
+      await insertMapping(early, groceriesItem, bob);
+
+      const res = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
+
+      expect(res.status).toBe(200);
+      const lines = new Map(res.body.expenseLines.map((l) => [l.plannedItemId, l]));
+      // Only the 1900 rate is left: 192.00 - 42.00 + 2 x 40.00 (Bob's 10.00 EUR on 5 and 10 Sep) = 230.00; the old 36,500-day limit left it unconverted.
+      expect(lines.get(groceriesItem)).toMatchObject({
+        actual: { amountMinor: '23000', currency: 'PLN' },
+        unconvertedActual: [],
+      });
+      expect(res.body.unconvertedExpenses).toEqual([]);
+    });
+
+    it('leaves a transaction booked before any published rate unconverted and out of the totals', async () => {
+      const early = await insertTx(bob, bobAccount, '2026-09-05', -500n, 'EUR', 'Early groceries');
+      await insertMapping(early, groceriesItem, bob);
+      await insertTx(bob, bobAccount, '2026-09-05', -700n, 'EUR', 'Early taxi');
+      await insertTx(bob, bobAccount, '2026-09-06', 300n, 'EUR', 'Early cashback');
+
+      const res = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
+
+      expect(res.status).toBe(200);
+      const lines = new Map(res.body.expenseLines.map((l) => [l.plannedItemId, l]));
+      expect(lines.get(groceriesItem)).toMatchObject({
+        actual: { amountMinor: '19200', currency: 'PLN' },
+        unconvertedActual: [{ amountMinor: '500', currency: 'EUR' }],
+      });
+      expect(res.body.totalActualExpenses).toEqual({ amountMinor: '19200', currency: 'PLN' });
+      expect(res.body.unplannedExpenses).toEqual({ amountMinor: '8600', currency: 'PLN' });
+      expect(res.body.net).toEqual({ amountMinor: '-27800', currency: 'PLN' });
+      expect(res.body.unconvertedExpenses).toEqual([{ amountMinor: '1200', currency: 'EUR' }]);
+      expect(res.body.unconvertedIncome).toEqual([{ amountMinor: '300', currency: 'EUR' }]);
     });
 
     it('stays 200 with unchanged numbers when a row is in a currency the app does not support', async () => {
@@ -159,8 +284,9 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       const res = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
 
       expect(res.status).toBe(200);
-      expect(res.body.totalActualExpenses).toEqual({ amountMinor: '19250', currency: 'PLN' });
-      expect(res.body.net).toEqual({ amountMinor: '-27750', currency: 'PLN' });
+      expect(res.body.totalActualExpenses).toEqual({ amountMinor: '19200', currency: 'PLN' });
+      expect(res.body.net).toEqual({ amountMinor: '-27800', currency: 'PLN' });
+      expect(res.body.unconvertedExpenses).toEqual([]);
     });
 
     it('counts only the owner transactions as unplanned in a personal plan', async () => {
@@ -173,15 +299,38 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       expect(res.body.unplannedExpenses).toEqual({ amountMinor: '0', currency: 'PLN' });
     });
 
-    it('answers 503 fx_rate_unavailable instead of 500 when a rate is missing', async () => {
-      const usdPlan = await createPlan(anna, 'personal', 'USD');
-      await insertTx(anna, annaAccount, '2026-09-20', -1500n, 'PLN', 'Coffee');
+    it.each(['USD', 'RUB'])(
+      'answers 200, not 503, for a %s plan with no rates at all',
+      async (base) => {
+        const plan = await createPlan(anna, 'personal', base);
+        const item = await addItem(anna, plan, GROCERIES, '5000', 'PLN');
+        await insertTx(anna, annaAccount, '2026-09-20', -1500n, 'PLN', 'Coffee');
 
-      const res = await get<{ code: string }>(anna, `/plans/${usdPlan}/dashboard`);
+        const res = await get<DashboardBody>(anna, `/plans/${plan}/dashboard`);
+        const list = await get<UnplannedBody>(
+          anna,
+          `/plans/${plan}/dashboard/unplanned?direction=expense`,
+        );
 
-      expect(res.status).toBe(503);
-      expect(res.body.code).toBe('fx_rate_unavailable');
-    });
+        expect(res.status).toBe(200);
+        expect(res.body.baseCurrency).toBe(base);
+        expect(res.body.unplannedExpenses).toEqual({ amountMinor: '0', currency: base });
+        expect(res.body.unconvertedExpenses).toEqual([{ amountMinor: '1500', currency: 'PLN' }]);
+        expect(res.body.net).toEqual({ amountMinor: '0', currency: base });
+        expect(res.body.expenseLines).toEqual([
+          expect.objectContaining({
+            plannedItemId: item,
+            planned: { amountMinor: '0', currency: base },
+            unconvertedPlanned: { amountMinor: '5000', currency: 'PLN' },
+          }),
+        ]);
+        expect(res.body.totalPlannedExpenses).toEqual({ amountMinor: '0', currency: base });
+        expect(list.status).toBe(200);
+        expect(list.body.items).toEqual([
+          expect.objectContaining({ description: 'Coffee', currency: 'PLN', unconverted: true }),
+        ]);
+      },
+    );
   });
 
   describe('GET /households/:id/dashboard', () => {
@@ -198,10 +347,29 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
         categoryId: GROCERIES,
         categoryName: 'Groceries',
         privacyLevel: 'total_only',
-        totalAmountMinor: '19250',
+        totalAmountMinor: '19200',
         currency: 'PLN',
         // Anna's own two; Bob's transaction stays hidden at the default total_only level.
         transactionCount: 2,
+        unconverted: [],
+      });
+    });
+
+    it('answers 200 and lists the amount with no rate apart from the category total', async () => {
+      const early = await insertTx(bob, bobAccount, '2026-09-05', -500n, 'EUR', 'Early groceries');
+      await insertMapping(early, groceriesItem, bob);
+
+      const res = await get<{ categories: CategoryBody[] }>(
+        anna,
+        `/households/${anna.householdId}/dashboard?planId=${planId}`,
+      );
+
+      expect(res.status).toBe(200);
+      const groceries = res.body.categories.find((c) => c.categoryId === GROCERIES);
+      expect(groceries).toMatchObject({
+        totalAmountMinor: '19200',
+        currency: 'PLN',
+        unconverted: [{ amountMinor: '500', currency: 'EUR' }],
       });
     });
 
@@ -214,17 +382,17 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       expect(res.status).toBe(200);
       expect(res.raw).not.toContain('Market');
       const groceries = res.body.categories.find((c) => c.categoryId === GROCERIES);
-      expect(groceries).toMatchObject({ totalAmountMinor: '19250', transactionCount: 1 });
+      expect(groceries).toMatchObject({ totalAmountMinor: '19200', transactionCount: 1 });
     });
   });
 
   describe('GET /plans/:id/dashboard/unplanned', () => {
     it("lists only the caller's own transactions", async () => {
-      const annaList = await get<{ items: { description: string }[] }>(
+      const annaList = await get<UnplannedBody>(
         anna,
         `/plans/${planId}/dashboard/unplanned?direction=expense&limit=1000`,
       );
-      const bobList = await get<{ items: { description: string }[] }>(
+      const bobList = await get<UnplannedBody>(
         bob,
         `/plans/${planId}/dashboard/unplanned?direction=expense`,
       );
@@ -233,6 +401,24 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       expect(annaList.raw).not.toContain('Bob private taxi');
       expect(annaList.body.items).toEqual([]);
       expect(bobList.body.items.map((i) => i.description)).toEqual(['Bob private taxi']);
+    });
+
+    it('marks only the rows with no rate published on or before their booking date', async () => {
+      await insertTx(bob, bobAccount, '2026-09-25', -700n, 'EUR', 'Late taxi'); // 11 Sep rate, 14 days old
+      await insertTx(bob, bobAccount, '2026-09-05', -700n, 'EUR', 'Early taxi'); // before any rate
+
+      const list = await get<UnplannedBody>(
+        bob,
+        `/plans/${planId}/dashboard/unplanned?direction=expense`,
+      );
+
+      expect(list.status).toBe(200);
+      const marks = new Map(list.body.items.map((i) => [i.description, i.unconverted]));
+      expect(Object.fromEntries(marks)).toEqual({
+        'Late taxi': false,
+        'Bob private taxi': false,
+        'Early taxi': true,
+      });
     });
   });
 

@@ -43,6 +43,8 @@ function line(plannedMinor: bigint, actualMinor: bigint): PlannedItemActuals {
     actual: { amountMinor: actualMinor, currency: 'PLN' },
     remaining: { amountMinor: plannedMinor - actualMinor, currency: 'PLN' },
     progressBand: 'ok',
+    unconvertedActual: [],
+    unconvertedPlanned: null,
   };
 }
 

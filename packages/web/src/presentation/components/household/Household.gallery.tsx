@@ -145,6 +145,7 @@ function line(
     totalAmountMinor,
     currency: 'PLN',
     transactionCount,
+    unconverted: [],
   };
 }
 

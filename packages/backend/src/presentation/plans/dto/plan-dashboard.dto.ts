@@ -3,8 +3,8 @@ import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import type { PlanActualsView, PlannedItemActuals } from '@power-budget/core';
 import type {
-  UnplannedTransactionItem,
-  UnplannedTransactionPage,
+  UnplannedTransactionList,
+  UnplannedTransactionListItem,
 } from '../../../domain/plans/ports.js';
 import { MoneyDto, minorUnitsToString, toMoneyDto } from '../../http/money.js';
 import { ClampMax } from '../../http/validators.js';
@@ -66,6 +66,21 @@ export class PlannedItemActualsDto {
 
   @ApiProperty({ enum: ['ok', 'warning', 'over'] })
   progressBand!: string;
+
+  @ApiProperty({
+    type: [MoneyDto],
+    description:
+      'Transactions with no exchange rate on their booking date, summed per original currency (spend positive on an expense line). Not part of `actual` or of any total. Empty when everything converted',
+  })
+  unconvertedActual!: MoneyDto[];
+
+  @ApiProperty({
+    type: MoneyDto,
+    nullable: true,
+    description:
+      'The plan amount in its own currency when it has no exchange rate, else null. When set, `planned` and `remaining` are zero, the band is `ok` and the amount is not in the planned totals',
+  })
+  unconvertedPlanned!: MoneyDto | null;
 }
 
 export class PlanDashboardResponseDto {
@@ -109,6 +124,19 @@ export class PlanDashboardResponseDto {
   })
   net!: MoneyDto;
 
+  @ApiProperty({
+    type: [MoneyDto],
+    description:
+      'Income (planned and unplanned) with no exchange rate on its booking date, per original currency. Not part of any total. Each transaction converts at the latest rate published on or before its booking date, at most 7 days older',
+  })
+  unconvertedIncome!: MoneyDto[];
+
+  @ApiProperty({
+    type: [MoneyDto],
+    description: 'As unconvertedIncome, for expenses (spend positive)',
+  })
+  unconvertedExpenses!: MoneyDto[];
+
   @ApiProperty({ type: String, example: '2024-06-15' })
   asOf!: string;
 }
@@ -134,6 +162,13 @@ export class UnplannedTransactionDto {
 
   @ApiProperty({ type: String })
   source!: string;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      "True when there is no exchange rate into the plan's base currency on the booking date: the row is not part of the dashboard totals",
+  })
+  unconverted!: boolean;
 }
 
 export class UnplannedTransactionPageDto {
@@ -162,12 +197,14 @@ export function toPlanDashboardDto(view: PlanActualsView): PlanDashboardResponse
     unplannedExpenses: toMoneyDto(view.unplannedExpenses),
     unplannedIncome: toMoneyDto(view.unplannedIncome),
     net: toMoneyDto(view.net),
+    unconvertedIncome: view.unconvertedIncome.map(toMoneyDto),
+    unconvertedExpenses: view.unconvertedExpenses.map(toMoneyDto),
     asOf: view.asOf,
   };
 }
 
 export function toUnplannedTransactionPageDto(
-  page: UnplannedTransactionPage,
+  page: UnplannedTransactionList,
 ): UnplannedTransactionPageDto {
   return { items: page.items.map(toUnplannedTransactionDto), nextCursor: page.nextCursor };
 }
@@ -181,10 +218,13 @@ function toPlannedItemActualsDto(line: PlannedItemActuals): PlannedItemActualsDt
     actual: toMoneyDto(line.actual),
     remaining: toMoneyDto(line.remaining),
     progressBand: line.progressBand,
+    unconvertedActual: line.unconvertedActual.map(toMoneyDto),
+    unconvertedPlanned:
+      line.unconvertedPlanned === null ? null : toMoneyDto(line.unconvertedPlanned),
   };
 }
 
-function toUnplannedTransactionDto(item: UnplannedTransactionItem): UnplannedTransactionDto {
+function toUnplannedTransactionDto(item: UnplannedTransactionListItem): UnplannedTransactionDto {
   return {
     id: item.id,
     description: item.description,
@@ -193,5 +233,6 @@ function toUnplannedTransactionDto(item: UnplannedTransactionItem): UnplannedTra
     occurredOn: item.occurredOn,
     accountId: item.accountId,
     source: item.source,
+    unconverted: item.unconverted,
   };
 }

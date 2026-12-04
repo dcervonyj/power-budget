@@ -94,18 +94,26 @@ function mapping(txId: string): Mapping {
   };
 }
 
-function eurPln(): FxRateTable {
-  const rate: FxRate = {
+function eurPlnRate(rate: string, rateDate: string): FxRate {
+  return {
     id: FxRateId.of('01900000-94c9-799f-880a-403271315132'),
     baseCurrency: 'EUR',
     quoteCurrency: 'PLN',
-    rate: '4.25',
-    rateDate: IsoDate.of('2026-10-20'),
+    rate,
+    rateDate: IsoDate.of(rateDate),
     source: 'ecb',
-    fetchedAt: IsoDateTime.of('2026-10-20T16:00:00Z'),
+    fetchedAt: IsoDateTime.of(`${rateDate}T16:00:00Z`),
   };
+}
 
-  return new Map([['EUR/PLN', rate]]);
+/** The snapshot for plan amounts: 4.25 on the as-of day. */
+function eurPln(): FxRateTable {
+  return new Map([['EUR/PLN', eurPlnRate('4.25', '2026-10-20')]]);
+}
+
+/** Stored rates of the period: 4.00 on Friday 9 Oct, the day before the transactions (Saturday 10 Oct). */
+function storedRates(): FxRate[] {
+  return [eurPlnRate('4.00', '2026-10-09'), eurPlnRate('4.25', '2026-10-20')];
 }
 
 /** Ann owns ann-*, Bob owns bob-*. ann-mapped is mapped to the plan's item. */
@@ -124,7 +132,7 @@ function activity(): PlanActivity {
   };
 }
 
-function setup(table: FxRateTable = eurPln()): {
+function setup(stored: FxRate[] = storedRates()): {
   service: PlanActualsService;
   fxRepo: ReturnType<typeof createMock<FxRateRepository>>;
   activityReader: ReturnType<typeof createMock<PlanActivityReader>>;
@@ -134,7 +142,9 @@ function setup(table: FxRateTable = eurPln()): {
   const activityReader = createMock<PlanActivityReader>();
   activityReader.read.mockResolvedValue(activity());
   const fxRepo = createMock<FxRateRepository>();
-  fxRepo.getTable.mockResolvedValue(table);
+  fxRepo.getTable.mockResolvedValue(eurPln());
+  fxRepo.getLatestOnOrBefore.mockResolvedValue(new Map());
+  fxRepo.listBetween.mockResolvedValue(stored);
 
   return {
     service: new PlanActualsService(items, activityReader, new PlanFxRatesLoader(fxRepo)),
@@ -154,8 +164,9 @@ describe('PlanActualsService', () => {
       period: { start: '2026-10-01', end: '2026-10-31' },
     });
     expect(view.expenseLines[0]!.actual).toEqual({ amountMinor: 2_000n, currency: 'PLN' });
-    // 3.00 PLN of Ann + 1.00 EUR of Bob = 4.25 PLN
-    expect(view.unplannedExpenses).toEqual({ amountMinor: 725n, currency: 'PLN' });
+    // 3.00 PLN of Ann + 1.00 EUR of Bob at the booking-date rate 4.00 (not the snapshot 4.25)
+    expect(view.unplannedExpenses).toEqual({ amountMinor: 700n, currency: 'PLN' });
+    expect(view.unconvertedExpenses).toEqual([]);
     expect(view.asOf).toBe('2026-10-20');
   });
 
@@ -180,7 +191,7 @@ describe('PlanActualsService', () => {
     );
 
     expect(view.expenseLines[0]!.actual.amountMinor).toBe(2_000n);
-    expect(view.unplannedExpenses).toEqual({ amountMinor: 425n, currency: 'PLN' });
+    expect(view.unplannedExpenses).toEqual({ amountMinor: 400n, currency: 'PLN' });
   });
 
   it('takes the rates for the period end once the period is over', async () => {
@@ -199,12 +210,55 @@ describe('PlanActualsService', () => {
     expect(fxRepo.getTable).toHaveBeenCalledWith('2026-10-20', FX_CARRY_FORWARD_DAYS);
   });
 
-  it('throws FX_RATE_UNAVAILABLE when a rate is missing', async () => {
-    const { service } = setup(new Map());
-
-    await expect(service.read(plan(), new Date('2026-10-20T12:00:00Z'))).rejects.toThrow(
-      'FX_RATE_UNAVAILABLE: EUR/PLN for 2026-10-20',
+  it('converts a plan amount with the snapshot, not with the booking-date rates', async () => {
+    const items = createMock<PlannedItemRepository>();
+    items.listByPlan.mockResolvedValue([
+      item({ amount: { amountMinor: 1_000n, currency: 'EUR' } }),
+    ]);
+    const fxRepo = createMock<FxRateRepository>();
+    fxRepo.getTable.mockResolvedValue(eurPln());
+    fxRepo.getLatestOnOrBefore.mockResolvedValue(new Map());
+    fxRepo.listBetween.mockResolvedValue(storedRates());
+    const activityReader = createMock<PlanActivityReader>();
+    activityReader.read.mockResolvedValue(activity());
+    const eurItemService = new PlanActualsService(
+      items,
+      activityReader,
+      new PlanFxRatesLoader(fxRepo),
     );
+
+    const view = await eurItemService.read(plan(), new Date('2026-10-20T12:00:00Z'));
+
+    expect(view.expenseLines[0]!.planned).toEqual({ amountMinor: 4_250n, currency: 'PLN' });
+    expect(view.expenseLines[0]!.unconvertedPlanned).toBeNull();
+  });
+
+  it('loads the stored rates of the period plus the latest one before it, however old', async () => {
+    const { service, fxRepo } = setup();
+
+    await service.read(plan(), new Date('2026-10-20T12:00:00Z'));
+
+    expect(fxRepo.listBetween).toHaveBeenCalledWith('2026-10-01', '2026-10-31');
+    expect(fxRepo.getLatestOnOrBefore).toHaveBeenCalledWith('2026-09-30');
+  });
+
+  it('does not fail when a rate is missing: the amount is listed as unconverted', async () => {
+    const { service } = setup([]);
+
+    const view = await service.read(plan(), new Date('2026-10-20T12:00:00Z'));
+
+    expect(view.unplannedExpenses).toEqual({ amountMinor: 300n, currency: 'PLN' });
+    expect(view.unconvertedExpenses).toEqual([{ amountMinor: 100n, currency: 'EUR' }]);
+    expect(view.net).toEqual({ amountMinor: -2_300n, currency: 'PLN' });
+  });
+
+  it('converts with the only stored rate however old it is', async () => {
+    const { service } = setup([eurPlnRate('4.00', '2026-08-02')]); // 69 days before 10 Oct
+
+    const view = await service.read(plan(), new Date('2026-10-20T12:00:00Z'));
+
+    expect(view.unconvertedExpenses).toEqual([]);
+    expect(view.unplannedExpenses).toEqual({ amountMinor: 700n, currency: 'PLN' });
   });
 
   it('throws UNSUPPORTED_CURRENCY for an unknown base currency', async () => {
@@ -215,16 +269,7 @@ describe('PlanActualsService', () => {
     ).rejects.toThrow(`UNSUPPORTED_CURRENCY: Plan ${PLAN_ID} has base currency XYZ`);
   });
 
-  it('passes any other error through the FX translation unchanged', () => {
-    const loader = new PlanFxRatesLoader(createMock<FxRateRepository>());
-    const failure = new Error('connection lost');
-
-    expect(
-      loader.translateError(failure, { rateDate: IsoDate.of('2026-10-20'), table: new Map() }),
-    ).toBe(failure);
-  });
-
-  it('loads the FX table once per rate date for all plans of a run-scoped reader', async () => {
+  it('loads the FX rates once per rate date and period for all plans of a run-scoped reader', async () => {
     const { service, fxRepo } = setup();
     const scoped = service.runScoped();
     const asOf = new Date('2026-10-20T12:00:00Z');
@@ -233,10 +278,14 @@ describe('PlanActualsService', () => {
     await scoped.read(plan({ id: PlanId.of('01900000-1e38-78c5-8214-74c7d1dc7342') }), asOf);
 
     expect(fxRepo.getTable).toHaveBeenCalledTimes(1);
+    expect(fxRepo.getLatestOnOrBefore).toHaveBeenCalledTimes(1);
+    expect(fxRepo.listBetween).toHaveBeenCalledTimes(1);
 
     await service.read(plan(), asOf);
     await service.read(plan(), asOf);
 
     expect(fxRepo.getTable).toHaveBeenCalledTimes(3);
+    expect(fxRepo.getLatestOnOrBefore).toHaveBeenCalledTimes(3);
+    expect(fxRepo.listBetween).toHaveBeenCalledTimes(3);
   });
 });

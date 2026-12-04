@@ -36,6 +36,8 @@ describe('toPlanDashboardDto', () => {
         actual: pln(BEYOND_SAFE),
         remaining: pln(-1n),
         progressBand: 'over',
+        unconvertedActual: [],
+        unconvertedPlanned: null,
       },
     ],
     totalPlannedIncome: pln(0n),
@@ -44,6 +46,8 @@ describe('toPlanDashboardDto', () => {
     totalActualExpenses: pln(BEYOND_SAFE),
     unplannedExpenses: pln(0n),
     unplannedIncome: pln(0n),
+    unconvertedIncome: [],
+    unconvertedExpenses: [],
     net: pln(-BEYOND_SAFE),
     asOf: IsoDate.of('2024-06-15'),
   };
@@ -59,6 +63,8 @@ describe('toPlanDashboardDto', () => {
       actual: { amountMinor: '9007199254740993', currency: 'PLN' },
       remaining: { amountMinor: '-1', currency: 'PLN' },
       progressBand: 'over',
+      unconvertedActual: [],
+      unconvertedPlanned: null,
     });
     expect(json.net).toEqual({ amountMinor: '-9007199254740993', currency: 'PLN' });
     expect(json.period).toEqual({ start: '2024-06-01', end: '2024-06-30' });

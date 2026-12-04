@@ -8,6 +8,7 @@ import { DrizzlePlanRepository } from '../../infrastructure/plans/DrizzlePlanRep
 import { DrizzlePlannedItemRepository } from '../../infrastructure/plans/DrizzlePlannedItemRepository.js';
 import { DrizzlePlannedItemVersionRepository } from '../../infrastructure/plans/DrizzlePlannedItemVersionRepository.js';
 import { PlanActualsService } from '../../application/plans/PlanActualsService.js';
+import { PlanFxRatesLoader } from '../../application/plans/plan-fx-rates.js';
 import { DrizzleUnplannedTransactionReader } from '../../infrastructure/plans/DrizzleUnplannedTransactionReader.js';
 import { DrizzleCategoryRepository } from '../../infrastructure/categories/DrizzleCategoryRepository.js';
 import { AuditLogPortAdapter } from '../../infrastructure/plans/AuditLogPortAdapter.js';
@@ -144,9 +145,12 @@ const PLANS_AUDIT_LOG = 'PLANS_AUDIT_LOG';
     },
     {
       provide: GetUnplannedTransactionsUseCase,
-      inject: [DrizzlePlanRepository, DrizzleUnplannedTransactionReader],
-      useFactory: (repo: DrizzlePlanRepository, reader: DrizzleUnplannedTransactionReader) =>
-        new GetUnplannedTransactionsUseCase(repo, reader),
+      inject: [DrizzlePlanRepository, DrizzleUnplannedTransactionReader, PlanFxRatesLoader],
+      useFactory: (
+        repo: DrizzlePlanRepository,
+        reader: DrizzleUnplannedTransactionReader,
+        fxRates: PlanFxRatesLoader,
+      ) => new GetUnplannedTransactionsUseCase(repo, reader, fxRates),
     },
   ],
 })

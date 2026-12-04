@@ -34,7 +34,10 @@ export interface TransactionSummary {
   readonly transactionId: TransactionId;
   readonly merchantName: string | null;
   readonly description: string;
+  /** In the base currency, or in the transaction's own currency when `unconverted`. */
   readonly amount: Money;
+  /** True when there was no exchange rate on the booking date. */
+  readonly unconverted: boolean;
   readonly bookedAt: IsoDate;
 }
 
@@ -42,6 +45,11 @@ export interface CategoryAggregate {
   readonly categoryId: CategoryId;
   readonly category: Category;
   readonly totalAmount: Money;
+  /**
+   * Transactions with no exchange rate on their booking date, summed per
+   * original currency and signed like the total. Not in `totalAmount`.
+   */
+  readonly unconverted: readonly Money[];
   /** The viewer's own transactions, plus the partner's unless privacyLevel is total_only. */
   readonly transactionCount: number;
   /** The viewer's own transactions, plus the partner's when privacyLevel is full_detail; absent when empty. */

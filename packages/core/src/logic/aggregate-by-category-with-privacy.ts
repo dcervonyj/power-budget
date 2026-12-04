@@ -5,15 +5,15 @@ import type {
 } from '../domain/categories/entities.js';
 import type { CategoryPrivacyLevel } from '../domain/categories/enums.js';
 import type { Transaction, Transfer } from '../domain/transactions/entities.js';
-import type { FxRateTable } from '../domain/currency/entities.js';
 import type { UserId } from '../domain/auth/ids.js';
 import type { CategoryId } from '../domain/categories/ids.js';
 import type { TransactionId } from '../domain/transactions/ids.js';
 import type { CurrencyCode } from '../domain/shared/currency.js';
 import type { DateRange } from '../domain/shared/date-range.js';
 import { Money } from '../domain/shared/money.js';
-import { convertMoney } from './convert-money.js';
-import { countedTransactions, directedSumMinor } from './counted-transactions.js';
+import { convertOnBookingDate, roundExact, sumActuals } from './convert-actuals.js';
+import { countedTransactions } from './counted-transactions.js';
+import type { FxRateHistory } from './fx-rate-history.js';
 
 /** Maps category ID → the level of detail a partner may see (set by the category's owner). */
 export type PrivacyMap = ReadonlyMap<CategoryId, CategoryPrivacyLevel>;
@@ -44,7 +44,8 @@ export interface AggregateByCategoryParams {
   period: DateRange;
   /** Every total is converted into this currency. */
   baseCurrency: CurrencyCode;
-  fxTable: FxRateTable;
+  /** Each transaction converts at the rate of its own booking date. */
+  fxHistory: FxRateHistory;
 }
 
 interface OwnerSplit {
@@ -88,13 +89,20 @@ function splitByOwner(
   return { own, partner };
 }
 
-function toSummary(tx: Transaction, base: CurrencyCode, fxTable: FxRateTable): TransactionSummary {
+function toSummary(
+  tx: Transaction,
+  base: CurrencyCode,
+  fxHistory: FxRateHistory,
+): TransactionSummary {
+  const converted = convertOnBookingDate(tx, base, fxHistory);
+
   // accountId intentionally absent — never leaked
   return {
     transactionId: tx.id,
     merchantName: tx.merchantName,
     description: tx.description,
-    amount: convertMoney(tx.amount, base, fxTable),
+    amount: converted ?? tx.amount,
+    unconverted: converted === null,
     bookedAt: tx.bookedAt,
   };
 }
@@ -108,7 +116,9 @@ function toSummary(tx: Transaction, base: CurrencyCode, fxTable: FxRateTable): T
  * - total_only:        only part of the total
  *
  * Totals include everyone's transactions, are converted into the base currency
- * and are signed by the category kind (refunds reduce an expense total).
+ * at the rate of each booking date (summed exactly, rounded once) and are
+ * signed by the category kind (refunds reduce an expense total). Transactions
+ * with no rate are left out of the total and reported in `unconverted`.
  * Ignored transactions, transfers and transactions outside the period are left
  * out. Categories with no mapped transactions are included with a zero total.
  * Unmapped transactions are excluded (the caller handles the "unplanned" bucket).
@@ -123,7 +133,7 @@ export function aggregateByCategoryWithPrivacy({
   transfers,
   period,
   baseCurrency,
-  fxTable,
+  fxHistory,
 }: AggregateByCategoryParams): CategoryAggregate[] {
   const counted = countedTransactions(transactions, transfers, period);
   const txsByCategory = groupByCategory(counted, txCategoryMap);
@@ -134,15 +144,14 @@ export function aggregateByCategoryWithPrivacy({
     const { own, partner } = splitByOwner(txs, txOwnerMap, viewerUserId);
     const visiblePartnerCount = level === 'total_only' ? 0 : partner.length;
     const listed = level === 'full_detail' ? [...own, ...partner] : own;
-    const summaries = listed.map((tx) => toSummary(tx, baseCurrency, fxTable));
+    const summaries = listed.map((tx) => toSummary(tx, baseCurrency, fxHistory));
+    const total = sumActuals(category.kind, txs, baseCurrency, fxHistory);
 
     return {
       categoryId: category.id,
       category,
-      totalAmount: Money.of(
-        directedSumMinor(category.kind, txs, baseCurrency, fxTable),
-        baseCurrency,
-      ),
+      totalAmount: Money.of(roundExact(total.exact), baseCurrency),
+      unconverted: total.unconverted,
       transactionCount: own.length + visiblePartnerCount,
       privacyLevel: level,
       ...(summaries.length > 0 ? { transactions: summaries } : {}),
