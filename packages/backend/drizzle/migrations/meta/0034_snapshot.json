@@ -1,6 +1,6 @@
 {
   "id": "46cdc69a-40fa-4bcf-bde4-e1dce0102719",
-  "prevId": "3f427b9c-5445-459e-8fa9-c6a425e006a7",
+  "prevId": "95dff7b1-f414-4984-a515-253d07a071b5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2661,6 +2661,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "over_budget_episode": {
+          "name": "over_budget_episode",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "over_budget_evaluation_pending": {
+          "name": "over_budget_evaluation_pending",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -2690,6 +2704,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "planned_items_over_budget_pending_idx": {
+          "name": "planned_items_over_budget_pending_idx",
+          "columns": [
+            {
+              "expression": "plan_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"planned_items\".\"over_budget_evaluation_pending\"",
           "concurrently": false,
           "method": "btree",
           "with": {}
