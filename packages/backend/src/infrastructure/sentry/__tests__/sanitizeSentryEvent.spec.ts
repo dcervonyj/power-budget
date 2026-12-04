@@ -48,7 +48,6 @@ const SITES: readonly (readonly [string, Record<string, unknown>])[] = [
   ['extra', { extra: { name: FREE_TEXT } }],
   ['user', { user: { username: FREE_TEXT } }],
   ['server_name', { server_name: FREE_TEXT }],
-  ['release', { release: FREE_TEXT }],
   ['environment', { environment: FREE_TEXT }],
   ['fingerprint', { fingerprint: [FREE_TEXT] }],
   ['level', { level: FREE_TEXT }],
@@ -100,6 +99,8 @@ describe('sanitizeSentryEvent: nothing free-form leaves (post5d F1)', () => {
           trace: { trace_id: TRACE_ID, span_id: SPAN_ID, parent_span_id: SPAN_ID, op: 'x' },
         },
       }),
+      undefined,
+      '0123abc',
     );
 
     expect(event).toEqual({
@@ -119,5 +120,37 @@ describe('sanitizeSentryEvent: nothing free-form leaves (post5d F1)', () => {
     );
 
     expect(event.exception?.values?.[0]?.type).toBe('TypeError');
+  });
+});
+
+describe('sanitizeSentryEvent: only the configured release leaves (post5f F1)', () => {
+  const release = (value: string, configured: string | null): unknown =>
+    sanitizeSentryEvent(eventWith({ release: value }), undefined, configured).release;
+
+  it('removes a semver with a "-" suffix', () => {
+    expect(release(`1.2.3-${FREE_TEXT}`, `1.2.3-${FREE_TEXT}`)).toBeUndefined();
+    expect(release(`1.2.3-${FREE_TEXT}`, '1.2.3')).toBeUndefined();
+  });
+
+  it('removes a semver with a "+" suffix', () => {
+    expect(release(`1.2.3+${FREE_TEXT}`, `1.2.3+${FREE_TEXT}`)).toBeUndefined();
+    expect(release(`1.2.3+${FREE_TEXT}`, '1.2.3')).toBeUndefined();
+  });
+
+  it('removes a hex release that is not the configured one', () => {
+    expect(release('0123abd', '0123abc')).toBeUndefined();
+    expect(release('0123abc', null)).toBeUndefined();
+  });
+
+  it('keeps the configured hex release', () => {
+    expect(release('0123abc', '0123abc')).toBe('0123abc');
+  });
+
+  it('keeps a plain x.y.z when it is the configured release', () => {
+    expect(release('1.2.3', '1.2.3')).toBe('1.2.3');
+  });
+
+  it('removes free text even when configured', () => {
+    expect(release(FREE_TEXT, FREE_TEXT)).toBeUndefined();
   });
 });

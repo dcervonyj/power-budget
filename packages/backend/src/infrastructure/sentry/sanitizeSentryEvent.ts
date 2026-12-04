@@ -8,7 +8,7 @@ import { errorFrames } from '../observability/error-frames.js';
 const EVENT_ID = /^[0-9a-f]{32}$/;
 const TRACE_ID = /^[0-9a-f]{32}$/;
 const SPAN_ID = /^[0-9a-f]{16}$/;
-const RELEASE = /^(?:[0-9a-f]{7,40}|\d+\.\d+\.\d+(?:[-+][\w.]{1,32})?)$/;
+const RELEASE = /^(?:[0-9a-f]{7,40}|\d+\.\d+\.\d+)$/;
 const LEVELS: ReadonlySet<string> = new Set(['fatal', 'error', 'warning', 'log', 'info', 'debug']);
 const ENVIRONMENTS: ReadonlySet<string> = new Set(['development', 'test', 'staging', 'production']);
 
@@ -17,14 +17,19 @@ const ENVIRONMENTS: ReadonlySet<string> = new Set(['development', 'test', 'stagi
  * fields deleted, so a field nobody listed (tags, extra, user, server_name, fingerprint, logger,
  * sdk, modules, request, transaction, breadcrumbs, any context but trace) cannot leave. What is
  * kept is validated: event id and trace ids are hex of the fixed length, level and environment are
- * closed sets, the release is a commit hash or a version. An exception carries its type
+ * closed sets, the release is kept only when it is the release the app configured at init and has a
+ * closed shape (a commit hash or a plain x.y.z, no suffix). An exception carries its type
  * (allow-listed, else `Error`) and nothing else: the message, the function names, the source
  * context, the variables and the mechanism are dropped, and so are the SDK's frames: it parses
  * them out of the stack text, whose first lines are the message (a frame-shaped message would pass
  * as a frame). The frames come from the original Error's structured call sites (error-frames.ts);
  * no original Error, no frames.
  */
-export function sanitizeSentryEvent(event: ErrorEvent, hint?: EventHint): ErrorEvent {
+export function sanitizeSentryEvent(
+  event: ErrorEvent,
+  hint?: EventHint,
+  configuredRelease: string | null = null,
+): ErrorEvent {
   const own = ownFrames(hint?.originalException);
   const exceptions = event.exception?.values ?? [];
   const last = exceptions.length - 1;
@@ -41,7 +46,9 @@ export function sanitizeSentryEvent(event: ErrorEvent, hint?: EventHint): ErrorE
     ...(event.environment !== undefined && ENVIRONMENTS.has(event.environment)
       ? { environment: event.environment }
       : {}),
-    ...(matches(event.release, RELEASE) ? { release: event.release } : {}),
+    ...(matches(event.release, RELEASE) && event.release === configuredRelease
+      ? { release: event.release }
+      : {}),
     ...(trace === undefined ? {} : { contexts: { trace } }),
     ...(event.exception === undefined
       ? {}
