@@ -596,6 +596,129 @@ describe('Integration: drizzle migrations and DB roles (CLN-018)', () => {
     }
   });
 
+  it("0033 keeps a category level only for the member who set it and lets nobody write another member's (PRIV-001)", async () => {
+    const pool = await createDatabase(`priv001_${SUFFIX}`);
+    const before = fullJournal().entries.find((e) => e.tag.startsWith('0033_'))!.idx - 1;
+    await migrate(drizzle(pool), { migrationsFolder: folderUpTo(before) });
+    const ids = {
+      anna: '01900000-0000-7000-8000-000000000301',
+      bob: '01900000-0000-7000-8000-000000000302',
+      household: '01900000-0000-7000-8000-000000000303',
+      shared: '01900000-0000-7000-8000-000000000304',
+      untouched: '01900000-0000-7000-8000-000000000305',
+    };
+    const seed = await pool.connect();
+    try {
+      await seed.query('BEGIN');
+      await seed.query("SELECT set_config('app.rls_bypass', 'on', true)");
+      await seed.query(
+        `INSERT INTO users (id, email) VALUES ($1, 'anna-p@example.com'), ($2, 'bob-p@example.com')`,
+        [ids.anna, ids.bob],
+      );
+      await seed.query(`INSERT INTO households (id, name, base_currency) VALUES ($1, 'h', 'PLN')`, [
+        ids.household,
+      ]);
+      await seed.query(
+        `INSERT INTO categories (id, household_id, name, kind)
+         VALUES ($1, $3, 'Shared', 'expense'), ($2, $3, 'Untouched', 'expense')`,
+        [ids.shared, ids.untouched, ids.household],
+      );
+      // The M1 state: Bob widened the whole category, Anna's transactions included.
+      await seed.query(
+        `INSERT INTO category_privacy (category_id, household_id, updated_by, level)
+         VALUES ($1, $2, $3, 'full_detail')`,
+        [ids.shared, ids.household, ids.bob],
+      );
+      await seed.query('COMMIT');
+    } finally {
+      seed.release();
+    }
+
+    await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS });
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.rls_bypass', 'on', true)");
+      const migrated = await client.query<{ owner_user_id: string; level: string }>(
+        'SELECT category_id, owner_user_id, level FROM category_privacy WHERE household_id = $1',
+        [ids.household],
+      );
+      const fallback = await client.query<{ column_default: string }>(
+        `SELECT column_default FROM information_schema.columns
+          WHERE table_name = 'category_privacy' AND column_name = 'level'`,
+      );
+      await client.query('COMMIT');
+      // Only Bob keeps the level he chose; Anna has no row, i.e. total_only: nothing widened.
+      expect(migrated.rows).toEqual([
+        { category_id: ids.shared, owner_user_id: ids.bob, level: 'full_detail' },
+      ]);
+      expect(fallback.rows[0]!.column_default).toContain('total_only');
+
+      // As Bob's request (no bypass): he can write his own level ...
+      await client.query('BEGIN');
+      await client.query(
+        `SELECT set_config('app.rls_bypass', 'off', true),
+                set_config('app.household_id', $1, true),
+                set_config('app.user_id', $2, true)`,
+        [ids.household, ids.bob],
+      );
+      await client.query(
+        `INSERT INTO category_privacy (category_id, household_id, owner_user_id, level)
+         VALUES ($1, $2, $3, 'total_with_counts')`,
+        [ids.untouched, ids.household, ids.bob],
+      );
+      await client.query('COMMIT');
+
+      // ... but not insert a level for Anna ...
+      await client.query('BEGIN');
+      await client.query(
+        `SELECT set_config('app.rls_bypass', 'off', true),
+                set_config('app.household_id', $1, true),
+                set_config('app.user_id', $2, true)`,
+        [ids.household, ids.bob],
+      );
+      await expect(
+        client.query(
+          `INSERT INTO category_privacy (category_id, household_id, owner_user_id, level)
+           VALUES ($1, $2, $3, 'full_detail')`,
+          [ids.shared, ids.household, ids.anna],
+        ),
+      ).rejects.toThrow(/row-level security policy/);
+      await client.query('ROLLBACK');
+
+      // ... nor change the one she set herself.
+      await client.query('BEGIN');
+      await client.query(
+        `SELECT set_config('app.rls_bypass', 'off', true),
+                set_config('app.household_id', $1, true),
+                set_config('app.user_id', $2, true)`,
+        [ids.household, ids.anna],
+      );
+      await client.query(
+        `INSERT INTO category_privacy (category_id, household_id, owner_user_id, level)
+         VALUES ($1, $2, $3, 'total_only')`,
+        [ids.shared, ids.household, ids.anna],
+      );
+      await client.query(`SELECT set_config('app.user_id', $1, true)`, [ids.bob]);
+      const widened = await client.query(
+        `UPDATE category_privacy SET level = 'full_detail'
+          WHERE household_id = $1 AND category_id = $2 AND owner_user_id = $3`,
+        [ids.household, ids.shared, ids.anna],
+      );
+      const annaLevel = await client.query<{ level: string }>(
+        `SELECT level FROM category_privacy
+          WHERE household_id = $1 AND category_id = $2 AND owner_user_id = $3`,
+        [ids.household, ids.shared, ids.anna],
+      );
+      await client.query('COMMIT');
+      expect(widened.rowCount).toBe(0);
+      expect(annaLevel.rows).toEqual([{ level: 'total_only' }]);
+    } finally {
+      client.release();
+    }
+  });
+
   it('enables and forces row level security on every tenant data table (CLN-005)', async () => {
     const pool = await createDatabase(`rls_${SUFFIX}`);
     await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS });

@@ -48,6 +48,7 @@ import type {
 } from '@power-budget/core';
 import type { BankConnectionStatus } from '../src/domain/bank/entities.js';
 import type { NotificationKind } from '../src/domain/notifications/entities.js';
+import type { NotificationFailureReason } from '../src/domain/notifications/email-failure.js';
 
 // ─── Auth ───────────────────────────────────────────────────────────────────
 
@@ -623,22 +624,31 @@ export const categories = pgTable(
   ],
 );
 
-export const categoryPrivacy = pgTable('category_privacy', {
-  categoryId: uuid('category_id')
-    .$type<CategoryId>()
-    .primaryKey()
-    .references(() => categories.id),
-  householdId: uuid('household_id')
-    .$type<HouseholdId>()
-    .notNull()
-    .references(() => households.id),
-  updatedBy: uuid('updated_by')
-    .$type<UserId>()
-    .notNull()
-    .references(() => users.id),
-  level: varchar('level', { length: 30 }).notNull().default('full_detail'),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+/**
+ * What a member lets the rest of the household see of their OWN transactions in
+ * a category (PRIV-001). One row per household, category and owner; a member
+ * with no row is at the most private level (total_only).
+ */
+export const categoryPrivacy = pgTable(
+  'category_privacy',
+  {
+    categoryId: uuid('category_id')
+      .$type<CategoryId>()
+      .notNull()
+      .references(() => categories.id),
+    householdId: uuid('household_id')
+      .$type<HouseholdId>()
+      .notNull()
+      .references(() => households.id),
+    ownerUserId: uuid('owner_user_id')
+      .$type<UserId>()
+      .notNull()
+      .references(() => users.id),
+    level: varchar('level', { length: 30 }).notNull().default('total_only'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.householdId, t.categoryId, t.ownerUserId] })],
+);
 
 // ─── Currencies & FX ──────────────────────────────────────────────────────────
 
@@ -710,6 +720,8 @@ export const notificationsOutbox = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     sentAt: timestamp('sent_at', { withTimezone: true }),
     failedAt: timestamp('failed_at', { withTimezone: true }),
+    // Why the row was given up on (OPS-002); one of NOTIFICATION_FAILURE_REASONS.
+    failureReason: varchar('failure_reason', { length: 40 }).$type<NotificationFailureReason>(),
     attempts: integer('attempts').notNull().default(0),
   },
   (t) => [

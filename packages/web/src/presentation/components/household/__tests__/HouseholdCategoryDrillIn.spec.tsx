@@ -16,6 +16,7 @@ function category(
     currency: 'PLN',
     transactionCount: 9,
     unconverted: [],
+    transactions: [],
   };
 }
 

@@ -18,6 +18,7 @@ const id = <T>(s: string): T => s as unknown as T;
 
 const VIEWER = id<UserId>('user-1');
 const PARTNER = id<UserId>('user-2');
+const OTHER = id<UserId>('user-3');
 const CAT = id<CategoryId>('cat-1');
 
 function makeCat(idStr: string, overrides?: Partial<Category>): Category {
@@ -90,7 +91,7 @@ function aggregate(
     txOwnerMap: new Map(transactions.map((tx) => [tx.id, owners[tx.id] ?? VIEWER])),
     categories: [makeCat('cat-1')],
     viewerUserId: VIEWER,
-    privacyMap: level === undefined ? new Map() : new Map([[CAT, level]]),
+    privacyMap: level === undefined ? new Map() : new Map([[CAT, new Map([[PARTNER, level]])]]),
     transfers: [],
     period: { start: id('2024-01-01'), end: id('2024-01-31') },
     baseCurrency: 'PLN',
@@ -173,6 +174,87 @@ describe('aggregateByCategoryWithPrivacy', () => {
 
       expect(agg.transactionCount).toBe(0);
       expect(agg.transactions).toBeUndefined();
+    });
+
+    it("ignores the viewer's own level: it cannot widen what the partner shares (PRIV-001)", () => {
+      const agg = aggregate([own, partner], {
+        owners,
+        privacyMap: new Map([[CAT, new Map([[VIEWER, 'full_detail' as const]])]]),
+      })[0]!;
+
+      expect(agg.privacyLevel).toBe('total_only');
+      expect(agg.totalAmount.amountMinor).toBe(800n);
+      expect(agg.transactionCount).toBe(1);
+      expect(agg.transactions?.map((t) => t.description)).toEqual(['My coffee']);
+    });
+
+    it('applies the partner level and not a more private viewer level', () => {
+      const agg = aggregate([own, partner], {
+        owners,
+        privacyMap: new Map([
+          [
+            CAT,
+            new Map<UserId, CategoryPrivacyLevel>([
+              [VIEWER, 'total_only'],
+              [PARTNER, 'full_detail'],
+            ]),
+          ],
+        ]),
+      })[0]!;
+
+      expect(agg.privacyLevel).toBe('full_detail');
+      expect(agg.transactionCount).toBe(2);
+      expect(agg.transactions?.map((t) => t.description)).toEqual(['My coffee', 'Her lunch']);
+    });
+
+    it('applies each owner their own level and reports the most private one', () => {
+      const third = makeTx('tx-third', -200n, { description: 'His taxi' });
+      const agg = aggregate([own, partner, third], {
+        owners: { ...owners, 'tx-third': OTHER },
+        privacyMap: new Map([
+          [
+            CAT,
+            new Map<UserId, CategoryPrivacyLevel>([
+              [PARTNER, 'full_detail'],
+              [OTHER, 'total_with_counts'],
+            ]),
+          ],
+        ]),
+      })[0]!;
+
+      expect(agg.privacyLevel).toBe('total_with_counts');
+      expect(agg.totalAmount.amountMinor).toBe(1000n);
+      expect(agg.transactionCount).toBe(3);
+      expect(agg.transactions?.map((t) => t.description)).toEqual(['My coffee', 'Her lunch']);
+    });
+
+    it('keeps an unknown owner at total_only even when a partner shares in full', () => {
+      const orphan = makeTx('tx-orphan', -100n, { description: 'Orphan' });
+      const agg = aggregateByCategoryWithPrivacy({
+        transactions: [partner, orphan],
+        txCategoryMap: new Map([
+          [partner.id, CAT],
+          [orphan.id, CAT],
+        ]),
+        txOwnerMap: new Map([[partner.id, PARTNER]]),
+        categories: [makeCat('cat-1')],
+        viewerUserId: VIEWER,
+        privacyMap: new Map([[CAT, new Map([[PARTNER, 'full_detail' as const]])]]),
+        transfers: [],
+        period: { start: id('2024-01-01'), end: id('2024-01-31') },
+        baseCurrency: 'PLN',
+        fxHistory: fxRateHistory([]),
+      })[0]!;
+
+      expect(agg.privacyLevel).toBe('total_only');
+      expect(agg.transactionCount).toBe(1);
+      expect(agg.transactions?.map((t) => t.description)).toEqual(['Her lunch']);
+    });
+
+    it('reports the level a partner set even before they have transactions', () => {
+      const agg = aggregate([own], { level: 'total_with_counts' })[0]!;
+
+      expect(agg.privacyLevel).toBe('total_with_counts');
     });
   });
 

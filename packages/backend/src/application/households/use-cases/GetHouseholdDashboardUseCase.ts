@@ -9,7 +9,7 @@ import type {
   TransactionId,
   UserId,
 } from '@power-budget/core';
-import type { Category } from '../../../domain/categories/entities.js';
+import type { Category, CategoryPrivacy } from '../../../domain/categories/entities.js';
 import type {
   CategoryPrivacyRepository,
   CategoryRepository,
@@ -38,8 +38,9 @@ export interface GetHouseholdDashboardInput {
  * Per-category totals of a plan for the household view. Totals include both
  * members' transactions, converted into the plan's base currency at the rate
  * of each booking date (no rate: reported unconverted, never an error); the partner's
- * transactions are only counted or listed as far as the category's privacy
- * level allows (core aggregateByCategoryWithPrivacy).
+ * transactions are only counted or listed as far as the level the partner set
+ * for their own transactions in the category allows (core
+ * aggregateByCategoryWithPrivacy); the viewer's own level never applies to them.
  */
 export class GetHouseholdDashboardUseCase {
   constructor(
@@ -82,15 +83,27 @@ export class GetHouseholdDashboardUseCase {
           .filter((category) => this.isShown(category, plannedCategories))
           .map((category, index) => this.toCoreCategory(category, index)),
         viewerUserId: input.viewerUserId,
-        privacyMap: new Map<CategoryId, CategoryPrivacyLevel>(
-          privacy.map((row) => [row.categoryId, row.level]),
-        ),
+        privacyMap: this.levelsByCategoryAndOwner(privacy),
         transfers: activity.transfers,
         period: plan.period,
         baseCurrency,
         fxHistory,
       }),
     };
+  }
+
+  /** Category → transaction owner → the level that owner set for themselves. */
+  private levelsByCategoryAndOwner(
+    privacy: readonly CategoryPrivacy[],
+  ): Map<CategoryId, Map<UserId, CategoryPrivacyLevel>> {
+    const result = new Map<CategoryId, Map<UserId, CategoryPrivacyLevel>>();
+    for (const row of privacy) {
+      const owners = result.get(row.categoryId) ?? new Map<UserId, CategoryPrivacyLevel>();
+      owners.set(row.ownerUserId, row.level);
+      result.set(row.categoryId, owners);
+    }
+
+    return result;
   }
 
   /** Transaction → category, through the mapping to one of this plan's items. */

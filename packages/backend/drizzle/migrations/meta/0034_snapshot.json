@@ -1,5 +1,5 @@
 {
-  "id": "f9d0f21a-5e82-41c4-9e82-fe185101c00f",
+  "id": "46cdc69a-40fa-4bcf-bde4-e1dce0102719",
   "prevId": "95dff7b1-f414-4984-a515-253d07a071b5",
   "version": "7",
   "dialect": "postgresql",
@@ -341,12 +341,6 @@
           "notNull": false,
           "default": "0"
         },
-        "fetch_cursor": {
-          "name": "fetch_cursor",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "last_synced_at": {
           "name": "last_synced_at",
           "type": "timestamp with time zone",
@@ -419,13 +413,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "ignored_rows": {
-          "name": "ignored_rows",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -433,12 +420,18 @@
           "notNull": true,
           "default": "now()"
         },
-        "is_personal": {
-          "name": "is_personal",
-          "type": "boolean",
+        "ignored_rows": {
+          "name": "ignored_rows",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": false
+          "default": "'{}'::jsonb"
+        },
+        "fetch_cursor": {
+          "name": "fetch_cursor",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -678,6 +671,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
         "sync_lock_until": {
           "name": "sync_lock_until",
           "type": "timestamp with time zone",
@@ -690,13 +690,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
       "indexes": {
@@ -1064,7 +1057,7 @@
         "category_id": {
           "name": "category_id",
           "type": "uuid",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true
         },
         "household_id": {
@@ -1073,8 +1066,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "updated_by": {
-          "name": "updated_by",
+        "owner_user_id": {
+          "name": "owner_user_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -1084,7 +1077,7 @@
           "type": "varchar(30)",
           "primaryKey": false,
           "notNull": true,
-          "default": "'full_detail'"
+          "default": "'total_only'"
         },
         "updated_at": {
           "name": "updated_at",
@@ -1114,17 +1107,22 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "category_privacy_updated_by_users_id_fk": {
-          "name": "category_privacy_updated_by_users_id_fk",
+        "category_privacy_owner_user_id_users_id_fk": {
+          "name": "category_privacy_owner_user_id_users_id_fk",
           "tableFrom": "category_privacy",
           "tableTo": "users",
-          "columnsFrom": ["updated_by"],
+          "columnsFrom": ["owner_user_id"],
           "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "category_privacy_household_id_category_id_owner_user_id_pk": {
+          "name": "category_privacy_household_id_category_id_owner_user_id_pk",
+          "columns": ["household_id", "category_id", "owner_user_id"]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -1664,6 +1662,25 @@
           "primaryKey": false,
           "notNull": true
         },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delete_scheduled_at": {
+          "name": "delete_scheduled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "over_budget_thresholds": {
           "name": "over_budget_thresholds",
           "type": "jsonb",
@@ -1684,25 +1701,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delete_scheduled_at": {
-          "name": "delete_scheduled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -2650,20 +2648,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "over_budget_episode": {
-          "name": "over_budget_episode",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "over_budget_evaluation_pending": {
-          "name": "over_budget_evaluation_pending",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2677,6 +2661,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "over_budget_episode": {
+          "name": "over_budget_episode",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "over_budget_evaluation_pending": {
+          "name": "over_budget_evaluation_pending",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {

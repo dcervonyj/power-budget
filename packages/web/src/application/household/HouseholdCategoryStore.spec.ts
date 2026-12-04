@@ -16,6 +16,7 @@ const groceries: HouseholdDashboardCategoryDto = {
   currency: 'EUR',
   transactionCount: 0,
   unconverted: [],
+  transactions: [],
 };
 
 const transport: HouseholdDashboardCategoryDto = {
@@ -26,6 +27,7 @@ const transport: HouseholdDashboardCategoryDto = {
   currency: 'EUR',
   transactionCount: 7,
   unconverted: [],
+  transactions: [],
 };
 
 function dashboard(categories: HouseholdDashboardCategoryDto[]): {

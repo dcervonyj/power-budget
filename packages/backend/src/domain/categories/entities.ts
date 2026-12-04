@@ -30,18 +30,20 @@ export interface CategoryPatch {
   readonly color?: string;
 }
 
+/** The level a member set for their own transactions in a category. */
 export interface CategoryPrivacy {
   readonly categoryId: CategoryId;
   readonly householdId: HouseholdId;
+  /** The member whose transactions the level applies to; only they can set it. */
+  readonly ownerUserId: UserId;
   readonly level: CategoryPrivacyLevel;
-  readonly updatedBy: UserId;
   readonly updatedAt: IsoDateTime;
 }
 
-/** What the partner sees of a category nobody configured: total only (PRODUCT §4.9). */
+/** What the partner sees of a member's transactions the member did not configure: total only (PRODUCT §4.9). */
 export const DEFAULT_CATEGORY_PRIVACY: CategoryPrivacyLevel = 'total_only';
 
-/** A category with the household's privacy level for it. */
+/** A category with the level the viewer set for their own transactions in it. */
 export interface CategoryView extends Category {
   readonly privacy: CategoryPrivacyLevel;
 }

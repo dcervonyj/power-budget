@@ -50,10 +50,10 @@ export interface CategoryAggregate {
    * original currency and signed like the total. Not in `totalAmount`.
    */
   readonly unconverted: readonly Money[];
-  /** The viewer's own transactions, plus the partner's unless privacyLevel is total_only. */
+  /** The viewer's own transactions, plus those of every partner whose own level is not total_only. */
   readonly transactionCount: number;
-  /** The viewer's own transactions, plus the partner's when privacyLevel is full_detail; absent when empty. */
+  /** The viewer's own transactions, plus those of every partner whose own level is full_detail; absent when empty. */
   readonly transactions?: readonly TransactionSummary[];
-  /** The level applied to the partner's transactions in this category. */
+  /** The level the partner set for their own transactions in this category (the most private one when partners differ). */
   readonly privacyLevel: CategoryPrivacyLevel;
 }

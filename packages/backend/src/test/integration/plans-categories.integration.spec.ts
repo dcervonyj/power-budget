@@ -536,7 +536,7 @@ describe('Plans, categories and preferences API (real app)', () => {
   });
 
   describe('categories', () => {
-    it('lists system and own categories, creates, renames, sets privacy and archives', async () => {
+    it('lists system and own categories, creates, renames and archives', async () => {
       const anna = await register('anna-c@example.com');
 
       const created = await app.inject({
@@ -567,7 +567,7 @@ describe('Plans, categories and preferences API (real app)', () => {
         method: 'PATCH',
         url: `/categories/${coffee.id}`,
         headers: anna.auth,
-        payload: { name: 'Cafe', privacy: 'total_only', archived: true },
+        payload: { name: 'Cafe', archived: true },
       });
       expect(patched.statusCode).toBe(200);
       expect(patched.json()).toMatchObject({ name: 'Cafe', privacy: 'total_only', archived: true });
@@ -609,7 +609,7 @@ describe('Plans, categories and preferences API (real app)', () => {
         method: 'PATCH',
         url: `/categories/${SYSTEM_CATEGORY_ID}`,
         headers: anna.auth,
-        payload: { privacy: 'total_only' },
+        payload: { name: 'Food' },
       });
       expect(system.statusCode).toBe(403);
       expect(system.json()).toMatchObject({ code: 'category_read_only' });

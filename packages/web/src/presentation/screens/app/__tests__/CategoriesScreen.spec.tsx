@@ -13,6 +13,7 @@ const apiSpies = spyOnApiClient();
 const mockGet = apiSpies.get;
 const mockPost = apiSpies.post;
 const mockPatch = apiSpies.patch;
+const mockPut = apiSpies.put;
 
 function category(overrides: Partial<CategoryDto>): CategoryDto {
   return {
@@ -64,7 +65,7 @@ describe('CategoriesScreen', () => {
     mockGet.mockResolvedValue(ok([own, system]));
   });
 
-  it('lists archived categories too and shows system categories read-only', async () => {
+  it('lists archived categories too and keeps the name and archive state of system ones fixed', async () => {
     renderScreen();
 
     expect(await screen.findByText('Hobbies')).toBeTruthy();
@@ -72,9 +73,46 @@ describe('CategoriesScreen', () => {
     const systemRow = screen.getByTestId('category-row-cat-sys');
     expect(systemRow.textContent).toContain('Rent');
     expect(systemRow.textContent).toContain('Built-in');
-    expect(systemRow.querySelector('input')).toBeNull();
     expect(systemRow.querySelector('select')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit Rent' })).toBeNull();
+
+    editRow('Rent');
+
+    expect(systemRow.querySelector('input')).toBeNull();
+    expect(
+      within(systemRow).getByLabelText('What your partner sees of your transactions'),
+    ).toHaveValue('full_detail');
+  });
+
+  it("sets the member's own level on a system category", async () => {
+    mockPut.mockResolvedValueOnce(ok({ ...system, privacy: 'total_with_counts' }));
+    renderScreen();
+    await screen.findByText('Rent');
+
+    const row = editRow('Rent');
+    fireEvent.change(row.querySelector('select')!, { target: { value: 'total_with_counts' } });
+
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenCalledWith('/categories/cat-sys/privacy/me', {
+        level: 'total_with_counts',
+      });
+    });
+    expect(mockPatch).not.toHaveBeenCalled();
+    // The option and the row tag: the tag follows the level the API answered with.
+    expect(within(row).getAllByText('Totals and counts')).toHaveLength(2);
+  });
+
+  it('puts the level back and explains it when the API refuses the change', async () => {
+    mockPut.mockRejectedValueOnce(apiError(500));
+    renderScreen();
+    await screen.findByText('Hobbies');
+
+    const row = editRow('Hobbies');
+    fireEvent.change(row.querySelector('select')!, { target: { value: 'total_only' } });
+
+    await screen.findByRole('alert');
+    expect(row.querySelector('select')).toHaveValue('full_detail');
+    expect(within(row).getAllByText('Full detail')).toHaveLength(2);
+    expect(within(row).getAllByText('Totals only')).toHaveLength(1);
   });
 
   it('shows the privacy level of every category as words and marks archived ones', async () => {
@@ -112,8 +150,8 @@ describe('CategoriesScreen', () => {
     expect(screen.getByRole('button', { name: 'Edit Hobbies' })).toBeTruthy();
   });
 
-  it('sends a privacy change and keeps the API answer', async () => {
-    mockPatch.mockResolvedValueOnce(ok({ ...own, privacy: 'total_only' }));
+  it("sends a privacy change as the member's own level and keeps the API answer", async () => {
+    mockPut.mockResolvedValueOnce(ok({ ...own, privacy: 'total_only' }));
     renderScreen();
     await screen.findByText('Hobbies');
 
@@ -121,8 +159,11 @@ describe('CategoriesScreen', () => {
     fireEvent.change(row.querySelector('select')!, { target: { value: 'total_only' } });
 
     await waitFor(() => {
-      expect(mockPatch).toHaveBeenCalledWith('/categories/cat-own', { privacy: 'total_only' });
+      expect(mockPut).toHaveBeenCalledWith('/categories/cat-own/privacy/me', {
+        level: 'total_only',
+      });
     });
+    expect(mockPatch).not.toHaveBeenCalled();
   });
 
   it('archives a category from the editor', async () => {
@@ -169,7 +210,7 @@ describe('CategoriesScreen', () => {
 
   it('keeps a privacy change when an earlier rename on the same row is rejected', async () => {
     mockPatch.mockRejectedValueOnce(apiError(409));
-    mockPatch.mockResolvedValueOnce(ok({ ...own, privacy: 'total_only' }));
+    mockPut.mockResolvedValueOnce(ok({ ...own, privacy: 'total_only' }));
     renderScreen();
     await screen.findByText('Hobbies');
     const row = editRow('Hobbies');
@@ -183,6 +224,117 @@ describe('CategoriesScreen', () => {
     await screen.findByRole('alert');
     await waitFor(() => {
       expect(within(row).getByLabelText('Category name')).toHaveValue('Hobbies');
+    });
+    expect(row.querySelector('select')).toHaveValue('total_only');
+  });
+
+  it('saves and shows the level chosen last when the answers arrive out of order', async () => {
+    const puts: Array<() => void> = [];
+    mockPut.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          puts.push(() => resolve(ok({ ...own, privacy: 'total_with_counts' })));
+        }),
+    );
+    mockPut.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          puts.push(() => resolve(ok({ ...own, privacy: 'total_only' })));
+        }),
+    );
+    renderScreen();
+    await screen.findByText('Hobbies');
+    const row = editRow('Hobbies');
+    const select = row.querySelector('select')!;
+
+    fireEvent.change(select, { target: { value: 'total_with_counts' } });
+    fireEvent.change(select, { target: { value: 'total_only' } });
+    // Only the first request is in flight; the more private choice waits its turn.
+    expect(mockPut).toHaveBeenCalledTimes(1);
+    expect(mockPut).toHaveBeenLastCalledWith('/categories/cat-own/privacy/me', {
+      level: 'total_with_counts',
+    });
+
+    puts[0]!();
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenCalledTimes(2);
+    });
+    expect(mockPut).toHaveBeenLastCalledWith('/categories/cat-own/privacy/me', {
+      level: 'total_only',
+    });
+    expect(select).toHaveValue('total_only');
+    puts[1]!();
+
+    await waitFor(() => {
+      expect(within(row).getAllByText('Totals only')).toHaveLength(2);
+    });
+    expect(select).toHaveValue('total_only');
+    expect(within(row).queryByText('Totals and counts')).toBeTruthy();
+    expect(within(row).getAllByText('Totals and counts')).toHaveLength(1);
+  });
+
+  it('shows the error and the saved level on a reopened screen when the pending write fails', async () => {
+    let failWrite: () => void = () => undefined;
+    mockPut.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failWrite = () => reject(apiError(500));
+        }),
+    );
+    const first = render(
+      <IntlProvider locale="en" messages={{}}>
+        <ThemeProvider theme={darkTheme}>
+          <CategoriesScreen />
+        </ThemeProvider>
+      </IntlProvider>,
+    );
+    await screen.findByText('Hobbies');
+    fireEvent.change(editRow('Hobbies').querySelector('select')!, {
+      target: { value: 'total_with_counts' },
+    });
+    first.unmount();
+
+    renderScreen();
+    await screen.findByText('Hobbies');
+    const row = editRow('Hobbies');
+    fireEvent.change(row.querySelector('select')!, { target: { value: 'total_only' } });
+    expect(mockPut).toHaveBeenCalledTimes(1);
+    failWrite();
+
+    await screen.findByRole('alert');
+    await waitFor(() => {
+      expect(row.querySelector('select')).toHaveValue('full_detail');
+    });
+  });
+
+  it('keeps a privacy choice made while a rename of the same row is still in flight', async () => {
+    let finishRename: () => void = () => undefined;
+    mockPatch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRename = () => resolve(ok({ ...own, name: 'Rent', privacy: 'full_detail' }));
+        }),
+    );
+    mockPut.mockResolvedValueOnce(ok({ ...own, privacy: 'total_only' }));
+    renderScreen();
+    await screen.findByText('Hobbies');
+    const row = editRow('Hobbies');
+    const input = within(row).getByLabelText('Category name');
+
+    input.focus();
+    fireEvent.change(input, { target: { value: 'Rent' } });
+    input.blur();
+    fireEvent.change(row.querySelector('select')!, { target: { value: 'total_only' } });
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenCalledTimes(1);
+    });
+    finishRename();
+
+    await waitFor(() => {
+      expect(mockPatch).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(within(row).getByLabelText('Category name')).toHaveValue('Rent');
     });
     expect(row.querySelector('select')).toHaveValue('total_only');
   });

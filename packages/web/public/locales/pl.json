@@ -176,7 +176,7 @@
   "screen.categories.error": "Nie udało się wczytać kategorii. Spróbuj ponownie.",
   "screen.categories.loading": "Ładowanie kategorii…",
   "screen.categories.privacy.fullDetail": "Pełne szczegóły",
-  "screen.categories.privacy.label": "Prywatność",
+  "screen.categories.privacy.ownLabel": "Co partner widzi z Twoich transakcji",
   "screen.categories.rename.label": "Nazwa",
   "screen.categories.title": "Kategorie",
   "screen.login.title": "Zaloguj się",

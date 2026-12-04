@@ -4,9 +4,13 @@ import { readApiError } from '@power-budget/shared-app';
 import type {
   CategoryDto,
   CategoryKindDto,
+  CategoryPrivacyDto,
   UpdateCategoryDto,
 } from '@power-budget/shared-app/contract';
+import { OwnPrivacyWrites } from '../../../application/categories/OwnPrivacyWrites.js';
 import { CategoriesView, type CategoryActionError } from './CategoriesView.js';
+
+const ownPrivacyWrites = new OwnPrivacyWrites(categoriesApi);
 
 type LoadState = 'loading' | 'idle' | 'error';
 
@@ -21,8 +25,19 @@ function toActionError(err: unknown): CategoryActionError {
   }
 }
 
-function replaceCategory(list: CategoryDto[], next: CategoryDto): CategoryDto[] {
-  return list.map((category) => (category.id === next.id ? next : category));
+function withPrivacy(list: CategoryDto[], id: string, privacy: CategoryPrivacyDto): CategoryDto[] {
+  return list.map((category) => (category.id === id ? { ...category, privacy } : category));
+}
+
+/**
+ * A rename or archive answer carries the privacy level as it was when the request ran.
+ * The row keeps its own level: the member may have changed it since (PRIV-001), and
+ * that change has its own queue and answer.
+ */
+function replaceKeepingPrivacy(list: CategoryDto[], next: CategoryDto): CategoryDto[] {
+  return list.map((category) =>
+    category.id === next.id ? { ...next, privacy: category.privacy } : category,
+  );
 }
 
 function applyChanges(list: CategoryDto[], id: string, changes: UpdateCategoryDto): CategoryDto[] {
@@ -38,9 +53,6 @@ function revertChanges(
   const previous: UpdateCategoryDto = {};
   if (changes.name !== undefined) {
     previous.name = original.name;
-  }
-  if (changes.privacy !== undefined) {
-    previous.privacy = original.privacy;
   }
   if (changes.archived !== undefined) {
     previous.archived = original.archived;
@@ -77,10 +89,30 @@ export function CategoriesScreen(): React.JSX.Element {
       try {
         const updated = await categoriesApi.update(category.id, changes);
         referenceCatalogue.invalidate();
-        setCategories((prev) => replaceCategory(prev, updated));
+        setCategories((prev) => replaceKeepingPrivacy(prev, updated));
       } catch (err) {
         setCategories((prev) => revertChanges(prev, category, changes));
         setActionError(toActionError(err));
+      }
+    },
+    [],
+  );
+
+  /**
+   * PRIV-001: the level is the signed-in member's own; the API never takes a partner's.
+   * Changes of one category are sent one at a time, so the level chosen last is the one
+   * saved and shown, whatever order the answers arrive in.
+   */
+  const updatePrivacy = useCallback(
+    async (category: CategoryDto, privacy: CategoryPrivacyDto): Promise<void> => {
+      setActionError(null);
+      setCategories((prev) => withPrivacy(prev, category.id, privacy));
+      const outcome = await ownPrivacyWrites.request(category, privacy);
+      // Every call of a category gets the same outcome, also a screen opened while a
+      // write of an earlier one is still pending.
+      setCategories((prev) => withPrivacy(prev, category.id, outcome.level));
+      if (outcome.failed) {
+        setActionError(toActionError(outcome.failure));
       }
     },
     [],
@@ -108,6 +140,10 @@ export function CategoriesScreen(): React.JSX.Element {
     void update(category, changes);
   }
 
+  function handlePrivacyChange(category: CategoryDto, privacy: CategoryPrivacyDto): void {
+    void updatePrivacy(category, privacy);
+  }
+
   function retry(): void {
     void fetchCategories();
   }
@@ -121,6 +157,7 @@ export function CategoriesScreen(): React.JSX.Element {
       adding={adding}
       onRetry={retry}
       onUpdate={handleUpdate}
+      onPrivacyChange={handlePrivacyChange}
       onAdd={add}
     />
   );

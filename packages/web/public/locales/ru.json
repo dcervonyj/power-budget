@@ -176,7 +176,7 @@
   "screen.categories.error": "Не удалось загрузить категории. Попробуйте ещё раз.",
   "screen.categories.loading": "Загрузка категорий…",
   "screen.categories.privacy.fullDetail": "Полные сведения",
-  "screen.categories.privacy.label": "Приватность",
+  "screen.categories.privacy.ownLabel": "Что партнёр видит из ваших транзакций",
   "screen.categories.rename.label": "Название",
   "screen.categories.title": "Категории",
   "screen.login.title": "Вход",

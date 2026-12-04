@@ -29,11 +29,13 @@ export interface CategoryRepository {
 }
 
 export interface CategoryPrivacyRepository {
+  /** Every member's level, one row per category and owner. */
   listByHousehold(scope: HouseholdScope): Promise<CategoryPrivacy[]>;
+  /** Sets the level of `ownerUserId`'s own transactions; never another member's row. */
   set(
     categoryId: CategoryId,
     level: CategoryPrivacyLevel,
-    by: UserId,
+    ownerUserId: UserId,
     scope: HouseholdScope,
   ): Promise<void>;
 }

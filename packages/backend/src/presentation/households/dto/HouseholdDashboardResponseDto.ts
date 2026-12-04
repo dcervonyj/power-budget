@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { CategoryAggregate } from '@power-budget/core';
+import type { CategoryAggregate, TransactionSummary } from '@power-budget/core';
 import { minorUnitsToString } from '../../http/money.js';
 
 export class HouseholdDashboardUnconvertedDto {
@@ -8,6 +8,30 @@ export class HouseholdDashboardUnconvertedDto {
 
   @ApiProperty({ type: String, description: 'Original currency (ISO 4217)', example: 'USD' })
   currency!: string;
+}
+
+export class HouseholdDashboardTransactionDto {
+  @ApiProperty({ type: String, description: 'Transaction ID' })
+  transactionId!: string;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Merchant name, when known' })
+  merchantName!: string | null;
+
+  @ApiProperty({ type: String, description: 'Transaction description' })
+  description!: string;
+
+  @ApiProperty({
+    type: String,
+    description: "Amount in the plan's base currency, minor units as a signed integer string",
+    example: '-4250',
+  })
+  amountMinor!: string;
+
+  @ApiProperty({ type: String, description: "The plan's base currency (ISO 4217)", example: 'PLN' })
+  currency!: string;
+
+  @ApiProperty({ type: String, description: 'Booking date (ISO 8601 date)', example: '2026-09-10' })
+  bookedAt!: string;
 }
 
 export class HouseholdDashboardCategoryDto {
@@ -20,7 +44,7 @@ export class HouseholdDashboardCategoryDto {
   @ApiProperty({
     enum: ['full_detail', 'total_with_counts', 'total_only'],
     description:
-      "Level applied to the partner's transactions in this category (total_only when not configured); the viewer's own are always counted",
+      "Level the partner set for their own transactions in this category (total_only when not set; the most private one when partners differ); the viewer's own are always counted",
   })
   privacyLevel!: 'full_detail' | 'total_with_counts' | 'total_only';
 
@@ -38,7 +62,7 @@ export class HouseholdDashboardCategoryDto {
   @ApiProperty({
     type: Number,
     description:
-      "The viewer's own transactions, plus the partner's unless privacyLevel is total_only",
+      "The viewer's own transactions, plus those of every partner whose own level is not total_only",
   })
   transactionCount!: number;
 
@@ -48,6 +72,13 @@ export class HouseholdDashboardCategoryDto {
       'Transactions with no exchange rate on their booking date, summed per original currency and signed like the total. Not part of totalAmountMinor. Empty when everything converted',
   })
   unconverted!: HouseholdDashboardUnconvertedDto[];
+
+  @ApiProperty({
+    type: [HouseholdDashboardTransactionDto],
+    description:
+      "The viewer's own transactions, plus those of every partner whose own level is full_detail. The account is never included",
+  })
+  transactions!: HouseholdDashboardTransactionDto[];
 }
 
 export class HouseholdDashboardResponseDto {
@@ -72,5 +103,19 @@ export function toHouseholdDashboardCategoryDto(
       amountMinor: minorUnitsToString(money.amountMinor),
       currency: money.currency,
     })),
+    transactions: (aggregate.transactions ?? []).map(toHouseholdDashboardTransactionDto),
+  };
+}
+
+function toHouseholdDashboardTransactionDto(
+  summary: TransactionSummary,
+): HouseholdDashboardTransactionDto {
+  return {
+    transactionId: summary.transactionId,
+    merchantName: summary.merchantName,
+    description: summary.description,
+    amountMinor: minorUnitsToString(summary.amount.amountMinor),
+    currency: summary.amount.currency,
+    bookedAt: summary.bookedAt,
   };
 }

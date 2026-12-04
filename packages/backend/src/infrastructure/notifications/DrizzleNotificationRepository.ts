@@ -333,6 +333,7 @@ export class DrizzleNotificationRepository implements NotificationRepository {
       createdAt: r.createdAt,
       sentAt: r.sentAt,
       failedAt: r.failedAt,
+      failureReason: r.failureReason,
       attempts: r.attempts,
     };
   }

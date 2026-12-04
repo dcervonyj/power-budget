@@ -21,6 +21,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/health/ready': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Readiness check: 503 while the embedded worker is not running */
+    get: operations['HealthController_ready'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/auth/register': {
     parameters: {
       query?: never;
@@ -968,8 +985,25 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Rename, restyle, archive/restore or set the privacy of a category */
+    /** Rename, restyle or archive/restore a category */
     patch: operations['CategoriesController_update'];
+    trace?: never;
+  };
+  '/categories/{id}/privacy/{userId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set what the household sees of a member's own transactions in a category; only that member can */
+    put: operations['CategoriesController_setPrivacy'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/fx-rates': {
@@ -999,6 +1033,21 @@ export interface components {
        * @enum {string}
        */
       status: 'ok';
+      /** @example 2024-06-15T10:00:00.000Z */
+      ts: string;
+    };
+    ReadinessStatusDto: {
+      /**
+       * @example ready
+       * @enum {string}
+       */
+      status: 'ready' | 'not_ready';
+      /**
+       * @description Embedded worker: disabled means this process runs none (START_WORKER=false).
+       * @example running
+       * @enum {string}
+       */
+      worker: 'disabled' | 'starting' | 'running' | 'failed';
       /** @example 2024-06-15T10:00:00.000Z */
       ts: string;
     };
@@ -1804,13 +1853,36 @@ export interface components {
        */
       currency: string;
     };
+    HouseholdDashboardTransactionDto: {
+      /** @description Transaction ID */
+      transactionId: string;
+      /** @description Merchant name, when known */
+      merchantName: string | null;
+      /** @description Transaction description */
+      description: string;
+      /**
+       * @description Amount in the plan's base currency, minor units as a signed integer string
+       * @example -4250
+       */
+      amountMinor: string;
+      /**
+       * @description The plan's base currency (ISO 4217)
+       * @example PLN
+       */
+      currency: string;
+      /**
+       * @description Booking date (ISO 8601 date)
+       * @example 2026-09-10
+       */
+      bookedAt: string;
+    };
     HouseholdDashboardCategoryDto: {
       /** @description Category ID */
       categoryId: string;
       /** @description Category name */
       categoryName: string;
       /**
-       * @description Level applied to the partner's transactions in this category (total_only when not configured); the viewer's own are always counted
+       * @description Level the partner set for their own transactions in this category (total_only when not set; the most private one when partners differ); the viewer's own are always counted
        * @enum {string}
        */
       privacyLevel: 'full_detail' | 'total_with_counts' | 'total_only';
@@ -1824,10 +1896,12 @@ export interface components {
        * @example PLN
        */
       currency: string;
-      /** @description The viewer's own transactions, plus the partner's unless privacyLevel is total_only */
+      /** @description The viewer's own transactions, plus those of every partner whose own level is not total_only */
       transactionCount: number;
       /** @description Transactions with no exchange rate on their booking date, summed per original currency and signed like the total. Not part of totalAmountMinor. Empty when everything converted */
       unconverted: components['schemas']['HouseholdDashboardUnconvertedDto'][];
+      /** @description The viewer's own transactions, plus those of every partner whose own level is full_detail. The account is never included */
+      transactions: components['schemas']['HouseholdDashboardTransactionDto'][];
     };
     HouseholdDashboardResponseDto: {
       /** @description Plan ID this dashboard is computed for */
@@ -1849,7 +1923,10 @@ export interface components {
       isSystem: boolean;
       /** @example expense.groceries */
       seedKey: string | null;
-      /** @enum {string} */
+      /**
+       * @description What the household sees of the caller's own transactions in this category (total_only when not set)
+       * @enum {string}
+       */
       privacy: 'full_detail' | 'total_with_counts' | 'total_only';
       archived: boolean;
       /** Format: date-time */
@@ -1875,10 +1952,15 @@ export interface components {
       icon?: string;
       /** @example #10B981 */
       color?: string;
-      /** @enum {string} */
-      privacy?: 'full_detail' | 'total_with_counts' | 'total_only';
       /** @description true archives, false restores */
       archived?: boolean;
+    };
+    SetCategoryPrivacyDto: {
+      /**
+       * @description What the household sees of the member's own transactions in the category
+       * @enum {string}
+       */
+      level: 'full_detail' | 'total_with_counts' | 'total_only';
     };
     FxRatesResponseDto: {
       /**
@@ -1929,6 +2011,35 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['HealthStatusDto'];
+        };
+      };
+    };
+  };
+  HealthController_ready: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ready */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReadinessStatusDto'];
+        };
+      };
+      /** @description Not ready */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReadinessStatusDto'];
         };
       };
     };
@@ -4722,6 +4833,56 @@ export interface operations {
       };
       /** @description An active category with this name exists */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  CategoriesController_setPrivacy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The member whose level is set: the caller's own id, or `me` for the caller */
+        userId: unknown;
+        /** @description Category ID (own or system) */
+        id: unknown;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SetCategoryPrivacyDto'];
+      };
+    };
+    responses: {
+      /** @description Category with the caller's level */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CategoryDto'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Another member's level cannot be changed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Category not found */
+      404: {
         headers: {
           [name: string]: unknown;
         };
