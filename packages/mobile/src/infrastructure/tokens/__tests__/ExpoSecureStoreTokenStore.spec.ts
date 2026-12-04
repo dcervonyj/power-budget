@@ -48,6 +48,43 @@ describe('ExpoSecureStoreTokenStore', () => {
     expect(storage.get('pb_refresh_token')).toBe('r2');
   });
 
+  it('setAccessToken keeps the refresh token that is current at write time', async () => {
+    const store = new ExpoSecureStoreTokenStore();
+    await store.setTokens('a1', 'r1');
+    // A 401 refresh rotates the refresh token while an invite accept is in flight.
+    await store.setTokens('a-refreshed', 'r-rotated');
+
+    expect(await store.setAccessToken('a-joined')).toBe(true);
+
+    expect(store.getAccessToken()).toBe('a-joined');
+    expect(store.getRefreshToken()).toBe('r-rotated');
+    expect(storage.get('pb_refresh_token')).toBe('r-rotated');
+    expect(storage.get('pb_access_token')).toBe('a-joined');
+  });
+
+  it('setAccessToken after sign-out writes nothing and stays signed out', async () => {
+    const store = new ExpoSecureStoreTokenStore();
+    await store.setTokens('a1', 'r1');
+    await store.clearTokens();
+
+    expect(await store.setAccessToken('a-joined')).toBe(false);
+
+    expect(store.isAuthenticated()).toBe(false);
+    expect(storage.size).toBe(0);
+  });
+
+  it('setAccessToken does not leave the access token behind when sign-out lands mid-write', async () => {
+    const store = new ExpoSecureStoreTokenStore();
+    await store.setTokens('a1', 'r1');
+
+    const writing = store.setAccessToken('a-joined');
+    await store.clearTokens();
+
+    expect(await writing).toBe(false);
+    expect(store.isAuthenticated()).toBe(false);
+    expect(storage.size).toBe(0);
+  });
+
   it('clears the cache and SecureStore on clearTokens', async () => {
     const store = new ExpoSecureStoreTokenStore();
     await store.setTokens('a3', 'r3');

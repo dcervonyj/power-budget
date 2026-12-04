@@ -44,6 +44,27 @@ export class ExpoSecureStoreTokenStore implements SecureTokenStore {
     await SecureStore.setItemAsync(REFRESH_KEY, refreshToken);
   }
 
+  /**
+   * Swaps in a new access token while keeping whatever refresh token is current now (a 401
+   * refresh may have rotated it). Returns false and writes nothing when the user signed out.
+   */
+  async setAccessToken(accessToken: string): Promise<boolean> {
+    if (this.refreshToken === null) {
+      return false;
+    }
+    this.accessToken = accessToken;
+    this.notify();
+    await SecureStore.setItemAsync(ACCESS_KEY, accessToken);
+    if (this.refreshToken === null) {
+      // Signed out while persisting: do not leave the access token behind.
+      await SecureStore.deleteItemAsync(ACCESS_KEY);
+
+      return false;
+    }
+
+    return true;
+  }
+
   async clearTokens(): Promise<void> {
     this.accessToken = null;
     this.refreshToken = null;

@@ -35,7 +35,11 @@ export type HouseholdMembersApi = Pick<
   'members' | 'invites' | 'invite' | 'resendInvite' | 'revokeInvite' | 'acceptInvite'
 >;
 export type HouseholdProfileHttp = Pick<HttpClient, 'get'>;
-export type HouseholdTokens = Pick<SecureTokenStore, 'getRefreshToken' | 'setTokens'>;
+/** The session owner: the access token is replaced there, against the refresh token current at write time. */
+export interface HouseholdTokens extends Pick<SecureTokenStore, 'getRefreshToken'> {
+  /** Resolves false (writing nothing) when the user is signed out. */
+  setAccessToken(accessToken: string): Promise<boolean>;
+}
 
 const JOIN_ERRORS: readonly JoinError[] = [
   'email_mismatch',
@@ -154,8 +158,7 @@ export class HouseholdStore {
     });
     try {
       // Read before joining: the join cannot be undone, so a missing session must stop it first.
-      const refreshToken = this.tokens.getRefreshToken();
-      if (refreshToken === null) {
+      if (this.tokens.getRefreshToken() === null) {
         this.applyJoinFailed(session, 'failed');
 
         return;
@@ -165,7 +168,13 @@ export class HouseholdStore {
         // Signed out or switched account while waiting: never write tokens for the old session.
         return;
       }
-      await this.tokens.setTokens(result.accessToken, refreshToken);
+      const stored = await this.tokens.setAccessToken(result.accessToken);
+      if (!stored) {
+        // The session owner refused: the user signed out meanwhile, so nothing is shown as joined.
+        this.applyJoinFailed(session, 'failed');
+
+        return;
+      }
       if (!this.applyJoined(session)) {
         return;
       }

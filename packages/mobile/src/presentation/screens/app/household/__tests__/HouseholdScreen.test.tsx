@@ -100,7 +100,7 @@ function serve(opts: {
   });
 }
 
-async function renderScreen(token?: string, locale: 'en' | 'pl' = 'en') {
+function screenTree(token?: string, locale: 'en' | 'pl' = 'en'): React.JSX.Element {
   const route = {
     key: 'k',
     name: 'Household',
@@ -108,7 +108,7 @@ async function renderScreen(token?: string, locale: 'en' | 'pl' = 'en') {
   };
   const navigation = {};
 
-  return await render(
+  return (
     <ThemeProvider>
       <IntlProvider
         locale={locale}
@@ -118,8 +118,12 @@ async function renderScreen(token?: string, locale: 'en' | 'pl' = 'en') {
           {...({ route, navigation } as unknown as React.ComponentProps<typeof HouseholdScreen>)}
         />
       </IntlProvider>
-    </ThemeProvider>,
+    </ThemeProvider>
   );
+}
+
+async function renderScreen(token?: string, locale: 'en' | 'pl' = 'en') {
+  return await render(screenTree(token, locale));
 }
 
 beforeEach(() => {
@@ -255,6 +259,7 @@ describe('HouseholdScreen states (AC4)', () => {
     http.get.mockReturnValue(new Promise(() => undefined));
     await renderScreen();
 
+    expect(screen.getAllByTestId('skeleton', { hidden: true }).length).toBeGreaterThan(0);
     expect(screen.queryByText('Members')).toBeNull();
     expect(screen.queryByText('The household could not be loaded.')).toBeNull();
   });
@@ -300,7 +305,7 @@ describe('HouseholdScreen accept invite (AC3)', () => {
   beforeEach(() => {
     serve({ members: [OWNER] });
     tokens.getRefreshToken.mockReturnValue('refresh-1');
-    tokens.setTokens.mockResolvedValue(undefined);
+    tokens.setAccessToken.mockResolvedValue(true);
   });
 
   it('accepts the token of a pasted link, swaps in the new access token and reloads', async () => {
@@ -315,7 +320,7 @@ describe('HouseholdScreen accept invite (AC3)', () => {
 
     expect(await screen.findByText('You joined the household.')).toBeTruthy();
     expect(http.post).toHaveBeenCalledWith('/households/invites/accept', { token: 'abc/def' });
-    expect(tokens.setTokens).toHaveBeenCalledWith('access-2', 'refresh-1');
+    expect(tokens.setAccessToken).toHaveBeenCalledWith('access-2');
   });
 
   it('accepts a bare code', async () => {
@@ -357,7 +362,7 @@ describe('HouseholdScreen accept invite (AC3)', () => {
     expect(
       await screen.findByText(/Accept the invite before you create plans or connect banks/),
     ).toBeTruthy();
-    expect(tokens.setTokens).not.toHaveBeenCalled();
+    expect(tokens.setAccessToken).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -426,7 +431,7 @@ describe('HouseholdScreen accept invite (AC3)', () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(tokens.setTokens).not.toHaveBeenCalled();
+    expect(tokens.setAccessToken).not.toHaveBeenCalled();
   });
 
   it('shows a message and sends nothing for a link with broken percent encoding', async () => {
@@ -453,7 +458,7 @@ describe('HouseholdScreen without a household (AC3)', () => {
       return ok(url === '/households/members' ? [OWNER, PARTNER_MEMBER] : []);
     });
     tokens.getRefreshToken.mockReturnValue('refresh-1');
-    tokens.setTokens.mockResolvedValue(undefined);
+    tokens.setAccessToken.mockResolvedValue(true);
     http.post.mockReturnValue(ok({ householdId: HOUSEHOLD, accessToken: 'access-2' }));
     await renderScreen();
 
@@ -463,7 +468,7 @@ describe('HouseholdScreen without a household (AC3)', () => {
 
     expect(await screen.findByText('Members')).toBeTruthy();
     expect(http.post).toHaveBeenCalledWith('/households/invites/accept', { token: 'tok123' });
-    expect(tokens.setTokens).toHaveBeenCalledWith('access-2', 'refresh-1');
+    expect(tokens.setAccessToken).toHaveBeenCalledWith('access-2');
   });
 });
 
@@ -476,5 +481,19 @@ describe('HouseholdScreen opened from an invite link while signed out (AC3)', ()
 
     await screen.findByText('Members');
     expect(peekPendingInvite()).toBeNull();
+  });
+});
+
+describe('HouseholdScreen a new invite link while mounted (AC3)', () => {
+  it('shows the token of the new link in the field', async () => {
+    serve({ profile: { ...PROFILE, householdId: null }, members: [] });
+    const view = await renderScreen('old-token');
+
+    const field = await screen.findByLabelText('Invite link or code');
+    expect(field.props.value).toBe('old-token');
+
+    await view.rerender(screenTree('new-token'));
+
+    expect((await screen.findByLabelText('Invite link or code')).props.value).toBe('new-token');
   });
 });

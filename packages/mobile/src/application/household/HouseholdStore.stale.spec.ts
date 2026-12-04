@@ -30,7 +30,7 @@ function build(over: {
   invites?: Mock;
   invite?: Mock;
   acceptInvite?: Mock;
-  setTokens?: HouseholdTokens['setTokens'];
+  setAccessToken?: HouseholdTokens['setAccessToken'];
 }): HouseholdStore {
   const households = {
     members: over.members ?? vi.fn().mockResolvedValue([OWNER]),
@@ -45,7 +45,7 @@ function build(over: {
   };
   const tokens: HouseholdTokens = {
     getRefreshToken: vi.fn().mockReturnValue('refresh'),
-    setTokens: over.setTokens ?? vi.fn().mockResolvedValue(undefined),
+    setAccessToken: over.setAccessToken ?? vi.fn().mockResolvedValue(true),
   };
 
   return new HouseholdStore(households, http, tokens);
@@ -59,20 +59,31 @@ async function flush(): Promise<void> {
 
 describe('HouseholdStore stale session', () => {
   it('join: does not mark joined or reload when the session ended while tokens were stored', async () => {
-    const stored = deferred<undefined>();
+    const stored = deferred<boolean>();
     const get = vi.fn().mockResolvedValue(profile('h1'));
-    const store = build({ setTokens: () => stored.promise, get });
+    const store = build({ setAccessToken: () => stored.promise, get });
 
     const joining = store.join('tok');
     await flush();
     store.resetSession();
-    stored.resolve(undefined);
+    stored.resolve(true);
     await joining;
 
     expect(store.joined).toBe(false);
     expect(store.joinBusy).toBe(false);
     expect(get).not.toHaveBeenCalled();
     expect(store.status).toBe('idle');
+  });
+
+  it('join: does not mark joined or reload when the session owner refused the write (signed out)', async () => {
+    const get = vi.fn().mockResolvedValue(profile('h1'));
+    const store = build({ setAccessToken: vi.fn().mockResolvedValue(false), get });
+
+    await store.join('tok');
+
+    expect(store.joined).toBe(false);
+    expect(store.joinBusy).toBe(false);
+    expect(get).not.toHaveBeenCalled();
   });
 
   it('join: a stale accept answer does not land on the new session', async () => {

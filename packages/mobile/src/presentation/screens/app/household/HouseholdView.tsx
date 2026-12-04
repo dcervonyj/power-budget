@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import type {
   HouseholdInviteResponseDto,
@@ -247,7 +247,14 @@ function JoinCard(
 ): React.JSX.Element {
   const styles = useStyles();
   const { labels } = props;
-  const [value, setValue] = useState(props.initialInvite);
+  const { initialInvite } = props;
+  const [value, setValue] = useState(initialInvite);
+  useEffect(() => {
+    // A new invite link opened while this screen is mounted replaces the field.
+    if (initialInvite !== '') {
+      setValue(initialInvite);
+    }
+  }, [initialInvite]);
 
   return (
     <GlassPanel>
