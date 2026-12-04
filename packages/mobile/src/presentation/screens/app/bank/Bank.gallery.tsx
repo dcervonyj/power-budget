@@ -151,7 +151,16 @@ export function AddBankLoadError(): React.JSX.Element {
   );
 }
 
-/** Every consent state the card can show: connected, due soon, ended, reconnect, disconnected. */
+/** The consent intro: what we read, where the user goes, Continue and Cancel. */
+export function AddBankConsentIntro(): React.JSX.Element {
+  return (
+    <Stage>
+      <AddBankView {...ADD} initialPicked={BANKS[0]} />
+    </Stage>
+  );
+}
+
+/** Every consent state the card can show, with the expiry banner for the one ending soon. */
 export function BankConnectionStates(): React.JSX.Element {
   return (
     <Stage>

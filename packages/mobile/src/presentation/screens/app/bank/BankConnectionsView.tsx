@@ -17,6 +17,7 @@ import { ErrorBanner } from '../../../glass/overlays/ErrorBanner.js';
 import { SkeletonList } from '../../../glass/overlays/Skeleton.js';
 import { Button } from '../../../components/Button.js';
 import { makeStyles, useGlass } from '../../../theme/index.js';
+import { ExpiryBanner } from './ExpiryBanner.js';
 import { OutcomeNotice } from './OutcomeNotice.js';
 import { useBankLabels } from './useBankLabels.js';
 
@@ -56,6 +57,7 @@ export function BankConnectionsView(props: BankConnectionsViewProps): React.JSX.
   const labels = useBankLabels();
   const failedRow = props.connections.find((row) => row.id === props.refreshFailedId);
   const empty = props.connections.length === 0;
+  const expiring = firstExpiring(props.connections, props.now);
 
   return (
     <ScrollView contentContainerStyle={styles.page} testID="bank-connections">
@@ -89,6 +91,16 @@ export function BankConnectionsView(props: BankConnectionsViewProps): React.JSX.
               {props.completing ? labels.addCompleting() : labels.addConnecting()}
             </Text>
           ) : null}
+          {expiring === null ? null : (
+            <ExpiryBanner
+              name={expiring.row.name}
+              daysLeft={expiring.daysLeft}
+              disabled={props.connecting}
+              onReconnect={() => {
+                props.onReconnect(expiring.row);
+              }}
+            />
+          )}
           {props.connections.map((row) => (
             <ConnectionCard
               key={row.id}
@@ -175,6 +187,23 @@ function ConnectionCard(props: ConnectionCardProps): React.JSX.Element {
 }
 
 const BANK_ICON_SIZE = 24;
+
+interface ExpiringRow {
+  readonly row: BankConnectionRow;
+  readonly daysLeft: number;
+}
+
+/** The first connection whose access ends within the renewal window; expired ones keep their card. */
+function firstExpiring(rows: readonly BankConnectionRow[], now: Date): ExpiringRow | null {
+  for (const row of rows) {
+    const state = consentStateOf(row, now);
+    if (state.kind === 'expiring') {
+      return { row, daysLeft: state.daysLeft };
+    }
+  }
+
+  return null;
+}
 
 function tagKindOf(state: ConsentState): 'ok' | 'over' | 'neutral' {
   switch (state.kind) {
