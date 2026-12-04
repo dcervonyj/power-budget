@@ -6,10 +6,19 @@ import type {
   CategoryRepository,
 } from '../../../domain/categories/ports.js';
 import type { AuditLogger } from '../../../domain/audit/ports.js';
-import { CATEGORY, HH, NEW_ID, NOW, USER, makeCategory } from '../../../test/doubles/plans.js';
+import {
+  CATEGORY,
+  HH,
+  NEW_ID,
+  NOW,
+  PARTNER,
+  USER,
+  makeCategory,
+} from '../../../test/doubles/plans.js';
 import { ListCategoriesUseCase } from './ListCategoriesUseCase.js';
 import { CreateCategoryUseCase } from './CreateCategoryUseCase.js';
 import { UpdateCategoryUseCase } from './UpdateCategoryUseCase.js';
+import { SetCategoryPrivacyUseCase } from './SetCategoryPrivacyUseCase.js';
 
 const SCOPE = { householdId: HH };
 const SYSTEM = makeCategory({
@@ -31,27 +40,42 @@ beforeEach(() => {
 });
 
 describe('ListCategoriesUseCase', () => {
-  it('joins the household privacy levels, defaulting to total_only', async () => {
+  it("joins the viewer's own levels, defaulting to total_only, and never the partner's", async () => {
     const own = makeCategory();
     categoryRepo.list.mockResolvedValue([SYSTEM, own]);
     privacyRepo.listByHousehold.mockResolvedValue([
       {
         categoryId: CATEGORY,
         householdId: HH,
-        level: 'total_only',
-        updatedBy: USER,
+        ownerUserId: USER,
+        level: 'total_with_counts',
+        updatedAt: ARCHIVED_AT,
+      },
+      {
+        categoryId: CATEGORY,
+        householdId: HH,
+        ownerUserId: PARTNER,
+        level: 'full_detail',
+        updatedAt: ARCHIVED_AT,
+      },
+      {
+        categoryId: SYSTEM.id,
+        householdId: HH,
+        ownerUserId: PARTNER,
+        level: 'full_detail',
         updatedAt: ARCHIVED_AT,
       },
     ]);
 
     const result = await new ListCategoriesUseCase(categoryRepo, privacyRepo).execute({
       householdId: HH,
+      userId: USER,
       includeArchived: true,
     });
 
     expect(result).toEqual([
       { ...SYSTEM, privacy: 'total_only' },
-      { ...own, privacy: 'total_only' },
+      { ...own, privacy: 'total_with_counts' },
     ]);
     expect(categoryRepo.list).toHaveBeenCalledWith(SCOPE, { includeArchived: true });
   });
@@ -108,7 +132,7 @@ describe('UpdateCategoryUseCase', () => {
     return new UpdateCategoryUseCase(categoryRepo, privacyRepo, auditLogger, () => NOW);
   }
 
-  it('renames, archives and sets privacy, then returns the fresh view', async () => {
+  it('renames and archives, then returns the fresh view', async () => {
     const own = makeCategory();
     const reloaded = makeCategory({ name: 'Cafe', archivedAt: ARCHIVED_AT });
     categoryRepo.findById.mockResolvedValueOnce(own).mockResolvedValueOnce(reloaded);
@@ -117,7 +141,7 @@ describe('UpdateCategoryUseCase', () => {
 
     const result = await useCase().execute({
       categoryId: CATEGORY,
-      changes: { name: 'Cafe', archived: true, privacy: 'total_with_counts' },
+      changes: { name: 'Cafe', archived: true },
       userId: USER,
       householdId: HH,
     });
@@ -125,14 +149,14 @@ describe('UpdateCategoryUseCase', () => {
     expect(result).toEqual({ ...reloaded, privacy: 'total_only' });
     expect(categoryRepo.update).toHaveBeenCalledWith(CATEGORY, { name: 'Cafe' }, SCOPE);
     expect(categoryRepo.setArchivedAt).toHaveBeenCalledWith(CATEGORY, NOW, SCOPE);
-    expect(privacyRepo.set).toHaveBeenCalledWith(CATEGORY, 'total_with_counts', USER, SCOPE);
+    expect(privacyRepo.set).not.toHaveBeenCalled();
     expect(auditLogger.log).toHaveBeenCalledWith({
       householdId: HH,
       actorId: USER,
       action: 'CATEGORY_UPDATED',
       subjectType: 'Category',
       subjectId: CATEGORY,
-      meta: { fields: ['name', 'archived', 'privacy'] },
+      meta: { fields: ['name', 'archived'] },
     });
   });
 
@@ -174,12 +198,12 @@ describe('UpdateCategoryUseCase', () => {
     await expect(
       useCase().execute({
         categoryId: SYSTEM.id,
-        changes: { privacy: 'total_only' },
+        changes: { name: 'Food' },
         userId: USER,
         householdId: HH,
       }),
     ).rejects.toThrow('CATEGORY_READ_ONLY');
-    expect(privacyRepo.set).not.toHaveBeenCalled();
+    expect(categoryRepo.update).not.toHaveBeenCalled();
   });
 
   it("rejects another household's category", async () => {
@@ -221,5 +245,103 @@ describe('UpdateCategoryUseCase', () => {
     });
 
     expect(categoryRepo.setArchivedAt).toHaveBeenCalledOnce();
+  });
+});
+
+describe('SetCategoryPrivacyUseCase (PRIV-001)', () => {
+  function useCase(): SetCategoryPrivacyUseCase {
+    return new SetCategoryPrivacyUseCase(categoryRepo, privacyRepo, auditLogger);
+  }
+
+  it("sets the caller's own level and returns the category with it", async () => {
+    const own = makeCategory();
+    categoryRepo.findById.mockResolvedValue(own);
+    privacyRepo.listByHousehold.mockResolvedValue([
+      {
+        categoryId: CATEGORY,
+        householdId: HH,
+        ownerUserId: USER,
+        level: 'full_detail',
+        updatedAt: ARCHIVED_AT,
+      },
+      {
+        categoryId: CATEGORY,
+        householdId: HH,
+        ownerUserId: PARTNER,
+        level: 'total_with_counts',
+        updatedAt: ARCHIVED_AT,
+      },
+    ]);
+
+    const result = await useCase().execute({
+      categoryId: CATEGORY,
+      ownerUserId: USER,
+      level: 'full_detail',
+      userId: USER,
+      householdId: HH,
+    });
+
+    expect(result).toEqual({ ...own, privacy: 'full_detail' });
+    expect(categoryRepo.findById).toHaveBeenCalledWith(CATEGORY, SCOPE);
+    expect(privacyRepo.set).toHaveBeenCalledExactlyOnceWith(CATEGORY, 'full_detail', USER, SCOPE);
+    expect(auditLogger.log).toHaveBeenCalledExactlyOnceWith({
+      householdId: HH,
+      actorId: USER,
+      action: 'CATEGORY_PRIVACY_SET',
+      subjectType: 'Category',
+      subjectId: CATEGORY,
+      meta: { level: 'full_detail' },
+    });
+  });
+
+  it("refuses to set another member's level and writes nothing", async () => {
+    await expect(
+      useCase().execute({
+        categoryId: CATEGORY,
+        ownerUserId: PARTNER,
+        level: 'full_detail',
+        userId: USER,
+        householdId: HH,
+      }),
+    ).rejects.toThrow('CATEGORY_PRIVACY_NOT_OWNER');
+    expect(categoryRepo.findById).not.toHaveBeenCalled();
+    expect(privacyRepo.set).not.toHaveBeenCalled();
+    expect(auditLogger.log).not.toHaveBeenCalled();
+  });
+
+  it('allows a seeded category: the row belongs to the household and the owner', async () => {
+    categoryRepo.findById.mockResolvedValue(SYSTEM);
+    privacyRepo.listByHousehold.mockResolvedValue([]);
+
+    const result = await useCase().execute({
+      categoryId: SYSTEM.id,
+      ownerUserId: USER,
+      level: 'total_with_counts',
+      userId: USER,
+      householdId: HH,
+    });
+
+    expect(result).toEqual({ ...SYSTEM, privacy: 'total_only' });
+    expect(privacyRepo.set).toHaveBeenCalledExactlyOnceWith(
+      SYSTEM.id,
+      'total_with_counts',
+      USER,
+      SCOPE,
+    );
+  });
+
+  it("rejects another household's category", async () => {
+    categoryRepo.findById.mockResolvedValue(null);
+
+    await expect(
+      useCase().execute({
+        categoryId: CATEGORY,
+        ownerUserId: USER,
+        level: 'full_detail',
+        userId: USER,
+        householdId: HH,
+      }),
+    ).rejects.toThrow('CATEGORY_NOT_FOUND');
+    expect(privacyRepo.set).not.toHaveBeenCalled();
   });
 });

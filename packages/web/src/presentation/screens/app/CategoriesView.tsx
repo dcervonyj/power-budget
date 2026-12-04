@@ -43,6 +43,8 @@ export interface CategoriesViewProps {
   readonly adding: boolean;
   readonly onRetry: () => void;
   readonly onUpdate: (category: CategoryDto, changes: UpdateCategoryDto) => void;
+  /** Sets the signed-in member's own level for the category (PRIV-001). */
+  readonly onPrivacyChange: (category: CategoryDto, privacy: CategoryPrivacyDto) => void;
   /** Resolves true when the category was created, so the form can clear. */
   readonly onAdd: (name: string, kind: CategoryKindDto) => Promise<boolean>;
 }
@@ -155,6 +157,7 @@ export function CategoriesView({
   adding,
   onRetry,
   onUpdate,
+  onPrivacyChange,
   onAdd,
 }: CategoriesViewProps): React.JSX.Element {
   return (
@@ -202,7 +205,11 @@ export function CategoriesView({
             <ul style={LIST_STYLE}>
               {categories.map((category) => (
                 <li key={category.id}>
-                  <CategoryItem category={category} onUpdate={onUpdate} />
+                  <CategoryItem
+                    category={category}
+                    onUpdate={onUpdate}
+                    onPrivacyChange={onPrivacyChange}
+                  />
                 </li>
               ))}
             </ul>
@@ -218,15 +225,17 @@ export function CategoriesView({
 function CategoryItem({
   category,
   onUpdate,
+  onPrivacyChange,
 }: {
   category: CategoryDto;
   onUpdate: (category: CategoryDto, changes: UpdateCategoryDto) => void;
+  onPrivacyChange: (category: CategoryDto, privacy: CategoryPrivacyDto) => void;
 }): React.JSX.Element {
   const intl = useIntl();
   const [editing, setEditing] = useState(false);
   const editable = isCategoryEditable(category);
-  // Seeded system categories are shared by every household and cannot be changed.
-  const canEdit = editable && !editing;
+  // Seeded system categories are shared by every household: their name and archive state
+  // cannot be changed, but each member still sets their own privacy level on them.
 
   return (
     <div
@@ -272,7 +281,7 @@ function CategoryItem({
           />
         )}
       </div>
-      {canEdit && (
+      {!editing && (
         <button
           type="button"
           className="pbg-ctl"
@@ -289,10 +298,12 @@ function CategoryItem({
           <FormattedMessage id="categories.edit" defaultMessage="Edit" />
         </button>
       )}
-      {editable && editing && (
+      {editing && (
         <CategoryEditor
           category={category}
+          editable={editable}
           onUpdate={onUpdate}
+          onPrivacyChange={onPrivacyChange}
           onDone={() => {
             setEditing(false);
           }}
@@ -304,11 +315,15 @@ function CategoryItem({
 
 function CategoryEditor({
   category,
+  editable,
   onUpdate,
+  onPrivacyChange,
   onDone,
 }: {
   category: CategoryDto;
+  editable: boolean;
   onUpdate: (category: CategoryDto, changes: UpdateCategoryDto) => void;
+  onPrivacyChange: (category: CategoryDto, privacy: CategoryPrivacyDto) => void;
   onDone: () => void;
 }): React.JSX.Element {
   const intl = useIntl();
@@ -347,44 +362,48 @@ function CategoryEditor({
 
   return (
     <div style={EDIT_FIELDS_STYLE}>
-      <input
-        type="text"
-        value={draftName}
-        onChange={(event) => {
-          setDraftName(event.target.value);
-        }}
-        onBlur={commitName}
-        onKeyDown={handleKeyDown}
-        aria-label={intl.formatMessage({
-          id: 'screen.categories.rename.label',
-          defaultMessage: 'Category name',
-        })}
-        className="pbg-ctl pbg-ctl-field"
-        style={NAME_INPUT_STYLE}
-      />
+      {editable && (
+        <input
+          type="text"
+          value={draftName}
+          onChange={(event) => {
+            setDraftName(event.target.value);
+          }}
+          onBlur={commitName}
+          onKeyDown={handleKeyDown}
+          aria-label={intl.formatMessage({
+            id: 'screen.categories.rename.label',
+            defaultMessage: 'Category name',
+          })}
+          className="pbg-ctl pbg-ctl-field"
+          style={NAME_INPUT_STYLE}
+        />
+      )}
       <Select<CategoryPrivacyDto>
         id={`privacy-${category.id}`}
         label={intl.formatMessage({
-          id: 'screen.categories.privacy.label',
-          defaultMessage: 'Privacy',
+          id: 'screen.categories.privacy.ownLabel',
+          defaultMessage: 'What your partner sees of your transactions',
         })}
         options={privacyOptions(intl)}
         value={category.privacy}
         onChange={(privacy) => {
-          onUpdate(category, { privacy });
+          onPrivacyChange(category, privacy);
         }}
       />
-      <label style={CHECK_LABEL_STYLE}>
-        <input
-          type="checkbox"
-          checked={category.archived}
-          onChange={(event) => {
-            onUpdate(category, { archived: event.target.checked });
-          }}
-          style={{ width: 20, height: 20, accentColor: 'var(--pb-glass-accent)' }}
-        />
-        <FormattedMessage id="screen.categories.archive.label" defaultMessage="Archived" />
-      </label>
+      {editable && (
+        <label style={CHECK_LABEL_STYLE}>
+          <input
+            type="checkbox"
+            checked={category.archived}
+            onChange={(event) => {
+              onUpdate(category, { archived: event.target.checked });
+            }}
+            style={{ width: 20, height: 20, accentColor: 'var(--pb-glass-accent)' }}
+          />
+          <FormattedMessage id="screen.categories.archive.label" defaultMessage="Archived" />
+        </label>
+      )}
       <div>
         <Button variant="secondary" onClick={onDone}>
           <FormattedMessage id="categories.done" defaultMessage="Done" />

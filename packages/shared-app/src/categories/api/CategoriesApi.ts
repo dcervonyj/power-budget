@@ -1,5 +1,11 @@
 import type { HttpClient } from '../../infrastructure/api-client/HttpClient.js';
-import type { CategoryDto, CreateCategoryDto, UpdateCategoryDto } from '../../contract/dto.js';
+import type {
+  CategoryDto,
+  CategoryPrivacyDto,
+  CreateCategoryDto,
+  SetCategoryPrivacyDto,
+  UpdateCategoryDto,
+} from '../../contract/dto.js';
 
 export interface ListCategoriesOptions {
   /** Archived categories are left out unless asked for. */
@@ -26,6 +32,18 @@ export class CategoriesApi {
 
   async update(categoryId: string, body: UpdateCategoryDto): Promise<CategoryDto> {
     const res = await this.http.patch<CategoryDto>(`/categories/${categoryId}`, body);
+
+    return res.data;
+  }
+
+  /**
+   * Sets what the household sees of the signed-in member's own transactions in the
+   * category (PRIV-001). Nobody can set another member's level; system categories are
+   * allowed.
+   */
+  async setOwnPrivacy(categoryId: string, level: CategoryPrivacyDto): Promise<CategoryDto> {
+    const body: SetCategoryPrivacyDto = { level };
+    const res = await this.http.put<CategoryDto>(`/categories/${categoryId}/privacy/me`, body);
 
     return res.data;
   }

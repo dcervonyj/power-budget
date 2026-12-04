@@ -34,6 +34,7 @@ const dashboard: HouseholdDashboardResponseDto = {
       currency: 'PLN',
       transactionCount: 3,
       unconverted: [],
+      transactions: [],
     },
   ],
 };

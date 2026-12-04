@@ -47,6 +47,7 @@ const AGGREGATES: HouseholdDashboardResponseDto = {
       currency: 'PLN',
       transactionCount: 2,
       unconverted: [],
+      transactions: [],
     },
   ],
 };

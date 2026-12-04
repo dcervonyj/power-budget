@@ -2836,7 +2836,66 @@
             "bearer": []
           }
         ],
-        "summary": "Rename, restyle, archive/restore or set the privacy of a category",
+        "summary": "Rename, restyle or archive/restore a category",
+        "tags": ["categories"]
+      }
+    },
+    "/categories/{id}/privacy/{userId}": {
+      "put": {
+        "operationId": "CategoriesController_setPrivacy",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "description": "The member whose level is set: the caller's own id, or `me` for the caller",
+            "schema": {}
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Category ID (own or system)",
+            "schema": {}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCategoryPrivacyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Category with the caller's level",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Another member's level cannot be changed"
+          },
+          "404": {
+            "description": "Category not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set what the household sees of a member's own transactions in a category; only that member can",
         "tags": ["categories"]
       }
     },
@@ -4741,6 +4800,47 @@
         },
         "required": ["amountMinor", "currency"]
       },
+      "HouseholdDashboardTransactionDto": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "description": "Transaction ID"
+          },
+          "merchantName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Merchant name, when known"
+          },
+          "description": {
+            "type": "string",
+            "description": "Transaction description"
+          },
+          "amountMinor": {
+            "type": "string",
+            "description": "Amount in the plan's base currency, minor units as a signed integer string",
+            "example": "-4250"
+          },
+          "currency": {
+            "type": "string",
+            "description": "The plan's base currency (ISO 4217)",
+            "example": "PLN"
+          },
+          "bookedAt": {
+            "type": "string",
+            "description": "Booking date (ISO 8601 date)",
+            "example": "2026-09-10"
+          }
+        },
+        "required": [
+          "transactionId",
+          "merchantName",
+          "description",
+          "amountMinor",
+          "currency",
+          "bookedAt"
+        ]
+      },
       "HouseholdDashboardCategoryDto": {
         "type": "object",
         "properties": {
@@ -4755,7 +4855,7 @@
           "privacyLevel": {
             "type": "string",
             "enum": ["full_detail", "total_with_counts", "total_only"],
-            "description": "Level applied to the partner's transactions in this category (total_only when not configured); the viewer's own are always counted"
+            "description": "Level the partner set for their own transactions in this category (total_only when not set; the most private one when partners differ); the viewer's own are always counted"
           },
           "totalAmountMinor": {
             "type": "string",
@@ -4769,13 +4869,20 @@
           },
           "transactionCount": {
             "type": "number",
-            "description": "The viewer's own transactions, plus the partner's unless privacyLevel is total_only"
+            "description": "The viewer's own transactions, plus those of every partner whose own level is not total_only"
           },
           "unconverted": {
             "description": "Transactions with no exchange rate on their booking date, summed per original currency and signed like the total. Not part of totalAmountMinor. Empty when everything converted",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/HouseholdDashboardUnconvertedDto"
+            }
+          },
+          "transactions": {
+            "description": "The viewer's own transactions, plus those of every partner whose own level is full_detail. The account is never included",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HouseholdDashboardTransactionDto"
             }
           }
         },
@@ -4786,7 +4893,8 @@
           "totalAmountMinor",
           "currency",
           "transactionCount",
-          "unconverted"
+          "unconverted",
+          "transactions"
         ]
       },
       "HouseholdDashboardResponseDto": {
@@ -4839,7 +4947,8 @@
           },
           "privacy": {
             "type": "string",
-            "enum": ["full_detail", "total_with_counts", "total_only"]
+            "enum": ["full_detail", "total_with_counts", "total_only"],
+            "description": "What the household sees of the caller's own transactions in this category (total_only when not set)"
           },
           "archived": {
             "type": "boolean"
@@ -4908,15 +5017,22 @@
             "type": "string",
             "example": "#10B981"
           },
-          "privacy": {
-            "type": "string",
-            "enum": ["full_detail", "total_with_counts", "total_only"]
-          },
           "archived": {
             "type": "boolean",
             "description": "true archives, false restores"
           }
         }
+      },
+      "SetCategoryPrivacyDto": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": ["full_detail", "total_with_counts", "total_only"],
+            "description": "What the household sees of the member's own transactions in the category"
+          }
+        },
+        "required": ["level"]
       },
       "FxRatesResponseDto": {
         "type": "object",

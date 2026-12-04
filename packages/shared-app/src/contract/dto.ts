@@ -140,6 +140,7 @@ export type CategoryKindDto = CategoryDto['kind'];
 export type CategoryPrivacyDto = CategoryDto['privacy'];
 export type CreateCategoryDto = Schemas['CreateCategoryDto'];
 export type UpdateCategoryDto = Schemas['UpdateCategoryDto'];
+export type SetCategoryPrivacyDto = Schemas['SetCategoryPrivacyDto'];
 
 // FX
 export type FxRatesResponseDto = Schemas['FxRatesResponseDto'];

@@ -1,10 +1,5 @@
 import type { CategoryId, HouseholdId, UserId } from '@power-budget/core';
-import type {
-  Category,
-  CategoryPatch,
-  CategoryPrivacyLevel,
-  CategoryView,
-} from '../../../domain/categories/entities.js';
+import type { Category, CategoryPatch, CategoryView } from '../../../domain/categories/entities.js';
 import { CategoryRules } from '../../../domain/categories/entities.js';
 import type {
   CategoryPrivacyRepository,
@@ -15,7 +10,6 @@ import type { AuditLogger } from '../../../domain/audit/ports.js';
 import { toCategoryViews } from '../category-views.js';
 
 export interface UpdateCategoryChanges extends CategoryPatch {
-  readonly privacy?: CategoryPrivacyLevel;
   /** true archives the category, false restores it. */
   readonly archived?: boolean;
 }
@@ -41,22 +35,19 @@ export class UpdateCategoryUseCase {
     if (category === null) {
       throw new Error(`CATEGORY_NOT_FOUND: Category ${input.categoryId} not found`);
     }
-    // The privacy row is keyed by category id only, so a seeded category's
-    // privacy would leak across households: system categories are read-only.
+    // Seeded categories are shared by every household: name, style and archive
+    // state are read-only (a member's privacy level is set by SetCategoryPrivacyUseCase).
     if (CategoryRules.isSystem(category)) {
       throw new Error(`CATEGORY_READ_ONLY: Category ${input.categoryId} is a system category`);
     }
 
-    const { privacy, archived, ...patch } = input.changes;
+    const { archived, ...patch } = input.changes;
     await this.assertNameFree(category, patch.name, archived, scope);
     if (Object.keys(patch).length > 0) {
       await this.categoryRepo.update(category.id, patch, scope);
     }
     if (archived !== undefined) {
       await this.categoryRepo.setArchivedAt(category.id, archived ? this.now() : null, scope);
-    }
-    if (privacy !== undefined) {
-      await this.privacyRepo.set(category.id, privacy, input.userId, scope);
     }
 
     await this.auditLogger.log({
@@ -68,7 +59,7 @@ export class UpdateCategoryUseCase {
       meta: { fields: Object.keys(input.changes) },
     });
 
-    return this.reload(category.id, scope);
+    return this.reload(category.id, input.userId, scope);
   }
 
   /** A rename, or a restore, must not clash with another active category. */
@@ -92,7 +83,11 @@ export class UpdateCategoryUseCase {
     }
   }
 
-  private async reload(id: CategoryId, scope: HouseholdScope): Promise<CategoryView> {
+  private async reload(
+    id: CategoryId,
+    userId: UserId,
+    scope: HouseholdScope,
+  ): Promise<CategoryView> {
     const [category, privacy] = await Promise.all([
       this.categoryRepo.findById(id, scope),
       this.privacyRepo.listByHousehold(scope),
@@ -100,7 +95,7 @@ export class UpdateCategoryUseCase {
     if (category === null) {
       throw new Error(`CATEGORY_NOT_FOUND: Category ${id} not found`);
     }
-    const [view] = toCategoryViews([category], privacy);
+    const [view] = toCategoryViews([category], privacy, userId);
     if (view === undefined) {
       throw new Error(`CATEGORY_NOT_FOUND: Category ${id} not found`);
     }

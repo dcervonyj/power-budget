@@ -129,7 +129,7 @@ async function seedHousehold(
     householdId,
   ]);
   await q.query(
-    `INSERT INTO category_privacy (category_id, household_id, updated_by) VALUES ($1, $2, $3)`,
+    `INSERT INTO category_privacy (category_id, household_id, owner_user_id) VALUES ($1, $2, $3)`,
     [categoryId, householdId, owner],
   );
   await q.query(

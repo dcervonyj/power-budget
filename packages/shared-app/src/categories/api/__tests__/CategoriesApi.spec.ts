@@ -39,15 +39,30 @@ describe('CategoriesApi', () => {
   });
 
   it('creates and patches categories with the contract bodies', async () => {
-    http.respondWith(groceries, { ...groceries, privacy: 'total_only' });
+    http.respondWith(groceries, { ...groceries, name: 'Food' });
 
     await api.create({ name: 'Groceries', kind: 'expense' });
-    const updated = await api.update('cat-1', { privacy: 'total_only' });
+    const updated = await api.update('cat-1', { name: 'Food' });
 
-    expect(updated.privacy).toBe('total_only');
+    expect(updated.name).toBe('Food');
     expect(http.calls).toEqual([
       { method: 'POST', url: '/categories', body: { name: 'Groceries', kind: 'expense' } },
-      { method: 'PATCH', url: '/categories/cat-1', body: { privacy: 'total_only' } },
+      { method: 'PATCH', url: '/categories/cat-1', body: { name: 'Food' } },
+    ]);
+  });
+
+  it("sets the member's own privacy level on the per-member endpoint (PRIV-001)", async () => {
+    http.respondWith({ ...groceries, privacy: 'total_with_counts' });
+
+    const updated = await api.setOwnPrivacy('cat-1', 'total_with_counts');
+
+    expect(updated.privacy).toBe('total_with_counts');
+    expect(http.calls).toEqual([
+      {
+        method: 'PUT',
+        url: '/categories/cat-1/privacy/me',
+        body: { level: 'total_with_counts' },
+      },
     ]);
   });
 });

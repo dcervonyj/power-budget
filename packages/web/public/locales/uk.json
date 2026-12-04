@@ -176,7 +176,7 @@
   "screen.categories.error": "Не вдалося завантажити категорії. Спробуйте ще раз.",
   "screen.categories.loading": "Завантаження категорій…",
   "screen.categories.privacy.fullDetail": "Повні відомості",
-  "screen.categories.privacy.label": "Приватність",
+  "screen.categories.privacy.ownLabel": "Що партнер бачить із ваших транзакцій",
   "screen.categories.rename.label": "Назва",
   "screen.categories.title": "Категорії",
   "screen.login.title": "Вхід",

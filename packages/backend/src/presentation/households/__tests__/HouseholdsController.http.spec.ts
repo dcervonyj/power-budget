@@ -116,6 +116,7 @@ describe('GET /households/:id/dashboard (HTTP)', () => {
           currency: 'PLN',
           transactionCount: 3,
           unconverted: [{ amountMinor: '9007199254740995', currency: 'USD' }],
+          transactions: [],
         },
       ],
     });

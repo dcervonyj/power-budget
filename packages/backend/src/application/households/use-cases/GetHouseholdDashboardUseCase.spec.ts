@@ -150,8 +150,8 @@ function setup(stored: FxRate[] = []): {
     {
       categoryId: GROCERIES,
       householdId: HH,
+      ownerUserId: ANN,
       level: 'total_with_counts',
-      updatedBy: ANN,
       updatedAt: IsoDateTime.of('2026-10-01T00:00:00Z'),
     },
   ]);

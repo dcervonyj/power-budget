@@ -80,15 +80,19 @@ export class UpdateCategoryDto {
   @Matches(COLOR_PATTERN, { message: 'color must be a #RRGGBB hex colour' })
   color?: string;
 
-  @ApiPropertyOptional({ enum: PRIVACY_LEVELS })
-  @IsOptional()
-  @IsIn(PRIVACY_LEVELS)
-  privacy?: CategoryPrivacyLevel;
-
   @ApiPropertyOptional({ type: Boolean, description: 'true archives, false restores' })
   @IsOptional()
   @IsBoolean()
   archived?: boolean;
+}
+
+export class SetCategoryPrivacyDto {
+  @ApiProperty({
+    enum: PRIVACY_LEVELS,
+    description: "What the household sees of the member's own transactions in the category",
+  })
+  @IsIn(PRIVACY_LEVELS)
+  level!: CategoryPrivacyLevel;
 }
 
 export class CategoryDto {
@@ -116,7 +120,11 @@ export class CategoryDto {
   @ApiProperty({ type: String, nullable: true, example: 'expense.groceries' })
   seedKey!: string | null;
 
-  @ApiProperty({ enum: PRIVACY_LEVELS })
+  @ApiProperty({
+    enum: PRIVACY_LEVELS,
+    description:
+      "What the household sees of the caller's own transactions in this category (total_only when not set)",
+  })
   privacy!: string;
 
   @ApiProperty({ type: Boolean })
