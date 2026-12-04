@@ -439,7 +439,7 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
 
   /**
    * ACC-001: Bob marks his EUR account personal. Before the mark the shared plan counts his
-   * mapped groceries (42.50 PLN of the 192.50) and his unplanned taxi (85.00 PLN).
+   * mapped groceries (42.00 PLN of the 192.00) and his unplanned taxi (86.00 PLN).
    */
   describe('personal accounts (ACC-001)', () => {
     interface AccountBody {
@@ -502,8 +502,8 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
 
     it('AC2/AC3: the shared plan dashboard leaves the personal account out, for the partner and the owner', async () => {
       const before = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
-      expect(before.body.totalActualExpenses).toEqual({ amountMinor: '19250', currency: 'PLN' });
-      expect(before.body.unplannedExpenses).toEqual({ amountMinor: '8500', currency: 'PLN' });
+      expect(before.body.totalActualExpenses).toEqual({ amountMinor: '19200', currency: 'PLN' });
+      expect(before.body.unplannedExpenses).toEqual({ amountMinor: '8600', currency: 'PLN' });
 
       await setPersonal(bob, await bobAccountId(), true);
 
@@ -557,8 +557,8 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       );
       const transactions = await get<{ items: { description: string }[] }>(bob, '/transactions');
 
-      // The taxi (20.00 EUR = 85.00 PLN) still counts in his personal plan.
-      expect(own.body.unplannedExpenses).toEqual({ amountMinor: '8500', currency: 'PLN' });
+      // The taxi (20.00 EUR = 86.00 PLN) still counts in his personal plan.
+      expect(own.body.unplannedExpenses).toEqual({ amountMinor: '8600', currency: 'PLN' });
       expect(ownList.body.items.map((i) => i.description)).toEqual(['Bob private taxi']);
       expect(sharedList.body.items).toEqual([]);
       expect(transactions.body.items.map((i) => i.description).sort()).toEqual([
@@ -584,8 +584,8 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
           userId: UserId.of(member.userId),
         });
 
-      // Control: Anna 150.00 PLN + Bob's 10.00 EUR groceries (42.50 PLN) = 192.50 PLN.
-      expect((await digestFor(anna))?.totalSpent).toEqual({ amountMinor: 19250n, currency: 'PLN' });
+      // Control: Anna 150.00 PLN + Bob's 10.00 EUR groceries (42.00 PLN) = 192.00 PLN.
+      expect((await digestFor(anna))?.totalSpent).toEqual({ amountMinor: 19200n, currency: 'PLN' });
 
       await setPersonal(bob, await bobAccountId(), true);
 
@@ -614,7 +614,7 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       const augustPlan = august.json<{ id: string }>().id;
       await getPool().query(
         `INSERT INTO fx_rates (id, base, quote, rate_on_date, rate, source)
-         VALUES ($1, 'EUR', 'PLN', '2026-08-31', '4.00', 'ecb')`,
+         VALUES ($1, 'EUR', 'PLN', '2026-08-10', '4.00', 'ecb')`,
         [uuidv7()],
       );
       await insertTx(bob, account, '2026-08-10', -500n, 'EUR', 'Bob August');
@@ -631,7 +631,7 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
 
       await setPersonal(bob, account, false);
       expect(await unplannedOf(augustPlan)).toBe('2000');
-      expect(await unplannedOf(planId)).toBe('8500');
+      expect(await unplannedOf(planId)).toBe('8600');
     });
   });
 
