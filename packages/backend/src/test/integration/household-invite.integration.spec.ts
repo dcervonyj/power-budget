@@ -6,7 +6,14 @@ import { createMock } from '@golevelup/ts-vitest';
 import type { Job } from 'bullmq';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
-import { startContainers, stopContainers, resetState, getDb, getPool } from './setup.js';
+import {
+  startContainers,
+  stopContainers,
+  resetState,
+  getDb,
+  getHouseholdLock,
+  getPool,
+} from './setup.js';
 import { householdIdFromAccessToken, registerVerified } from './test-helpers.js';
 import { createTestApp } from './app.js';
 import { InMemoryEmailChannel, type SentEmail } from '../doubles/InMemoryEmailChannel.js';
@@ -75,7 +82,7 @@ describe('household invite journey (real app, app role + RLS)', () => {
     await resetState();
     email = new InMemoryEmailChannel();
     dispatcher = new DispatchNotificationProcessor(
-      new DrizzleNotificationRepository(getDb()),
+      new DrizzleNotificationRepository(getDb(), getHouseholdLock()),
       email,
       new MjmlTemplateRenderer(TEMPLATE_DIR),
     );

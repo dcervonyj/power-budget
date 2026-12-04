@@ -498,5 +498,10 @@
   "settings.notifications.error.notInteger": "Używaj tylko liczb całkowitych, na przykład 80, 100.",
   "settings.notifications.error.outOfRange": "Każda wartość musi mieścić się między 1 a 200.",
   "settings.notifications.error.duplicate": "Każda wartość może wystąpić tylko raz.",
-  "settings.notifications.error.notOwner": "Tylko właściciel gospodarstwa może to zmienić."
+  "settings.notifications.error.notOwner": "Tylko właściciel gospodarstwa może to zmienić.",
+  "settings.tab.accounts": "Konta",
+  "settings.accounts.description": "Konto osobiste nie wlicza się do wspólnych sum gospodarstwa, wspólnych planów ani e-maili gospodarstwa. Inni członkowie gospodarstwa nigdy nie widzą jego transakcji ani kwot. Zmiana dotyczy wszystkich okresów, przeszłych i przyszłych.",
+  "settings.accounts.personal": "{name} ({currency}) to konto osobiste",
+  "settings.accounts.empty": "Nie masz jeszcze żadnych kont.",
+  "settings.accounts.loadError": "Nie udało się wczytać Twoich kont."
 }

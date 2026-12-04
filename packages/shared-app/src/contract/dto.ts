@@ -109,6 +109,8 @@ export type BankAccountDto = Schemas['BankAccountDto'];
 /** `GET /accounts`: the caller's own accounts, bank-synced and manual (cash). */
 export type AccountDto = Schemas['AccountDto'];
 export type CreateManualAccountDto = Schemas['CreateManualAccountDto'];
+/** `PATCH /accounts/:id`: the owner marks the account personal or shares it again (ACC-001). */
+export type UpdateAccountDto = Schemas['UpdateAccountDto'];
 
 // Plans
 export type PlanDto = Schemas['PlanDto'];

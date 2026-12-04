@@ -8,6 +8,14 @@ export const PlanAccess = {
     return plan.type === 'household' || plan.ownerUserId === userId;
   },
 
+  /**
+   * ACC-001: whose personal accounts count in the plan's numbers. A household plan is shared,
+   * so none do (null); a personal plan counts its owner's.
+   */
+  personalAccountsCountedIn(plan: Plan): UserId | null {
+    return plan.type === 'personal' ? plan.ownerUserId : null;
+  },
+
   /** Archived plans are read-only. Throws PLAN_ARCHIVED. */
   assertNotArchived(plan: Plan): void {
     if (plan.archivedAt !== null) {

@@ -84,6 +84,7 @@ const ACCOUNTS: ReadonlyArray<AccountDto> = [
     kind: 'manual',
     name: 'Cash',
     currency: 'PLN',
+    isPersonal: false,
     connectionId: null,
     balance: null,
     lastSyncedAt: null,

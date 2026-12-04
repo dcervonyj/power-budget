@@ -146,12 +146,8 @@
           "name": "audit_log_household_id_households_id_fk",
           "tableFrom": "audit_log",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -159,12 +155,8 @@
           "name": "audit_log_actor_user_id_users_id_fk",
           "tableFrom": "audit_log",
           "tableTo": "users",
-          "columnsFrom": [
-            "actor_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -271,12 +263,8 @@
           "name": "auth_methods_user_id_users_id_fk",
           "tableFrom": "auth_methods",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -532,12 +520,8 @@
           "name": "bank_accounts_household_id_households_id_fk",
           "tableFrom": "bank_accounts",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -545,12 +529,8 @@
           "name": "bank_accounts_owner_user_id_users_id_fk",
           "tableFrom": "bank_accounts",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -558,12 +538,8 @@
           "name": "bank_accounts_connection_id_bank_connections_id_fk",
           "tableFrom": "bank_accounts",
           "tableTo": "bank_connections",
-          "columnsFrom": [
-            "connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["connection_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -571,12 +547,8 @@
           "name": "bank_accounts_secondary_connection_id_bank_connections_id_fk",
           "tableFrom": "bank_accounts",
           "tableTo": "bank_connections",
-          "columnsFrom": [
-            "secondary_connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["secondary_connection_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -784,12 +756,8 @@
           "name": "bank_connections_household_id_households_id_fk",
           "tableFrom": "bank_connections",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -797,12 +765,8 @@
           "name": "bank_connections_user_id_users_id_fk",
           "tableFrom": "bank_connections",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -923,12 +887,8 @@
           "name": "bank_fetch_ledger_household_id_households_id_fk",
           "tableFrom": "bank_fetch_ledger",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -936,12 +896,8 @@
           "name": "bank_fetch_ledger_account_id_bank_accounts_id_fk",
           "tableFrom": "bank_fetch_ledger",
           "tableTo": "bank_accounts",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -949,12 +905,8 @@
           "name": "bank_fetch_ledger_connection_id_bank_connections_id_fk",
           "tableFrom": "bank_fetch_ledger",
           "tableTo": "bank_connections",
-          "columnsFrom": [
-            "connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["connection_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -962,12 +914,8 @@
           "name": "bank_fetch_ledger_sync_run_id_sync_runs_id_fk",
           "tableFrom": "bank_fetch_ledger",
           "tableTo": "sync_runs",
-          "columnsFrom": [
-            "sync_run_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sync_run_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1090,12 +1038,8 @@
           "name": "categories_household_id_households_id_fk",
           "tableFrom": "categories",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1149,12 +1093,8 @@
           "name": "category_privacy_category_id_categories_id_fk",
           "tableFrom": "category_privacy",
           "tableTo": "categories",
-          "columnsFrom": [
-            "category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["category_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1162,12 +1102,8 @@
           "name": "category_privacy_household_id_households_id_fk",
           "tableFrom": "category_privacy",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1175,12 +1111,8 @@
           "name": "category_privacy_owner_user_id_users_id_fk",
           "tableFrom": "category_privacy",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1188,11 +1120,7 @@
       "compositePrimaryKeys": {
         "category_privacy_household_id_category_id_owner_user_id_pk": {
           "name": "category_privacy_household_id_category_id_owner_user_id_pk",
-          "columns": [
-            "household_id",
-            "category_id",
-            "owner_user_id"
-          ]
+          "columns": ["household_id", "category_id", "owner_user_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1268,12 +1196,8 @@
           "name": "email_verification_tokens_user_id_users_id_fk",
           "tableFrom": "email_verification_tokens",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1482,12 +1406,8 @@
           "name": "household_exports_household_id_households_id_fk",
           "tableFrom": "household_exports",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1495,12 +1415,8 @@
           "name": "household_exports_requested_by_user_id_users_id_fk",
           "tableFrom": "household_exports",
           "tableTo": "users",
-          "columnsFrom": [
-            "requested_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["requested_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1615,12 +1531,8 @@
           "name": "household_invites_household_id_households_id_fk",
           "tableFrom": "household_invites",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1628,12 +1540,8 @@
           "name": "household_invites_invited_by_user_id_users_id_fk",
           "tableFrom": "household_invites",
           "tableTo": "users",
-          "columnsFrom": [
-            "invited_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["invited_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1641,12 +1549,8 @@
           "name": "household_invites_accepted_by_user_id_users_id_fk",
           "tableFrom": "household_invites",
           "tableTo": "users",
-          "columnsFrom": [
-            "accepted_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["accepted_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1710,12 +1614,8 @@
           "name": "household_users_household_id_households_id_fk",
           "tableFrom": "household_users",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1723,12 +1623,8 @@
           "name": "household_users_user_id_users_id_fk",
           "tableFrom": "household_users",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1736,10 +1632,7 @@
       "compositePrimaryKeys": {
         "household_users_household_id_user_id_pk": {
           "name": "household_users_household_id_user_id_pk",
-          "columns": [
-            "household_id",
-            "user_id"
-          ]
+          "columns": ["household_id", "user_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1921,12 +1814,8 @@
           "name": "leftover_snapshots_household_id_households_id_fk",
           "tableFrom": "leftover_snapshots",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1934,12 +1823,8 @@
           "name": "leftover_snapshots_plan_id_plans_id_fk",
           "tableFrom": "leftover_snapshots",
           "tableTo": "plans",
-          "columnsFrom": [
-            "plan_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["plan_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2093,12 +1978,8 @@
           "name": "live_signals_household_id_households_id_fk",
           "tableFrom": "live_signals",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2106,12 +1987,8 @@
           "name": "live_signals_owner_user_id_users_id_fk",
           "tableFrom": "live_signals",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2119,12 +1996,8 @@
           "name": "live_signals_transaction_id_transactions_id_fk",
           "tableFrom": "live_signals",
           "tableTo": "transactions",
-          "columnsFrom": [
-            "transaction_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["transaction_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2180,12 +2053,8 @@
           "name": "magic_link_tokens_user_id_users_id_fk",
           "tableFrom": "magic_link_tokens",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2344,12 +2213,8 @@
           "name": "merchant_rules_household_id_households_id_fk",
           "tableFrom": "merchant_rules",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2357,12 +2222,8 @@
           "name": "merchant_rules_owner_user_id_users_id_fk",
           "tableFrom": "merchant_rules",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2370,12 +2231,8 @@
           "name": "merchant_rules_category_id_categories_id_fk",
           "tableFrom": "merchant_rules",
           "tableTo": "categories",
-          "columnsFrom": [
-            "category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["category_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2383,12 +2240,8 @@
           "name": "merchant_rules_created_from_tx_transactions_id_fk",
           "tableFrom": "merchant_rules",
           "tableTo": "transactions",
-          "columnsFrom": [
-            "created_from_tx"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_from_tx"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -2396,12 +2249,8 @@
           "name": "merchant_rules_created_by_users_id_fk",
           "tableFrom": "merchant_rules",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2609,12 +2458,8 @@
           "name": "notifications_outbox_household_id_households_id_fk",
           "tableFrom": "notifications_outbox",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2622,12 +2467,8 @@
           "name": "notifications_outbox_recipient_user_id_users_id_fk",
           "tableFrom": "notifications_outbox",
           "tableTo": "users",
-          "columnsFrom": [
-            "recipient_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["recipient_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2725,12 +2566,8 @@
           "name": "planned_item_versions_planned_item_id_planned_items_id_fk",
           "tableFrom": "planned_item_versions",
           "tableTo": "planned_items",
-          "columnsFrom": [
-            "planned_item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["planned_item_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2738,12 +2575,8 @@
           "name": "planned_item_versions_household_id_households_id_fk",
           "tableFrom": "planned_item_versions",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2751,12 +2584,8 @@
           "name": "planned_item_versions_changed_by_users_id_fk",
           "tableFrom": "planned_item_versions",
           "tableTo": "users",
-          "columnsFrom": [
-            "changed_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["changed_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2907,12 +2736,8 @@
           "name": "planned_items_plan_id_plans_id_fk",
           "tableFrom": "planned_items",
           "tableTo": "plans",
-          "columnsFrom": [
-            "plan_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["plan_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2920,12 +2745,8 @@
           "name": "planned_items_household_id_households_id_fk",
           "tableFrom": "planned_items",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3049,12 +2870,8 @@
           "name": "plans_household_id_households_id_fk",
           "tableFrom": "plans",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3062,12 +2879,8 @@
           "name": "plans_owner_user_id_users_id_fk",
           "tableFrom": "plans",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3157,12 +2970,8 @@
           "name": "sessions_user_id_users_id_fk",
           "tableFrom": "sessions",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3314,12 +3123,8 @@
           "name": "sync_runs_connection_id_bank_connections_id_fk",
           "tableFrom": "sync_runs",
           "tableTo": "bank_connections",
-          "columnsFrom": [
-            "connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["connection_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3327,12 +3132,8 @@
           "name": "sync_runs_account_id_bank_accounts_id_fk",
           "tableFrom": "sync_runs",
           "tableTo": "bank_accounts",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3391,12 +3192,8 @@
           "name": "totp_secrets_user_id_users_id_fk",
           "tableFrom": "totp_secrets",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3484,12 +3281,8 @@
           "name": "transaction_mappings_transaction_id_transactions_id_fk",
           "tableFrom": "transaction_mappings",
           "tableTo": "transactions",
-          "columnsFrom": [
-            "transaction_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["transaction_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3497,12 +3290,8 @@
           "name": "transaction_mappings_mapped_by_users_id_fk",
           "tableFrom": "transaction_mappings",
           "tableTo": "users",
-          "columnsFrom": [
-            "mapped_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["mapped_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3510,14 +3299,8 @@
           "name": "transaction_mappings_transaction_household_fk",
           "tableFrom": "transaction_mappings",
           "tableTo": "transactions",
-          "columnsFrom": [
-            "transaction_id",
-            "household_id"
-          ],
-          "columnsTo": [
-            "id",
-            "household_id"
-          ],
+          "columnsFrom": ["transaction_id", "household_id"],
+          "columnsTo": ["id", "household_id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3898,12 +3681,8 @@
           "name": "transactions_household_id_households_id_fk",
           "tableFrom": "transactions",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3911,12 +3690,8 @@
           "name": "transactions_account_id_bank_accounts_id_fk",
           "tableFrom": "transactions",
           "tableTo": "bank_accounts",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3924,12 +3699,8 @@
           "name": "transactions_suggested_planned_item_id_planned_items_id_fk",
           "tableFrom": "transactions",
           "tableTo": "planned_items",
-          "columnsFrom": [
-            "suggested_planned_item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["suggested_planned_item_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -3937,12 +3708,8 @@
           "name": "transactions_suggested_category_id_categories_id_fk",
           "tableFrom": "transactions",
           "tableTo": "categories",
-          "columnsFrom": [
-            "suggested_category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["suggested_category_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -4072,12 +3839,8 @@
           "name": "transfers_household_id_households_id_fk",
           "tableFrom": "transfers",
           "tableTo": "households",
-          "columnsFrom": [
-            "household_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["household_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -4085,12 +3848,8 @@
           "name": "transfers_tx_a_id_transactions_id_fk",
           "tableFrom": "transfers",
           "tableTo": "transactions",
-          "columnsFrom": [
-            "tx_a_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["tx_a_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -4098,12 +3857,8 @@
           "name": "transfers_tx_b_id_transactions_id_fk",
           "tableFrom": "transfers",
           "tableTo": "transactions",
-          "columnsFrom": [
-            "tx_b_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["tx_b_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -4111,12 +3866,8 @@
           "name": "transfers_marked_by_users_id_fk",
           "tableFrom": "transfers",
           "tableTo": "users",
-          "columnsFrom": [
-            "marked_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["marked_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }

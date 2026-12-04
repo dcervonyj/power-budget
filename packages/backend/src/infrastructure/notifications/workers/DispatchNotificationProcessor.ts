@@ -3,6 +3,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
 import {
   MAX_DISPATCH_ATTEMPTS,
+  type NotificationKind,
   type NotificationOutboxRow,
 } from '../../../domain/notifications/entities.js';
 import {
@@ -80,10 +81,15 @@ interface Recipient {
 }
 
 const DEFAULT_LOCALE = 'en';
+const OVER_BUDGET_KINDS: readonly NotificationKind[] = ['over_budget_warning', 'over_budget'];
 
 export type DeliveryOutcome =
   | { readonly status: 'sent' }
-  | { readonly status: 'dropped'; readonly reason: NotificationFailureReason }
+  /** `discarded before send` is only logged: a personal toggle deleted the row, nothing is stored. */
+  | {
+      readonly status: 'dropped';
+      readonly reason: NotificationFailureReason | 'discarded before send';
+    }
   | {
       readonly status: 'failed';
       readonly reason: NotificationFailureReason;
@@ -142,12 +148,62 @@ export class DispatchNotificationProcessor extends WorkerHost {
       return { status: 'dropped', reason };
     }
 
+    const { householdId, kind } = notification;
+    if (!OVER_BUDGET_KINDS.includes(kind)) {
+      return this.send(claim, user, notification, () => Promise.resolve(true));
+    }
+    if (householdId === null) {
+      return this.sendIfStillQueued(
+        claim,
+        user,
+        () => undefined,
+        () => Promise.resolve(true),
+      );
+    }
+
+    // Over-budget text carries household amounts that a personal-account toggle changes: send
+    // under the household lock the toggle also takes, and only if the row still exists.
+    return this.outbox.withHouseholdLock(householdId, (assertHeld) =>
+      this.sendIfStillQueued(claim, user, assertHeld, () =>
+        this.outbox.isStillQueued(householdId, notification.id),
+      ),
+    );
+  }
+
+  private async sendIfStillQueued(
+    claim: NotificationClaim,
+    user: Recipient,
+    assertHeld: () => void,
+    stillQueued: () => Promise<boolean>,
+  ): Promise<DeliveryOutcome> {
+    const current = await this.outbox.findById(claim.notification.id);
+    if (current === null || current.sentAt !== null || current.failedAt !== null) {
+      return { status: 'dropped', reason: 'discarded before send' };
+    }
+
+    return this.send(claim, user, current, stillQueued, assertHeld);
+  }
+
+  private async send(
+    claim: NotificationClaim,
+    user: Recipient,
+    notification: NotificationOutboxRow,
+    stillQueued: () => Promise<boolean>,
+    assertHeld: () => void = () => undefined,
+  ): Promise<DeliveryOutcome> {
     try {
       const html = await this.templateRenderer.render(
         notification.kind,
         user.locale,
         this.buildVariables(notification.payload),
       );
+      // Last check after rendering (the lock may have dropped meanwhile): the row must still be
+      // queued (a toggle deletes it) and the lock still held, with nothing awaited before the send.
+      // Residual, unavoidable: the lock can still be lost during the provider HTTP call itself.
+      if (!(await stillQueued())) {
+        return { status: 'dropped', reason: 'discarded before send' };
+      }
+      assertHeld();
       await this.emailChannel.send({
         to: user.email,
         subject: this.subjectOf(notification.kind, user.locale),

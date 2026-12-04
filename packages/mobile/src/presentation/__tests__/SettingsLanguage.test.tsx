@@ -42,7 +42,8 @@ const PROFILE = {
 
 jest.mock('../../infrastructure/index.js', () => ({
   apiClient: {
-    get: (): Promise<unknown> => Promise.resolve({ data: PROFILE }),
+    get: (url: string): Promise<unknown> =>
+      Promise.resolve({ data: url === '/accounts' ? [] : PROFILE }),
     patch: (_url: string, body: object): Promise<unknown> =>
       Promise.resolve({ data: { ...PROFILE, ...body } }),
     signOut: (): Promise<void> => Promise.resolve(),

@@ -5,6 +5,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import Redis from 'ioredis';
 import { Pool } from 'pg';
 import * as path from 'node:path';
+import { HouseholdNotifyLock } from '../../infrastructure/database/HouseholdNotifyLock.js';
 import * as schema from '../../../drizzle/schema.js';
 import { applyRoles } from '../../../drizzle/roles.mjs';
 import { APP_ROLE, appRoleUrl } from './app-role.js';
@@ -80,8 +81,22 @@ export async function stopContainers(): Promise<void> {
   }
   const current = containers;
   containers = null;
+  await lock?.close();
+  lock = null;
   await current.pool.end();
   await Promise.all([current.pg?.stop(), current.redis?.stop()]);
+}
+
+let lock: HouseholdNotifyLock | null = null;
+
+/** One lock connection per test file, like the one per process in the app. */
+export function getHouseholdLock(): HouseholdNotifyLock {
+  if (!containers) {
+    throw new Error('Containers not started. Call startContainers() first.');
+  }
+  lock ??= new HouseholdNotifyLock(containers.appDatabaseUrl);
+
+  return lock;
 }
 
 export function getDb(): NodePgDatabase<typeof schema> {

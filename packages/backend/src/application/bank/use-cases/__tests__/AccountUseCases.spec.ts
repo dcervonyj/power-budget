@@ -5,6 +5,9 @@ import type { Account, ManualAccount } from '../../../../domain/bank/entities.js
 import type { AccountRepository } from '../../../../domain/bank/ports.js';
 import { CreateManualAccountUseCase } from '../CreateManualAccountUseCase.js';
 import { ListAccountsUseCase } from '../ListAccountsUseCase.js';
+import { SetAccountPersonalUseCase } from '../SetAccountPersonalUseCase.js';
+import { AccountNotFoundError } from '../../../../domain/bank/errors.js';
+import type { OverBudgetEvaluator } from '../../../../domain/notifications/ports.js';
 
 const HOUSEHOLD = HouseholdId.of('01890a5d-ac96-774b-bcce-b302099a8057');
 const USER = UserId.of('01890a5d-ac96-774b-bcce-b302099a8058');
@@ -17,6 +20,7 @@ const cash: ManualAccount = {
   kind: 'manual',
   name: 'Cash',
   currency: 'PLN',
+  isPersonal: false,
   createdAt: new Date('2026-10-21T10:00:00.000Z'),
 };
 
@@ -58,5 +62,49 @@ describe('CreateManualAccountUseCase', () => {
       },
       { householdId: HOUSEHOLD },
     );
+  });
+});
+
+describe('SetAccountPersonalUseCase (ACC-001)', () => {
+  it.each([true, false])(
+    'sets isPersonal=%s on the caller own account and re-checks the household plans',
+    async (isPersonal) => {
+      const repo = createMock<AccountRepository>();
+      const overBudget = createMock<OverBudgetEvaluator>();
+      const updated: ManualAccount = { ...cash, isPersonal };
+      repo.setPersonal.mockResolvedValue(updated);
+      overBudget.evaluateHousehold.mockResolvedValue(true);
+
+      await expect(
+        new SetAccountPersonalUseCase(repo, overBudget).execute({
+          userId: USER,
+          householdId: HOUSEHOLD,
+          accountId: cash.id,
+          isPersonal,
+        }),
+      ).resolves.toBe(updated);
+
+      expect(repo.setPersonal).toHaveBeenCalledWith(cash.id, USER, isPersonal, {
+        householdId: HOUSEHOLD,
+      });
+      expect(overBudget.evaluateHousehold).toHaveBeenCalledWith({ householdId: HOUSEHOLD });
+    },
+  );
+
+  it('answers not found and re-checks nothing when the account is not the caller own', async () => {
+    const repo = createMock<AccountRepository>();
+    const overBudget = createMock<OverBudgetEvaluator>();
+    repo.setPersonal.mockResolvedValue(null);
+
+    await expect(
+      new SetAccountPersonalUseCase(repo, overBudget).execute({
+        userId: USER,
+        householdId: HOUSEHOLD,
+        accountId: cash.id,
+        isPersonal: true,
+      }),
+    ).rejects.toThrow(AccountNotFoundError);
+
+    expect(overBudget.evaluateHousehold).not.toHaveBeenCalled();
   });
 });

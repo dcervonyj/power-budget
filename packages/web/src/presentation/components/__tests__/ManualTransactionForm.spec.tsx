@@ -27,6 +27,7 @@ function account(overrides: Partial<AccountDto>): AccountDto {
     kind: 'bank',
     name: 'PKO',
     currency: 'PLN',
+    isPersonal: false,
     connectionId: 'conn-1',
     balance: { amountMinor: '1000', currency: 'PLN' },
     lastSyncedAt: null,

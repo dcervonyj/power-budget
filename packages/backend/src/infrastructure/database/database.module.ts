@@ -4,6 +4,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import * as schema from '../../../drizzle/schema.js';
 import type { DbScope } from './DbScope.js';
 import { ScopedPool } from './ScopedPool.js';
+import { HOUSEHOLD_NOTIFY_LOCK, HouseholdNotifyLock } from './HouseholdNotifyLock.js';
 
 export const DRIZZLE_DB = 'DRIZZLE_DB';
 
@@ -30,7 +31,12 @@ export const DB_FALLBACK_SCOPE = 'DB_FALLBACK_SCOPE';
         return drizzle(pool, { schema });
       },
     },
+    {
+      provide: HOUSEHOLD_NOTIFY_LOCK,
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig) => new HouseholdNotifyLock(config.databaseUrl),
+    },
   ],
-  exports: [DRIZZLE_DB],
+  exports: [DRIZZLE_DB, HOUSEHOLD_NOTIFY_LOCK],
 })
 export class DatabaseModule {}

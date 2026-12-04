@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsString, Matches, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsString, Matches, MaxLength } from 'class-validator';
 import { CURRENCIES, type CurrencyCode } from '@power-budget/core';
 import type { Account } from '../../../domain/bank/entities.js';
 import { MoneyDto, toMoneyDto } from '../../http/money.js';
@@ -23,6 +23,13 @@ export class AccountDto {
 
   @ApiProperty({ type: String, enum: CURRENCY_CODES, description: 'ISO 4217 currency code' })
   currency!: string;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'Personal account: its transactions stay out of shared household totals, shared plan actuals and household emails',
+  })
+  isPersonal!: boolean;
 
   @ApiProperty({ type: String, nullable: true, description: 'Bank connection; null for manual' })
   connectionId!: string | null;
@@ -53,6 +60,16 @@ export class CreateManualAccountDto {
   currency!: CurrencyCode;
 }
 
+export class UpdateAccountDto {
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'true: keep this account out of shared totals, shared plan actuals and household emails; false: share it again. Applies to every period, past ones included.',
+  })
+  @IsBoolean()
+  isPersonal!: boolean;
+}
+
 export function toAccountDto(account: Account): AccountDto {
   switch (account.kind) {
     case 'bank':
@@ -61,6 +78,7 @@ export function toAccountDto(account: Account): AccountDto {
         kind: account.kind,
         name: account.name,
         currency: account.currency,
+        isPersonal: account.isPersonal,
         connectionId: account.connectionId,
         balance: account.balance === null ? null : toMoneyDto(account.balance),
         lastSyncedAt: account.lastSyncedAt === null ? null : account.lastSyncedAt.toISOString(),
@@ -72,6 +90,7 @@ export function toAccountDto(account: Account): AccountDto {
         kind: account.kind,
         name: account.name,
         currency: account.currency,
+        isPersonal: account.isPersonal,
         connectionId: null,
         balance: null,
         lastSyncedAt: null,

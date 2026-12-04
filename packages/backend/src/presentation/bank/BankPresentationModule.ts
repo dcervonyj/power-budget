@@ -22,11 +22,22 @@ import { ListConnectionAccountsUseCase } from '../../application/bank/use-cases/
 import { ListAccountsUseCase } from '../../application/bank/use-cases/ListAccountsUseCase.js';
 import { CreateManualAccountUseCase } from '../../application/bank/use-cases/CreateManualAccountUseCase.js';
 import { DrizzleAccountRepository } from '../../infrastructure/bank/DrizzleAccountRepository.js';
+import { SetAccountPersonalUseCase } from '../../application/bank/use-cases/SetAccountPersonalUseCase.js';
+import { NotificationsModule } from '../../infrastructure/notifications/NotificationsModule.js';
+import { OverBudgetModule } from '../../infrastructure/notifications/OverBudgetModule.js';
+import { EvaluateOverBudgetUseCase } from '../../application/notifications/use-cases/EvaluateOverBudgetUseCase.js';
 import { BankController } from './BankController.js';
 import { AccountsController } from './AccountsController.js';
 
 @Module({
-  imports: [BankModule, AuditModule, AuthModule, SystemModule],
+  imports: [
+    BankModule,
+    AuditModule,
+    AuthModule,
+    SystemModule,
+    OverBudgetModule,
+    NotificationsModule,
+  ],
   controllers: [BankController, AccountsController],
   providers: [
     {
@@ -106,6 +117,12 @@ import { AccountsController } from './AccountsController.js';
       inject: [DrizzleAccountRepository, ID_GENERATOR],
       useFactory: (repo: DrizzleAccountRepository, ids: IdGenerator) =>
         new CreateManualAccountUseCase(repo, ids),
+    },
+    {
+      provide: SetAccountPersonalUseCase,
+      inject: [DrizzleAccountRepository, EvaluateOverBudgetUseCase],
+      useFactory: (repo: DrizzleAccountRepository, overBudget: EvaluateOverBudgetUseCase) =>
+        new SetAccountPersonalUseCase(repo, overBudget),
     },
   ],
 })

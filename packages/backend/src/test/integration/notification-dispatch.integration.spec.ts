@@ -6,7 +6,14 @@ import { createMock } from '@golevelup/ts-vitest';
 import { eq, isNotNull } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import { HouseholdId, UserId } from '@power-budget/core';
-import { getDb, getPool, resetState, startContainers, stopContainers } from './setup.js';
+import {
+  getDb,
+  getHouseholdLock,
+  getPool,
+  resetState,
+  startContainers,
+  stopContainers,
+} from './setup.js';
 import { insertTestHousehold, insertTestUser } from './test-helpers.js';
 import * as schema from '../../../drizzle/schema.js';
 import type { NotificationKind } from '../../domain/notifications/entities.js';
@@ -105,7 +112,7 @@ describe('notification dispatch against real Postgres + Redis', () => {
 
   beforeEach(async () => {
     await resetState();
-    repo = new DrizzleNotificationRepository(getDb());
+    repo = new DrizzleNotificationRepository(getDb(), getHouseholdLock());
     queue = new Queue(QUEUE_NAME, { connection: { url: redisUrl } });
     worker = null;
   });

@@ -162,6 +162,8 @@ describe('PlanActualsService', () => {
     expect(activityReader.read).toHaveBeenCalledWith({
       householdId: HH,
       period: { start: '2026-10-01', end: '2026-10-31' },
+      // ACC-001: a shared plan counts no personal account.
+      personalAccountsOf: null,
     });
     expect(view.expenseLines[0]!.actual).toEqual({ amountMinor: 2_000n, currency: 'PLN' });
     // 3.00 PLN of Ann + 1.00 EUR of Bob at the booking-date rate 4.00 (not the snapshot 4.25)
@@ -171,13 +173,19 @@ describe('PlanActualsService', () => {
   });
 
   it("leaves the partner's transactions out of a personal plan", async () => {
-    const { service } = setup();
+    const { service, activityReader } = setup();
 
     const view = await service.read(
       plan({ type: 'personal', ownerUserId: ANN }),
       new Date('2026-10-20T12:00:00Z'),
     );
 
+    // ACC-001: a personal plan counts its owner's personal accounts, nobody else's.
+    expect(activityReader.read).toHaveBeenCalledWith({
+      householdId: HH,
+      period: { start: '2026-10-01', end: '2026-10-31' },
+      personalAccountsOf: ANN,
+    });
     expect(view.expenseLines[0]!.actual.amountMinor).toBe(2_000n);
     expect(view.unplannedExpenses).toEqual({ amountMinor: 300n, currency: 'PLN' });
   });

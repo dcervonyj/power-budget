@@ -155,6 +155,26 @@ export class InMemoryNotificationRepository implements NotificationRepository, N
     return row === undefined ? null : { ...row, payload: { ...row.payload } };
   }
 
+  async withHouseholdLock<T>(
+    _householdId: unknown,
+    work: (assertHeld: () => void) => Promise<T>,
+  ): Promise<T> {
+    return work(() => undefined);
+  }
+
+  async withHouseholdShare<T>(
+    _scope: unknown,
+    work: (assertHeld: () => Promise<void>) => Promise<T>,
+  ): Promise<T> {
+    return work(() => Promise.resolve());
+  }
+
+  async isStillQueued(_householdId: unknown, id: NotificationEventId): Promise<boolean> {
+    const row = this._outbox.find((n) => n.id === id);
+
+    return row !== undefined && this.isPending(row);
+  }
+
   async findPendingBatch(limit: number): Promise<NotificationOutboxRow[]> {
     return this._outbox.filter((n) => this.isPending(n)).slice(0, limit);
   }

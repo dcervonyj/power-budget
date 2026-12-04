@@ -70,6 +70,8 @@ export interface SettingsViewProps {
   readonly onSignOut: () => void;
   /** Household email alert thresholds; the section is hidden when absent. */
   readonly thresholds?: OverBudgetThresholdsProps;
+  /** The caller's own accounts and their "personal" mark; the section is hidden when absent. */
+  readonly accounts?: PersonalAccountsProps;
   /** Two-factor authentication status and its set-up entry; hidden when absent. */
   readonly security?: SettingsSecurityProps;
 }
@@ -87,4 +89,23 @@ export interface OverBudgetThresholdsProps {
   readonly onRetry: () => void;
   readonly onInputChange: (text: string) => void;
   readonly onSave: () => void;
+}
+
+export type PersonalAccountsLoadState = 'loading' | 'ready' | 'failed';
+
+/** One of the caller's own accounts, as the Accounts section shows it (ACC-001). */
+export interface PersonalAccountRow {
+  readonly id: string;
+  readonly name: string;
+  readonly currency: string;
+  readonly isPersonal: boolean;
+}
+
+export interface PersonalAccountsProps {
+  readonly loadState: PersonalAccountsLoadState;
+  readonly accounts: readonly PersonalAccountRow[];
+  readonly savingIds: readonly string[];
+  readonly saveFailed: boolean;
+  readonly onRetry: () => void;
+  readonly onChange: (accountId: string, isPersonal: boolean) => void;
 }

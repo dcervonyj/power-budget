@@ -1,3 +1,11 @@
+/** No such account among the caller's own (a partner's account answers the same). */
+export class AccountNotFoundError extends Error {
+  constructor() {
+    super('Account not found');
+    this.name = 'AccountNotFoundError';
+  }
+}
+
 export class BankConnectionNotFoundError extends Error {
   constructor() {
     super('BANK_CONNECTION_NOT_FOUND');

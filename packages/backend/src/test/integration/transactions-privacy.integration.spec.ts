@@ -7,7 +7,14 @@ import type { Job } from 'bullmq';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
 import { registerVerified } from './test-helpers.js';
-import { startContainers, stopContainers, resetState, getDb, getPool } from './setup.js';
+import {
+  startContainers,
+  stopContainers,
+  resetState,
+  getDb,
+  getHouseholdLock,
+  getPool,
+} from './setup.js';
 import { createTestApp } from './app.js';
 import { InMemoryEmailChannel } from '../doubles/InMemoryEmailChannel.js';
 import { DrizzleNotificationRepository } from '../../infrastructure/notifications/DrizzleNotificationRepository.js';
@@ -86,7 +93,7 @@ describe('Integration: partner privacy of transactions and connection accounts (
 
   async function deliverInviteToken(): Promise<string> {
     const dispatcher = new DispatchNotificationProcessor(
-      new DrizzleNotificationRepository(getDb()),
+      new DrizzleNotificationRepository(getDb(), getHouseholdLock()),
       email,
       new MjmlTemplateRenderer(TEMPLATE_DIR),
     );

@@ -97,6 +97,12 @@ export const households = pgTable('households', {
   overBudgetEvaluationPending: boolean('over_budget_evaluation_pending').notNull().default(false),
   /** Counts the saves of the thresholds: a check clears the pending mark only for the save it read. */
   overBudgetSaveVersion: integer('over_budget_save_version').notNull().default(0),
+  /**
+   * Bumped by every personal-account toggle, in the toggle's own transaction. An over-budget
+   * outbox row is stamped with the value its evaluation read under the row lock; the dispatcher
+   * discards a row whose stamp is older (ACC-001: a stale insert can never be sent).
+   */
+  privacyVersion: integer('privacy_version').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
   deleteScheduledAt: timestamp('delete_scheduled_at', { withTimezone: true }),
@@ -296,6 +302,9 @@ export const bankAccounts = pgTable(
       .references(() => bankConnections.id),
     externalId: varchar('external_id', { length: 255 }),
     name: varchar('name', { length: 255 }).notNull(),
+    // ACC-001: a personal account stays out of shared totals, shared plan actuals and household
+    // emails; only its owner sees its transactions and amounts.
+    isPersonal: boolean('is_personal').notNull().default(false),
     iban: varchar('iban', { length: 34 }),
     currency: char('currency', { length: 3 }).notNull(),
     // BNK-006: null = the balance was never fetched (unknown, never shown as 0).
@@ -720,6 +729,8 @@ export const notificationsOutbox = pgTable(
     // Why the row was given up on (OPS-002); one of NOTIFICATION_FAILURE_REASONS.
     failureReason: varchar('failure_reason', { length: 40 }).$type<NotificationFailureReason>(),
     attempts: integer('attempts').notNull().default(0),
+    // The household privacy version the row's evaluation read; null = not privacy-dependent.
+    privacyVersion: integer('privacy_version'),
   },
   (t) => [
     index('notifications_outbox_dispatch_idx').on(t.sentAt, t.createdAt),

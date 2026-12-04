@@ -42,6 +42,8 @@ export class GetUnplannedTransactionsUseCase {
       // Accounts and transactions are private to their owner (PRODUCT §4.9): the
       // partner's unplanned transactions only count in the dashboard totals.
       ownerUserId: input.userId,
+      // ACC-001: a shared plan leaves personal accounts out of its totals, so of its list too.
+      includePersonalAccounts: plan.type === 'personal',
       periodStart: plan.period.start,
       periodEnd: plan.period.end,
       direction: input.direction,

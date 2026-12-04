@@ -32,6 +32,7 @@ export class DrizzleUnplannedTransactionReader implements UnplannedTransactionRe
         SELECT 1 FROM bank_accounts ba
         WHERE ba.id = ${schema.transactions.accountId}
           AND ba.owner_user_id = ${query.ownerUserId}
+          ${query.includePersonalAccounts ? sql`` : sql`AND NOT ba.is_personal`}
       )`,
       // Not mapped
       sql`NOT EXISTS (
