@@ -53,17 +53,19 @@ export function nextBoundary(expiries: readonly (Date | null)[], now: Date): Dat
 }
 
 /**
- * Days left is the ceiling of the time left in days (`consentStateOf`): it drops one millisecond
- * after each whole-day mark, and the renewal window opens at the 7-day mark the same way.
+ * `consentStateOf` shows the ceiling of the days left: it drops to `m` at exactly `m` days before
+ * the end (m = 1..6). The renewal window opens one millisecond after the 7-day mark, because it
+ * needs strictly less than 7 days left.
  */
 function boundariesOf(expiry: Date | null): number[] {
   if (expiry === null) {
     return [];
   }
+  const end = expiry.getTime();
   const dayMarks = Array.from(
-    { length: RENEWAL_WINDOW_DAYS },
-    (_, index) => expiry.getTime() - (index + 1) * DAY_MS + 1,
+    { length: RENEWAL_WINDOW_DAYS - 1 },
+    (_, index) => end - (index + 1) * DAY_MS,
   );
 
-  return [...dayMarks, expiry.getTime()];
+  return [end - RENEWAL_WINDOW_DAYS * DAY_MS + 1, ...dayMarks, end];
 }

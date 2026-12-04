@@ -430,14 +430,14 @@ describe('BankConnectionsScreen expiry banner', () => {
     expect(await screen.findByText('Bank access for PKO Bank Polski ends in 7 days')).toBeTruthy();
   });
 
-  it('counts the days left down while the screen stays open', async () => {
+  it('counts the days left down at exactly the whole-day mark while the screen stays open', async () => {
     clockAt(PKO_EXPIRES.getTime() - 2.5 * DAY);
     http.get.mockReturnValue(ok([PKO_ROW]));
     await listScreen();
     expect(await screen.findByText('Bank access for PKO Bank Polski ends in 3 days')).toBeTruthy();
 
     await act(async () => {
-      jest.advanceTimersByTime(0.5 * DAY + 1);
+      jest.advanceTimersByTime(0.5 * DAY);
     });
 
     expect(await screen.findByText('Bank access for PKO Bank Polski ends in 2 days')).toBeTruthy();
