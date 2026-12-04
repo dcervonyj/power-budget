@@ -111,4 +111,27 @@ describe('ExpoSecureStoreTokenStore', () => {
 
     expect(listener).toHaveBeenCalledTimes(2);
   });
+
+  it('persists the latest state when an older write is still pending (sign-in A, sign-out, sign-in B)', async () => {
+    const store = new ExpoSecureStoreTokenStore();
+
+    const first = store.setTokens('a-old', 'r-old');
+    const out = store.clearTokens();
+    const second = store.setTokens('a-new', 'r-new');
+    await Promise.all([first, out, second]);
+
+    expect(storage.get('pb_access_token')).toBe('a-new');
+    expect(storage.get('pb_refresh_token')).toBe('r-new');
+  });
+
+  it('keeps writing after one write failed', async () => {
+    const store = new ExpoSecureStoreTokenStore();
+    const secure = await import('expo-secure-store');
+    vi.mocked(secure.setItemAsync).mockRejectedValueOnce(new Error('disk'));
+
+    await expect(store.setTokens('a1', 'r1')).rejects.toThrow('disk');
+    await store.setTokens('a2', 'r2');
+
+    expect(storage.get('pb_access_token')).toBe('a2');
+  });
 });
