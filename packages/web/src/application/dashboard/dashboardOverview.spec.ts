@@ -23,6 +23,8 @@ function group(
     remaining: pln(plannedMinor - actualMinor),
     band: actualMinor >= plannedMinor ? 'over' : 'ok',
     lines: [],
+    unconvertedActual: [],
+    unconvertedPlanned: [],
   };
 }
 
@@ -48,6 +50,8 @@ function october(asOf: string, overrides: Partial<PlanDashboard['totals']> = {})
       plannedExpenses: pln(1180000n),
       actualExpenses: pln(660500n),
       unplannedIncome: pln(0n),
+      unconvertedIncome: [],
+      unconvertedExpenses: [],
       unplannedExpenses: pln(42500n),
       net: pln(597000n),
       ...overrides,

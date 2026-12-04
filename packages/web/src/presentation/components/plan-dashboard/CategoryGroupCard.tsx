@@ -10,6 +10,7 @@ import type {
 import { StatusTag } from '../../glass/atoms/StatusTag.js';
 import { CategoryRow } from '../../glass/rows/CategoryRow.js';
 import { formatAmount } from '../../i18n/formatAmount.js';
+import { UnconvertedNote } from '../shared/UnconvertedNote.js';
 import { DIM_TEXT_STYLE, LIST_RESET_STYLE } from './overviewStyles.js';
 
 export interface CategoryGroupCardProps {
@@ -76,6 +77,7 @@ export function CategoryGroupCard({
       />
       <SpentOfPlanned group={group} />
       <GroupItems group={group} />
+      <GroupUnconverted group={group} />
     </article>
   );
 }
@@ -156,6 +158,7 @@ export function IncomeGroupCard({ group }: { group: DashboardCategoryGroup }): R
         </span>
       </div>
       <GroupItems group={group} />
+      <GroupUnconverted group={group} />
     </article>
   );
 }
@@ -208,6 +211,16 @@ function IncomeRemaining({ remaining }: { remaining: MoneyAmount }): React.JSX.E
 
   return (
     <FormattedMessage id="planDashboard.remaining.fullyReceived" defaultMessage="Fully received" />
+  );
+}
+
+/** Amounts of the category's items that have no exchange rate: spending and plan amounts. */
+function GroupUnconverted({ group }: { group: DashboardCategoryGroup }): React.JSX.Element {
+  return (
+    <div style={{ padding: '0 var(--pb-glass-space-lg)', display: 'grid', gap: 4 }}>
+      <UnconvertedNote kind="actual" amounts={group.unconvertedActual} />
+      <UnconvertedNote kind="planned" amounts={group.unconvertedPlanned} />
+    </div>
   );
 }
 

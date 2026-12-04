@@ -102,6 +102,27 @@ export function OverviewView(props: OverviewViewProps): React.JSX.Element {
   );
 }
 
+/** Income and spending with no exchange rate for their date: named, and left out of the totals. */
+function UnconvertedTotals({ model }: { readonly model: OverviewModel }): React.JSX.Element | null {
+  const styles = useStyles();
+  const labels = useOverviewLabels();
+  const { unconvertedExpenses, unconvertedIncome } = model;
+  if (unconvertedExpenses.length === 0 && unconvertedIncome.length === 0) {
+    return null;
+  }
+
+  return (
+    <View testID="overview-unconverted" style={styles.header}>
+      {unconvertedExpenses.length > 0 ? (
+        <Text style={styles.subtitle}>{labels.unconvertedExpenses(unconvertedExpenses)}</Text>
+      ) : null}
+      {unconvertedIncome.length > 0 ? (
+        <Text style={styles.subtitle}>{labels.unconvertedIncome(unconvertedIncome)}</Text>
+      ) : null}
+    </View>
+  );
+}
+
 function OverviewContent({
   model,
   toSortCount,
@@ -130,6 +151,7 @@ function OverviewContent({
         )}
       </View>
       <OverviewHero model={model} />
+      <UnconvertedTotals model={model} />
       {timing.kind === 'current' && model.hasPlan ? (
         <PacePanel model={model} timing={timing} />
       ) : null}
