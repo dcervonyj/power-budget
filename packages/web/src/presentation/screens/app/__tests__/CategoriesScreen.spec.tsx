@@ -307,6 +307,71 @@ describe('CategoriesScreen', () => {
     });
   });
 
+  it('shows the saved level on a reopened screen that sent no change when the pending write succeeds', async () => {
+    let finishWrite: () => void = () => undefined;
+    mockPut.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishWrite = () => resolve(ok({ ...own, privacy: 'total_with_counts' }));
+        }),
+    );
+    const first = render(
+      <IntlProvider locale="en" messages={{}}>
+        <ThemeProvider theme={darkTheme}>
+          <CategoriesScreen />
+        </ThemeProvider>
+      </IntlProvider>,
+    );
+    await screen.findByText('Hobbies');
+    fireEvent.change(editRow('Hobbies').querySelector('select')!, {
+      target: { value: 'total_with_counts' },
+    });
+    first.unmount();
+
+    renderScreen();
+    await screen.findByText('Hobbies');
+    const row = editRow('Hobbies');
+    expect(row.querySelector('select')).toHaveValue('full_detail');
+    finishWrite();
+
+    await waitFor(() => {
+      expect(row.querySelector('select')).toHaveValue('total_with_counts');
+    });
+    expect(mockPut).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the error on a reopened screen that sent no change when the pending write fails', async () => {
+    let failWrite: () => void = () => undefined;
+    mockPut.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failWrite = () => reject(apiError(500));
+        }),
+    );
+    const first = render(
+      <IntlProvider locale="en" messages={{}}>
+        <ThemeProvider theme={darkTheme}>
+          <CategoriesScreen />
+        </ThemeProvider>
+      </IntlProvider>,
+    );
+    await screen.findByText('Hobbies');
+    fireEvent.change(editRow('Hobbies').querySelector('select')!, {
+      target: { value: 'total_with_counts' },
+    });
+    first.unmount();
+
+    renderScreen();
+    await screen.findByText('Hobbies');
+    const row = editRow('Hobbies');
+    failWrite();
+
+    await screen.findByRole('alert');
+    await waitFor(() => {
+      expect(row.querySelector('select')).toHaveValue('full_detail');
+    });
+  });
+
   it('keeps a privacy choice made while a rename of the same row is still in flight', async () => {
     let finishRename: () => void = () => undefined;
     mockPatch.mockImplementationOnce(

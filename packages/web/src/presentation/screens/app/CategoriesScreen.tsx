@@ -7,7 +7,10 @@ import type {
   CategoryPrivacyDto,
   UpdateCategoryDto,
 } from '@power-budget/shared-app/contract';
-import { OwnPrivacyWrites } from '../../../application/categories/OwnPrivacyWrites.js';
+import {
+  OwnPrivacyWrites,
+  type OwnPrivacyOutcome,
+} from '../../../application/categories/OwnPrivacyWrites.js';
 import { CategoriesView, type CategoryActionError } from './CategoriesView.js';
 
 const ownPrivacyWrites = new OwnPrivacyWrites(categoriesApi);
@@ -67,8 +70,21 @@ export function CategoriesScreen(): React.JSX.Element {
   const [adding, setAdding] = useState(false);
   const [actionError, setActionError] = useState<CategoryActionError | null>(null);
 
+  const settlePrivacy = useCallback(
+    async (categoryId: string, outcome: Promise<OwnPrivacyOutcome>): Promise<void> => {
+      const settled = await outcome;
+      setCategories((prev) => withPrivacy(prev, categoryId, settled.level));
+      if (settled.failed) {
+        setActionError(toActionError(settled.failure));
+      }
+    },
+    [],
+  );
+
   const fetchCategories = useCallback(async (): Promise<void> => {
     setLoadState('loading');
+    // A write of an earlier screen may still be pending: this screen shows its outcome too.
+    const pending = [...ownPrivacyWrites.pending()];
     try {
       // Archived categories are listed too, so they can be restored.
       setCategories(await categoriesApi.list({ includeArchived: true }));
@@ -76,7 +92,10 @@ export function CategoriesScreen(): React.JSX.Element {
     } catch {
       setLoadState('error');
     }
-  }, []);
+    for (const [categoryId, outcome] of pending) {
+      await settlePrivacy(categoryId, outcome);
+    }
+  }, [settlePrivacy]);
 
   useEffect(() => {
     void fetchCategories();
