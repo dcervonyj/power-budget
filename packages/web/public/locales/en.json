@@ -498,5 +498,10 @@
   "settings.notifications.error.notInteger": "Use whole numbers only, for example 80, 100.",
   "settings.notifications.error.outOfRange": "Each percentage must be between 1 and 200.",
   "settings.notifications.error.duplicate": "Each percentage can appear only once.",
-  "settings.notifications.error.notOwner": "Only the household owner can change this."
+  "settings.notifications.error.notOwner": "Only the household owner can change this.",
+  "settings.tab.accounts": "Accounts",
+  "settings.accounts.description": "A personal account stays out of shared household totals, shared plans and household emails. Other household members never see its transactions or amounts. The change applies to all periods, past and future.",
+  "settings.accounts.personal": "{name} ({currency}) is personal",
+  "settings.accounts.empty": "You have no accounts yet.",
+  "settings.accounts.loadError": "Could not load your accounts."
 }

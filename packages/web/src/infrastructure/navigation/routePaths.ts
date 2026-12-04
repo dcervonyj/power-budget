@@ -29,6 +29,8 @@ export const ROUTE_PATHS = {
   settingsLocale: '/settings/locale',
   settingsCurrency: '/settings/currency',
   settingsNotifications: '/settings/notifications',
+  settingsAccounts: '/settings/accounts',
+  settingsSecurity: '/settings/security',
   settingsData: '/settings/data',
   audit: '/audit',
 } as const;

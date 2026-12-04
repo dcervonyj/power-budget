@@ -48,6 +48,7 @@ function account(id: string, connectionId: string | null, lastSyncedAt: string |
     kind: connectionId === null ? 'manual' : 'bank',
     name: id,
     currency: 'PLN',
+    isPersonal: false,
     connectionId,
     balance: null,
     lastSyncedAt,

@@ -4,7 +4,7 @@ import type { LoggerService } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { OpsMetrics } from '../../domain/observability/ports.js';
 import { OPS_METRICS } from '../../infrastructure/observability/ObservabilityModule.js';
-import { setEmbeddedWorkerState } from '../../infrastructure/observability/worker-status.js';
+import { EmbeddedWorkerStatus } from '../../health/EmbeddedWorkerStatus.js';
 import { bootstrapApi } from '../../bootstrap/api-bootstrap.js';
 import { createTestApp } from './app.js';
 import { ISO_UTC_PATTERN } from './test-helpers.js';
@@ -28,7 +28,7 @@ describe('Ops observability (real app, Postgres, Redis)', () => {
   });
 
   afterEach(() => {
-    setEmbeddedWorkerState({ status: 'disabled' });
+    app.get(EmbeddedWorkerStatus).set('disabled');
   });
 
   afterAll(async () => {
@@ -51,6 +51,7 @@ describe('Ops observability (real app, Postgres, Redis)', () => {
           loadConfig: () => config,
           initObservability: () => logger,
           createApp: async () => ({
+            workerStatus: app.get(EmbeddedWorkerStatus),
             listen: async () => {
               const res = await app.inject({ method: 'GET', url: '/health/ready' });
               atListen.statusCode = res.statusCode;
@@ -60,8 +61,9 @@ describe('Ops observability (real app, Postgres, Redis)', () => {
           workerDeps: () => ({
             boot: () => Promise.reject(new Error('worker boot is not under test')),
             log: () => undefined,
+            logError: () => undefined,
             workersRunning: () => true,
-            report: setEmbeddedWorkerState,
+            schedule: () => undefined,
           }),
         }).catch(() => false);
 
@@ -82,7 +84,7 @@ describe('Ops observability (real app, Postgres, Redis)', () => {
     });
 
     it('answers 200 with a running embedded worker', async () => {
-      setEmbeddedWorkerState({ status: 'running', probe: () => true });
+      app.get(EmbeddedWorkerStatus).set('running', () => true);
 
       const res = await app.inject({ method: 'GET', url: '/health/ready' });
 
@@ -91,12 +93,12 @@ describe('Ops observability (real app, Postgres, Redis)', () => {
     });
 
     it.each([
-      ['failed to boot', { status: 'failed' } as const],
-      ['lost a queue worker', { status: 'running', probe: () => false } as const],
-    ])(
+      ['failed to boot', 'failed', undefined],
+      ['lost a queue worker', 'running', () => false],
+    ] as const)(
       'answers 503 when the embedded worker %s, while liveness stays 200',
-      async (_label, state) => {
-        setEmbeddedWorkerState(state);
+      async (_label, state, probe) => {
+        app.get(EmbeddedWorkerStatus).set(state, probe);
 
         const ready = await app.inject({ method: 'GET', url: '/health/ready' });
         const live = await app.inject({ method: 'GET', url: '/health' });

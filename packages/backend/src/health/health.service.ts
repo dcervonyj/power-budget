@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import type { EmbeddedWorkerState } from '../infrastructure/observability/worker-status.js';
+import type { EmbeddedWorkerState } from './EmbeddedWorkerStatus.js';
 
 export interface HealthStatus {
   status: 'ok';
@@ -23,7 +23,13 @@ export interface ReadinessStatus {
 export interface ReadinessProbes {
   readonly database: () => Promise<unknown>;
   readonly redis: () => Promise<unknown>;
-  readonly worker: () => EmbeddedWorkerState;
+  readonly worker: () => WorkerSnapshot;
+}
+
+/** The embedded worker as readiness reads it: its state, and whether its queue workers still run. */
+export interface WorkerSnapshot {
+  readonly state: EmbeddedWorkerState;
+  readonly workersRunning: boolean;
 }
 
 export const READINESS_PROBE_TIMEOUT_MS = 2000;
@@ -84,8 +90,8 @@ export class HealthService {
   }
 
   private workerStatus(): WorkerStatus {
-    const state = this.probes.worker();
-    switch (state.status) {
+    const snapshot = this.probes.worker();
+    switch (snapshot.state) {
       case 'disabled':
         return 'disabled';
       case 'starting':
@@ -97,14 +103,14 @@ export class HealthService {
 
         return 'down';
       case 'running':
-        if (state.probe()) {
+        if (snapshot.workersRunning) {
           return 'ok';
         }
         this.reportDown('worker', 'worker_stopped');
 
         return 'down';
       default: {
-        const unreachable: never = state;
+        const unreachable: never = snapshot.state;
         throw new Error(`Unknown worker state ${JSON.stringify(unreachable)}`);
       }
     }

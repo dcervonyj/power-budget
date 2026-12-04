@@ -142,15 +142,36 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
     if (plan.archivedAt !== null) {
       return;
     }
+    // The household row held FOR SHARE is what makes the check correct (no advisory lock: a check
+    // may be nested in an edit that is itself being checked). The personal-account toggle
+    // (FOR UPDATE) waits for it, so the flag and the amounts read inside it are current and every
+    // row queued inside it is discarded by a later toggle: no stale email survives.
+    await this.checkWithSettings(plan);
+  }
+
+  private async checkWithSettings(plan: Plan): Promise<void> {
+    // Settings and recipients do not depend on the personal flag: read before taking the row lock.
     const thresholds = await this.thresholdRepo.find(plan.householdId);
     if (thresholds.length === 0) {
       return;
     }
+    const recipients = await this.recipientsOf(plan);
+    await this.notificationRepo.withHouseholdShare(
+      { householdId: plan.householdId, planId: plan.id },
+      (assertHeld) => this.checkShared(plan, thresholds, recipients, assertHeld),
+    );
+  }
+
+  private async checkShared(
+    plan: Plan,
+    thresholds: readonly number[],
+    recipients: readonly HouseholdMemberRow[],
+    assertHeld: () => Promise<void>,
+  ): Promise<void> {
     const scope = { householdId: plan.householdId };
     const before = await this.episodes.listByPlan(plan.id, scope);
     const view = await this.actuals.read(plan, this.clock.now());
     const settled = this.settledOf(before, await this.episodes.listByPlan(plan.id, scope));
-    const recipients = await this.recipientsOf(plan);
     // An edit can still land after the second episode read. The detector passes the episode
     // to the outbox, which writes a row only while the item still has it and holds a lock
     // an edit waits for: an older amount is never queued after a newer one was checked.
@@ -160,6 +181,8 @@ export class EvaluateOverBudgetUseCase implements OverBudgetEvaluator {
         continue;
       }
       for (const threshold of this.thresholdsOf(line, thresholds)) {
+        // A lost row lock means a toggle may have committed: never enqueue an amount read before it.
+        await assertHeld();
         await this.notify(plan, line, threshold, episode.episode, recipients);
       }
     }

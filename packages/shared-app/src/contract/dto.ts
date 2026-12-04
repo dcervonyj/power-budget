@@ -30,6 +30,7 @@ export type GoogleNonceDto = Schemas['GoogleNonceDto'];
 export type RequestMagicLinkDto = Schemas['RequestMagicLinkDto'];
 export type ConsumeMagicLinkDto = Schemas['ConsumeMagicLinkDto'];
 export type TotpEnrollmentDto = Schemas['TotpEnrollmentDto'];
+export type TotpStatusDto = Schemas['TotpStatusDto'];
 export type VerifyTotpDto = Schemas['VerifyTotpDto'];
 export type RefreshTokenDto = Schemas['RefreshTokenDto'];
 export type LogoutDto = Schemas['LogoutDto'];
@@ -108,6 +109,8 @@ export type BankAccountDto = Schemas['BankAccountDto'];
 /** `GET /accounts`: the caller's own accounts, bank-synced and manual (cash). */
 export type AccountDto = Schemas['AccountDto'];
 export type CreateManualAccountDto = Schemas['CreateManualAccountDto'];
+/** `PATCH /accounts/:id`: the owner marks the account personal or shares it again (ACC-001). */
+export type UpdateAccountDto = Schemas['UpdateAccountDto'];
 
 // Plans
 export type PlanDto = Schemas['PlanDto'];

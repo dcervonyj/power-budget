@@ -13,6 +13,8 @@ import { formatAmount } from '../../i18n/formatAmount.js';
 import { Select } from '../Select.js';
 import { ErrorBanner } from '../shared/ErrorBanner.js';
 import { SkeletonList } from '../shared/SkeletonList.js';
+import { UnconvertedNote } from '../shared/UnconvertedNote.js';
+import { householdUnconverted } from './householdUnconverted.js';
 import { HouseholdPrivacyTag, usePrivacyLabel } from './HouseholdPrivacyTag.js';
 import {
   CAPTION_STYLE,
@@ -175,18 +177,21 @@ function SharedCategory({
 
   if (category.privacyLevel === 'total_only') {
     return (
-      <CategoryRow
-        category={{
-          id: category.categoryId,
-          label: category.categoryName,
-          spentMinor: total.amountMinor,
-          plannedMinor: 0n,
-          currency: category.currency,
-          status: 'neutral',
-          paid: false,
-          totalOnly: true,
-        }}
-      />
+      <>
+        <CategoryRow
+          category={{
+            id: category.categoryId,
+            label: category.categoryName,
+            spentMinor: total.amountMinor,
+            plannedMinor: 0n,
+            currency: category.currency,
+            status: 'neutral',
+            paid: false,
+            totalOnly: true,
+          }}
+        />
+        <UnconvertedNote kind="actual" amounts={householdUnconverted(category)} />
+      </>
     );
   }
 
@@ -224,6 +229,7 @@ function SharedCategory({
           </Link>
         )}
       </div>
+      <UnconvertedNote kind="actual" amounts={householdUnconverted(category)} />
     </div>
   );
 }

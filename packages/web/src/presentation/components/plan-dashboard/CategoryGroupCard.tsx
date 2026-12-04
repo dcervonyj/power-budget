@@ -10,6 +10,7 @@ import type {
 import { StatusTag } from '../../glass/atoms/StatusTag.js';
 import { CategoryRow } from '../../glass/rows/CategoryRow.js';
 import { formatAmount } from '../../i18n/formatAmount.js';
+import { UnconvertedNote } from '../shared/UnconvertedNote.js';
 import { DIM_TEXT_STYLE, LIST_RESET_STYLE } from './overviewStyles.js';
 
 export interface CategoryGroupCardProps {
@@ -76,6 +77,7 @@ export function CategoryGroupCard({
       />
       <SpentOfPlanned group={group} />
       <GroupItems group={group} />
+      <GroupUnconverted group={group} />
     </article>
   );
 }
@@ -156,6 +158,7 @@ export function IncomeGroupCard({ group }: { group: DashboardCategoryGroup }): R
         </span>
       </div>
       <GroupItems group={group} />
+      <GroupUnconverted group={group} />
     </article>
   );
 }
@@ -211,6 +214,20 @@ function IncomeRemaining({ remaining }: { remaining: MoneyAmount }): React.JSX.E
   );
 }
 
+/** Amounts of the category's items that have no exchange rate: spending and plan amounts. */
+function GroupUnconverted({ group }: { group: DashboardCategoryGroup }): React.JSX.Element | null {
+  if (group.unconvertedActual.length === 0 && group.unconvertedPlanned.length === 0) {
+    return null;
+  }
+
+  return (
+    <div style={{ padding: '0 var(--pb-glass-space-lg)', display: 'grid', gap: 4 }}>
+      <UnconvertedNote kind="actual" amounts={group.unconvertedActual} />
+      <UnconvertedNote kind="planned" amounts={group.unconvertedPlanned} />
+    </div>
+  );
+}
+
 /** The items of a category: shown when there are several, or one planned in another currency. */
 function GroupItems({ group }: { group: DashboardCategoryGroup }): React.JSX.Element | null {
   const single = group.lines.length === 1 ? group.lines[0] : undefined;
@@ -259,7 +276,23 @@ function ItemRow({ line, index }: { line: DashboardLine; index: number }): React
           }}
         />
       </span>
+      <ItemUnconverted line={line} />
     </li>
+  );
+}
+
+/** What this item left out of its own amounts: spending with no rate and a plan amount with no rate. */
+function ItemUnconverted({ line }: { line: DashboardLine }): React.JSX.Element | null {
+  const planned = line.unconvertedPlanned === null ? [] : [line.unconvertedPlanned];
+  if (line.unconvertedActual.length === 0 && planned.length === 0) {
+    return null;
+  }
+
+  return (
+    <div style={{ flexBasis: '100%', display: 'grid', gap: 4 }}>
+      <UnconvertedNote kind="actual" amounts={line.unconvertedActual} />
+      <UnconvertedNote kind="planned" amounts={planned} />
+    </div>
   );
 }
 

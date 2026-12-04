@@ -21,6 +21,7 @@ describe('DrizzleUnplannedTransactionReader', () => {
       reader.list({
         householdId: HouseholdId.of('01900000-b56d-7643-8d0f-31b1680a84b6'),
         ownerUserId: UserId.of('01900000-9dff-7fe4-8508-52c20c8876f6'),
+        includePersonalAccounts: true,
         periodStart: IsoDate.of('2026-10-01'),
         periodEnd: IsoDate.of('2026-10-31'),
         direction: 'expense',

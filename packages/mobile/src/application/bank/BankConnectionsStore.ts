@@ -1,5 +1,5 @@
 import { makeAutoObservable, runInAction } from 'mobx';
-import { bankDisplayName } from '@power-budget/shared-app';
+import { bankDisplayName, readApiError } from '@power-budget/shared-app';
 import type { HttpClient } from '@power-budget/shared-app';
 import type {
   BankCatalogEntryDto,
@@ -15,7 +15,9 @@ export type BankHttp = Pick<HttpClient, 'get' | 'post'>;
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 /** How the last consent ended: the screen shows it once, then the user dismisses it. */
-export type ConsentOutcome = 'ok' | 'error' | 'cancelled';
+export type ConsentOutcome = 'ok' | 'error' | 'cancelled' | 'requires_totp_enrollment';
+
+const REQUIRES_TOTP_ENROLLMENT = 'requires_totp_enrollment';
 
 /** The system browser: opens the consent page and resolves when the deep link comes back. */
 export interface ConsentBrowser {
@@ -208,8 +210,10 @@ export class BankConnectionsStore {
       });
 
       return await this.completeConsent(result.url, expected);
-    } catch {
-      return 'error';
+    } catch (err) {
+      return readApiError(err).code === REQUIRES_TOTP_ENROLLMENT
+        ? REQUIRES_TOTP_ENROLLMENT
+        : 'error';
     }
   }
 

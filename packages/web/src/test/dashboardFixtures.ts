@@ -117,7 +117,7 @@ export const ITEMS: PlannedItemDto[] = [
   RENT_ITEM,
 ];
 
-function category(id: string, name: string, kind: 'income' | 'expense'): CategoryDto {
+export function category(id: string, name: string, kind: 'income' | 'expense'): CategoryDto {
   return {
     id,
     name,

@@ -246,6 +246,27 @@
       "when": 1796261447751,
       "tag": "0034_priv-001_category_privacy_per_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796261447752,
+      "tag": "0035_ops-002_notification_failure_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796381511434,
+      "tag": "0036_acc-001_personal_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796384868700,
+      "tag": "0037_acc-001_privacy_version",
+      "breakpoints": true
     }
   ]
 }

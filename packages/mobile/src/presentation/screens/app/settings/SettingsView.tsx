@@ -13,12 +13,15 @@ import { ErrorBanner } from '../../../glass/overlays/ErrorBanner.js';
 import { Skeleton } from '../../../glass/overlays/Skeleton.js';
 import { Button } from '../../../components/Button.js';
 import { Input } from '../../../components/Input.js';
+import { SecuritySection } from './SecuritySection.js';
 import { makeStyles } from '../../../theme/index.js';
 import type { ThemePreference } from '../../../theme/index.js';
 import { LOCALE_NAMES, SETTINGS_CURRENCIES, SETTINGS_LOCALES } from './settingsTypes.js';
 import type {
   OverBudgetThresholdsProps,
   OverBudgetThresholdsSaveError,
+  PersonalAccountRow,
+  PersonalAccountsProps,
   SettingsProfile,
   SettingsViewProps,
 } from './settingsTypes.js';
@@ -74,6 +77,8 @@ export function SettingsView(props: SettingsViewProps): React.JSX.Element {
       <AppearanceSection {...props} />
       {props.profile === null ? null : <PreferencesSection {...props} profile={props.profile} />}
       {props.thresholds === undefined ? null : <ThresholdsSection {...props.thresholds} />}
+      {props.accounts === undefined ? null : <AccountsSection {...props.accounts} />}
+      {props.security === undefined ? null : <SecuritySection {...props.security} />}
       {props.biometricAvailable ? <BiometricSection {...props} /> : null}
       {signOut}
     </ScrollView>
@@ -368,6 +373,78 @@ function ThresholdsSection(props: OverBudgetThresholdsProps): React.JSX.Element 
             </Text>
           )}
         </>
+      ) : null}
+    </GlassPanel>
+  );
+}
+
+function AccountsSection(props: PersonalAccountsProps): React.JSX.Element {
+  const intl = useIntl();
+  const styles = useStyles();
+
+  function renderAccount(account: PersonalAccountRow): React.JSX.Element {
+    const label = intl.formatMessage(
+      {
+        id: 'settings.accounts.personal',
+        defaultMessage: '{name} ({currency}) is personal',
+      },
+      { name: account.name, currency: account.currency },
+    );
+
+    return (
+      <View key={account.id} style={styles.switchRow}>
+        <View style={styles.switchText}>
+          <Text style={styles.email}>{label}</Text>
+        </View>
+        <Switch
+          label={label}
+          checked={account.isPersonal}
+          disabled={props.savingIds.includes(account.id)}
+          onChange={(isPersonal) => {
+            props.onChange(account.id, isPersonal);
+          }}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <GlassPanel material="frosted" depth={1} contentStyle={styles.section}>
+      <Text accessibilityRole="header" style={styles.heading}>
+        {intl.formatMessage({ id: 'settings.accounts.title', defaultMessage: 'Accounts' })}
+      </Text>
+      <Text style={styles.note}>
+        {intl.formatMessage({
+          id: 'settings.accounts.description',
+          defaultMessage:
+            'A personal account stays out of shared household totals, shared plans and household emails. Other household members never see its transactions or amounts. The change applies to all periods, past and future.',
+        })}
+      </Text>
+      {props.loadState === 'failed' ? (
+        <ErrorBanner
+          message={intl.formatMessage({
+            id: 'settings.accounts.loadError',
+            defaultMessage: 'Could not load your accounts.',
+          })}
+          onRetry={props.onRetry}
+        />
+      ) : null}
+      {props.loadState === 'ready' && props.accounts.length === 0 ? (
+        <Text style={styles.note}>
+          {intl.formatMessage({
+            id: 'settings.accounts.empty',
+            defaultMessage: 'You have no accounts yet.',
+          })}
+        </Text>
+      ) : null}
+      {props.accounts.map(renderAccount)}
+      {props.saveFailed ? (
+        <Text accessibilityRole="alert" style={styles.statusError}>
+          {intl.formatMessage({
+            id: 'settings.saveError',
+            defaultMessage: 'Could not save. Please try again.',
+          })}
+        </Text>
       ) : null}
     </GlassPanel>
   );

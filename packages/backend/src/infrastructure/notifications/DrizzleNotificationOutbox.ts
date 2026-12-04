@@ -14,6 +14,7 @@ import type {
 import type { Clock, IdGenerator } from '../../domain/shared/ports.js';
 import { DRIZZLE_DB } from '../database/database.module.js';
 import { CLOCK, ID_GENERATOR } from '../system/SystemModule.js';
+import { attemptPrivacyVersion, recordAttemptRows } from './AttemptRows.js';
 import { BullMQNotificationDispatchQueue } from './BullMQNotificationDispatchQueue.js';
 import * as schema from '../../../drizzle/schema.js';
 import { errorKind } from '../observability/log-fields.js';
@@ -105,7 +106,18 @@ export class DrizzleNotificationOutbox implements NotificationOutbox {
     return this.insert(tx, notification);
   }
 
-  private insert(db: OutboxWriter, notification: NewNotificationOutbox): Promise<InsertedRow[]> {
+  private async insert(
+    db: OutboxWriter,
+    notification: NewNotificationOutbox,
+  ): Promise<InsertedRow[]> {
+    const inserted = await this.insertRow(db, notification);
+    // Recorded at once, before the surrounding transaction commits: a lost lock discards these ids.
+    recordAttemptRows(inserted);
+
+    return inserted;
+  }
+
+  private insertRow(db: OutboxWriter, notification: NewNotificationOutbox): Promise<InsertedRow[]> {
     return db
       .insert(schema.notificationsOutbox)
       .values({
@@ -116,6 +128,7 @@ export class DrizzleNotificationOutbox implements NotificationOutbox {
         dedupeKey: notification.dedupeKey,
         payload: notification.payload,
         createdAt: this.clock.now(),
+        privacyVersion: attemptPrivacyVersion(),
       })
       .onConflictDoNothing()
       .returning({ id: schema.notificationsOutbox.id });

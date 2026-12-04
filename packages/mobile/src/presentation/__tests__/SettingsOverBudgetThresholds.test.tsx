@@ -1,4 +1,6 @@
 import React from 'react';
+import type { ComponentProps } from 'react';
+import { createMock } from '@golevelup/ts-jest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { IntlProvider } from 'react-intl';
 import { ThemeProvider } from '../theme/index.js';
@@ -50,20 +52,30 @@ jest.mock('../../infrastructure/index.js', () => ({
   },
 }));
 
+function settingsProps(): ComponentProps<typeof SettingsScreen> {
+  return createMock<ComponentProps<typeof SettingsScreen>>({
+    navigation: { addListener: () => () => undefined, navigate: jest.fn() },
+  });
+}
+
 async function mountScreen(): Promise<void> {
   await render(
     <ThemeProvider>
       <IntlProvider locale="en" defaultLocale="en">
-        <SettingsScreen />
+        <SettingsScreen {...settingsProps()} />
       </IntlProvider>
     </ThemeProvider>,
   );
 }
 
 function answerGet(thresholds: object): void {
-  mockGet.mockImplementation((url: string) =>
-    url === NOTIFICATIONS ? thresholds : Promise.resolve({ data: PROFILE }),
-  );
+  mockGet.mockImplementation((url: string) => {
+    if (url === NOTIFICATIONS) {
+      return thresholds;
+    }
+
+    return Promise.resolve({ data: url === '/accounts' ? [] : PROFILE });
+  });
 }
 
 beforeEach(() => {

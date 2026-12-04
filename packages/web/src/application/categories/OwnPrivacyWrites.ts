@@ -63,6 +63,20 @@ export class OwnPrivacyWrites {
     return queue.outcome;
   }
 
+  /**
+   * The categories with a change still waiting or in flight, each with the outcome it will
+   * settle with. A screen opened while a write is pending subscribes to these, so it ends on
+   * the level the server holds and shows the error of a refused write, though it sent none.
+   */
+  pending(): ReadonlyMap<string, Promise<OwnPrivacyOutcome>> {
+    const outcomes = new Map<string, Promise<OwnPrivacyOutcome>>();
+    for (const [categoryId, queue] of this.queues) {
+      outcomes.set(categoryId, queue.outcome);
+    }
+
+    return outcomes;
+  }
+
   private async run(categoryId: string, queue: CategoryQueue): Promise<OwnPrivacyOutcome> {
     try {
       await this.drain(categoryId, queue);

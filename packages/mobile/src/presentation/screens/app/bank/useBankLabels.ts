@@ -22,10 +22,23 @@ export interface BankLabels {
   addConnecting(): string;
   pick(name: string): string;
   dismiss(): string;
+  totpAction(): string;
   reconnect(): string;
   refresh(): string;
   refreshing(): string;
   refreshError(name: string): string;
+  introTitle(): string;
+  introAccounts(): string;
+  introTransactions(): string;
+  introHistory(): string;
+  introRedirect(): string;
+  introContinue(): string;
+  introContinueLabel(name: string): string;
+  introCancel(): string;
+  introCancelLabel(name: string): string;
+  bannerExpiring(name: string, days: number): string;
+  bannerAction(): string;
+  bannerActionLabel(name: string): string;
 }
 
 /** i18n strings of the bank connection screens (banks.* messages). */
@@ -129,6 +142,58 @@ export function useBankLabels(): BankLabels {
     dismiss() {
       return text('banks.outcome.dismiss', 'Dismiss');
     },
+    introTitle() {
+      return text('banks.add.intro.title', 'What we will read');
+    },
+    introAccounts() {
+      return text('banks.add.intro.accounts', 'Your accounts and balances');
+    },
+    introTransactions() {
+      return text('banks.add.intro.transactions', 'Your transactions, read only');
+    },
+    introHistory() {
+      return text('banks.add.intro.history', 'Up to the last 90 days of history');
+    },
+    introRedirect() {
+      return text(
+        'banks.add.intro.redirect',
+        'You will go to your bank to approve access, then come back here.',
+      );
+    },
+    introContinue() {
+      return text('banks.add.intro.continue', 'Continue to your bank');
+    },
+    introContinueLabel(name) {
+      return text('banks.add.intro.continueLabel', 'Continue to your bank: {name}', { name });
+    },
+    introCancel() {
+      return text('banks.add.intro.cancel', 'Cancel');
+    },
+    introCancelLabel(name) {
+      return text('banks.add.intro.cancelLabel', 'Cancel: {name}', { name });
+    },
+    bannerExpiring(name, days) {
+      return intl.formatMessage(
+        {
+          id: 'banks.banner.expiring',
+          defaultMessage:
+            'Bank access for {name} ends in {days, plural, one {# day} other {# days}}',
+        },
+        { name, days },
+      );
+    },
+    bannerAction() {
+      return text('banks.banner.action', 'Renew access');
+    },
+    bannerActionLabel(name) {
+      return text('banks.banner.actionLabel', 'Renew access: {name}', { name });
+    },
+    totpAction() {
+      return text(
+        'banks.outcome.requires_totp_enrollment.action',
+        'Set up two-factor authentication',
+      );
+    },
   };
 }
 
@@ -144,4 +209,5 @@ const OUTCOME_DEFAULTS: Readonly<Record<ConsentOutcome, string>> = {
   ok: '{name} connected.',
   error: 'The bank connection did not complete. Please try again.',
   cancelled: 'You closed the bank page before finishing. Nothing was connected.',
+  requires_totp_enrollment: 'Set up two-factor authentication to connect a bank',
 };

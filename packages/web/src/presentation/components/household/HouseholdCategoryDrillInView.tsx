@@ -7,6 +7,8 @@ import { AmountText } from '../../glass/atoms/AmountText.js';
 import { GlassPanel } from '../../glass/material/GlassPanel.js';
 import { ErrorBanner } from '../shared/ErrorBanner.js';
 import { SkeletonList } from '../shared/SkeletonList.js';
+import { UnconvertedNote } from '../shared/UnconvertedNote.js';
+import { householdUnconverted } from './householdUnconverted.js';
 import { HouseholdPrivacyTag } from './HouseholdPrivacyTag.js';
 import {
   CAPTION_STYLE,
@@ -76,6 +78,7 @@ export function HouseholdCategoryDrillInView({
           }}
         />
       </div>
+      <UnconvertedNote kind="actual" amounts={householdUnconverted(category)} />
       {category.privacyLevel !== 'total_only' && (
         // The dashboard has no per-transaction lines yet (no category transactions endpoint).
         <span style={CAPTION_STYLE}>

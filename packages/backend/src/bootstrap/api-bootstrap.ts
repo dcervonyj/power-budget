@@ -1,9 +1,6 @@
 import type { LoggerService } from '@nestjs/common';
 import type { AppConfig } from '../config/AppConfig.js';
-import {
-  setEmbeddedWorkerState,
-  type EmbeddedWorkerState,
-} from '../infrastructure/observability/worker-status.js';
+import type { EmbeddedWorkerStatus } from '../health/EmbeddedWorkerStatus.js';
 import { startEmbeddedWorker, type EmbeddedWorkerDeps } from './embedded-worker.js';
 
 export type ApiBootstrapConfig = Pick<AppConfig, 'port' | 'startWorker'>;
@@ -11,6 +8,8 @@ export type ApiBootstrapConfig = Pick<AppConfig, 'port' | 'startWorker'>;
 /** The part of the Nest app the start sequence needs: the only way the API opens its port. */
 export interface ListeningApp {
   listen(port: number, host: string): Promise<unknown>;
+  /** What the readiness check reads about the embedded worker. */
+  readonly workerStatus: EmbeddedWorkerStatus;
 }
 
 export interface ApiBootstrapDeps<
@@ -23,7 +22,6 @@ export interface ApiBootstrapDeps<
   readonly initObservability: (config: C) => L;
   readonly createApp: (config: C, logger: L) => Promise<ListeningApp>;
   readonly workerDeps: (logger: L) => EmbeddedWorkerDeps;
-  readonly report?: (state: EmbeddedWorkerState) => void;
 }
 
 /**
@@ -40,11 +38,10 @@ export async function bootstrapApi<C extends ApiBootstrapConfig, L extends Logge
   const logger = deps.initObservability(config);
   const app = await deps.createApp(config, logger);
   const workerDeps = deps.workerDeps(logger);
-  const report = deps.report ?? setEmbeddedWorkerState;
 
-  report(config.startWorker ? { status: 'starting' } : { status: 'disabled' });
+  app.workerStatus.set(config.startWorker ? 'starting' : 'disabled');
   await app.listen(config.port, '0.0.0.0');
   logger.log({ event: 'api_listening', port: config.port }, 'Bootstrap');
 
-  return startEmbeddedWorker(config, workerDeps);
+  return startEmbeddedWorker(config, app.workerStatus, workerDeps);
 }

@@ -7,6 +7,7 @@ const base = {
   householdId: HouseholdId.of('01890a5d-ac96-774b-bcce-b302099a8057'),
   ownerUserId: UserId.of('01890a5d-ac96-774b-bcce-b302099a8058'),
   currency: 'PLN' as const,
+  isPersonal: false,
   createdAt: new Date('2026-10-21T10:00:00.000Z'),
 };
 
@@ -26,6 +27,7 @@ describe('toAccountDto', () => {
       kind: 'bank',
       name: 'PKO',
       currency: 'PLN',
+      isPersonal: false,
       connectionId: '01890a5d-ac96-774b-bcce-b302099a8061',
       balance: { amountMinor: '9007199254740993', currency: 'PLN' },
       lastSyncedAt: '2026-10-20T08:00:00.000Z',
@@ -34,11 +36,12 @@ describe('toAccountDto', () => {
   });
 
   it('maps a manual account without connection, balance or sync time', () => {
-    expect(toAccountDto({ ...base, kind: 'manual', name: 'Cash' })).toEqual({
+    expect(toAccountDto({ ...base, isPersonal: true, kind: 'manual', name: 'Cash' })).toEqual({
       id: base.id,
       kind: 'manual',
       name: 'Cash',
       currency: 'PLN',
+      isPersonal: true,
       connectionId: null,
       balance: null,
       lastSyncedAt: null,

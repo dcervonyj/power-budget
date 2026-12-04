@@ -4,7 +4,7 @@ import { HealthService, type ReadinessProbes } from '../health.service.js';
 const UP: ReadinessProbes = {
   database: async () => 1,
   redis: async () => 'PONG',
-  worker: () => ({ status: 'running', probe: () => true }),
+  worker: () => ({ state: 'running', workersRunning: true }),
 };
 
 function never(): Promise<unknown> {
@@ -22,7 +22,7 @@ describe('HealthService.ready', () => {
   it('is ok without an embedded worker (a standalone worker serves the queues)', async () => {
     const readiness = await new HealthService({
       ...UP,
-      worker: () => ({ status: 'disabled' }),
+      worker: () => ({ state: 'disabled', workersRunning: true }),
     }).ready();
 
     expect(readiness.status).toBe('ok');
@@ -54,9 +54,9 @@ describe('HealthService.ready', () => {
   });
 
   it.each([
-    ['still starting', { status: 'starting' } as const],
-    ['failed to boot', { status: 'failed' } as const],
-    ['running with a stopped queue worker', { status: 'running', probe: () => false } as const],
+    ['still starting', { state: 'starting', workersRunning: true } as const],
+    ['failed to boot', { state: 'failed', workersRunning: true } as const],
+    ['running with a stopped queue worker', { state: 'running', workersRunning: false } as const],
   ])('is unavailable when only the embedded worker is %s', async (_label, state) => {
     const readiness = await new HealthService({ ...UP, worker: () => state }).ready();
 
@@ -75,7 +75,7 @@ describe('HealthService.ready', () => {
     const service = new HealthService({
       database: never,
       redis: never,
-      worker: () => ({ status: 'failed' }),
+      worker: () => ({ state: 'failed', workersRunning: true }),
     });
 
     expect(service.check().status).toBe('ok');

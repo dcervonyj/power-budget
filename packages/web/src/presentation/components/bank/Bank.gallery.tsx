@@ -93,7 +93,8 @@ function addProps(overrides: Partial<AddBankConnectionViewProps>): AddBankConnec
     bankSearch: '',
     selectedBank: GALLERY_BANKS[0] ?? null,
     submitting: false,
-    failed: false,
+    connectError: null,
+    onSetUpTotp: noop,
     onSearch: noop,
     onBank: noop,
     onBack: noop,
@@ -238,7 +239,7 @@ export function AddBankConnect(): React.JSX.Element {
 export function AddBankConnectFailed(): React.JSX.Element {
   return (
     <Stage>
-      <AddBankConnectionView {...addProps({ step: 'connect', failed: true })} />
+      <AddBankConnectionView {...addProps({ step: 'connect', connectError: 'failed' })} />
     </Stage>
   );
 }

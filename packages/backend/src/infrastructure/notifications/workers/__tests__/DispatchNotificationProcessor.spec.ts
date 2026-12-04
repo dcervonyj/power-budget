@@ -3,11 +3,18 @@ import { Logger } from '@nestjs/common';
 import { createMock } from '@golevelup/ts-vitest';
 import type { Job } from 'bullmq';
 import { NotificationEventId, UserId } from '@power-budget/core';
-import type { TemplateRenderer } from '../../../../domain/notifications/ports.js';
+import type {
+  NotificationClaim,
+  TemplateRenderer,
+} from '../../../../domain/notifications/ports.js';
 import {
   MAX_DISPATCH_ATTEMPTS,
   type NotificationKind,
 } from '../../../../domain/notifications/entities.js';
+import {
+  EMAIL_CODE_INVALID_RECIPIENT,
+  EmailSendError,
+} from '../../../../domain/notifications/email-failure.js';
 import { InMemoryNotificationRepository } from '../../../../test/doubles/InMemoryNotificationRepository.js';
 import { InMemoryEmailChannel } from '../../../../test/doubles/InMemoryEmailChannel.js';
 import type { DispatchNotificationJobPayload } from '../../BullMQNotificationDispatchQueue.js';
@@ -24,6 +31,15 @@ const BOB = UserId.of('01900000-0000-7000-8000-0000000000b1');
 class KindRenderer implements TemplateRenderer {
   async render(kind: string, locale: string, variables: Record<string, string>): Promise<string> {
     return `<p>${kind}.${locale}:${JSON.stringify(variables)}</p>`;
+  }
+}
+
+class DiscardingAfterClaimRepository extends InMemoryNotificationRepository {
+  override async claimForDispatch(id: NotificationEventId): Promise<NotificationClaim | null> {
+    const claim = await super.claimForDispatch(id);
+    this.outbox.splice(0, this.outbox.length);
+
+    return claim;
   }
 }
 
@@ -158,10 +174,11 @@ describe('DispatchNotificationProcessor', () => {
     await processor.process(jobFor(NotificationEventId.of('01900000-1c4c-74fa-805b-ac4cdc64c10e')));
 
     expect(email.calls).toEqual([]);
-    expect(
-      (await outbox.findById(NotificationEventId.of('01900000-1c4c-74fa-805b-ac4cdc64c10e')))
-        ?.failedAt,
-    ).toBeInstanceOf(Date);
+    const dropped = await outbox.findById(
+      NotificationEventId.of('01900000-1c4c-74fa-805b-ac4cdc64c10e'),
+    );
+    expect(dropped?.failedAt).toBeInstanceOf(Date);
+    expect(dropped?.failureReason).toBe('recipient_not_found');
   });
 
   it('rethrows a send error so BullMQ retries, and keeps the row pending', async () => {
@@ -177,6 +194,131 @@ describe('DispatchNotificationProcessor', () => {
     expect(row?.attempts).toBe(1);
     expect(row?.sentAt).toBeNull();
     expect(row?.failedAt).toBeNull();
+    expect(row?.failureReason).toBeNull();
+  });
+
+  describe('permanent and transient provider errors (OPS-002)', () => {
+    const ANN_ROW = NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db');
+    const BOB_ROW = NotificationEventId.of('01900000-5b16-7bff-801e-7f18bc3813b4');
+    const INVALID_TO = new EmailSendError(
+      'Resend error: Invalid `to` field. ann@example.com is not an address',
+      422,
+      EMAIL_CODE_INVALID_RECIPIENT,
+    );
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('fails a row on the first permanent error: one send, no retry, the reason stored', async () => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      email.rejectAddress('ann@example.com', INVALID_TO);
+
+      await expect(processor.process(jobFor(ANN_ROW))).resolves.toBeUndefined();
+      // A later job for the same row (the relay, a duplicate) finds it failed and does not send.
+      await processor.process(jobFor(ANN_ROW));
+
+      const row = await outbox.findById(ANN_ROW);
+      expect(email.calls).toHaveLength(1);
+      expect(row?.attempts).toBe(1);
+      expect(row?.failedAt).toBeInstanceOf(Date);
+      expect(row?.failureReason).toBe('invalid_recipient');
+      expect(row?.sentAt).toBeNull();
+    });
+
+    it.each([
+      [
+        new EmailSendError('Resend error: domain not verified', 403, 'validation_error'),
+        'provider_not_authorized',
+      ],
+      [
+        new EmailSendError('Resend error: Missing `subject` field', 422, 'missing_required_field'),
+        'provider_rejected',
+      ],
+    ] as const)('stores the allow-listed reason for %s', async (error, reason) => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      email.rejectAddress('ann@example.com', error);
+
+      await processor.process(jobFor(ANN_ROW));
+
+      expect((await outbox.findById(ANN_ROW))?.failureReason).toBe(reason);
+    });
+
+    it('scrubs the sign-in link of a permanently failed row', async () => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      email.rejectAddress('bob@example.com', INVALID_TO);
+
+      await processor.process(jobFor(BOB_ROW));
+
+      expect((await outbox.findById(BOB_ROW))?.payload).toEqual({});
+    });
+
+    it('logs the reason and the error type, never the provider message with the address', async () => {
+      const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      email.rejectAddress('ann@example.com', INVALID_TO);
+
+      await processor.process(jobFor(ANN_ROW));
+
+      expect(logged.mock.calls).toEqual([
+        [
+          {
+            event: 'notification_failed',
+            outboxId: ANN_ROW,
+            attempt: 1,
+            reason: 'invalid_recipient',
+            errType: 'Error',
+          },
+        ],
+      ]);
+    });
+
+    it('a permanently failing row does not stop the next row from sending', async () => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      email.rejectAddress('ann@example.com', INVALID_TO);
+
+      await processor.process(jobFor(ANN_ROW));
+      await processor.process(jobFor(BOB_ROW));
+
+      expect(email.sent.map((mail) => mail.to)).toEqual(['bob@example.com']);
+      expect((await outbox.findById(BOB_ROW))?.sentAt).toBeInstanceOf(Date);
+    });
+
+    it.each([
+      [
+        'a rate limit',
+        new EmailSendError('Resend error: Too many requests', 429, 'rate_limit_exceeded'),
+      ],
+      [
+        'a provider 500',
+        new EmailSendError('Resend error: Internal server error', 500, 'internal_server_error'),
+      ],
+      [
+        'no HTTP answer',
+        new EmailSendError('Resend error: Unable to fetch data', null, 'application_error'),
+      ],
+      ['an unknown error', new Error('socket hang up')],
+    ] as const)('keeps the retry for %s: rethrown, row still pending', async (_name, error) => {
+      email.rejectAddress('ann@example.com', error);
+
+      await expect(processor.process(jobFor(ANN_ROW))).rejects.toBe(error);
+
+      const row = await outbox.findById(ANN_ROW);
+      expect(row?.attempts).toBe(1);
+      expect(row?.failedAt).toBeNull();
+      expect(row?.failureReason).toBeNull();
+    });
+
+    it('a row that failed transiently is sent by a later attempt', async () => {
+      email.failNext(1);
+
+      await expect(processor.process(jobFor(ANN_ROW))).rejects.toThrow();
+      await processor.process(jobFor(ANN_ROW));
+
+      const row = await outbox.findById(ANN_ROW);
+      expect(row?.sentAt).toBeInstanceOf(Date);
+      expect(row?.failureReason).toBeNull();
+      expect(row?.attempts).toBe(2);
+    });
   });
 
   it('a retry after a lost acknowledgement reuses the idempotency key (one delivery)', async () => {
@@ -214,6 +356,7 @@ describe('DispatchNotificationProcessor', () => {
       NotificationEventId.of('01900000-5b16-7bff-801e-7f18bc3813b4'),
     );
     expect(row?.failedAt).toBeInstanceOf(Date);
+    expect(row?.failureReason).toBe('attempts_exhausted');
     expect(row?.attempts).toBe(MAX_DISPATCH_ATTEMPTS);
     expect(row?.payload).toEqual({});
     expect(email.sent).toEqual([]);
@@ -225,10 +368,28 @@ describe('DispatchNotificationProcessor', () => {
     await processor.process(jobFor(NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db')));
 
     expect(email.calls).toEqual([]);
-    expect(
-      (await outbox.findById(NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db')))
-        ?.failedAt,
-    ).toBeInstanceOf(Date);
+    const dropped = await outbox.findById(
+      NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db'),
+    );
+    expect(dropped?.failedAt).toBeInstanceOf(Date);
+    expect(dropped?.failureReason).toBe('email_bouncing');
+  });
+
+  it('does not send a row discarded after the claim', async () => {
+    const id = NotificationEventId.of('01900000-81f9-798c-8571-3fded10a77db');
+    const repo = new DiscardingAfterClaimRepository({ next: () => id });
+    repo.addUser(ANN, { email: 'ann@example.com', displayName: 'Ann', locale: 'pl' });
+    await repo.enqueue({
+      recipientUserId: ANN,
+      kind: 'over_budget',
+      dedupeKey: 'k-1',
+      payload: { name: 'Ann' },
+    });
+    const discarding = new DispatchNotificationProcessor(repo, email, new KindRenderer());
+
+    await discarding.process(jobFor(id));
+
+    expect(email.sent).toEqual([]);
   });
 
   describe('log lines carry codes, never free text', () => {
@@ -265,7 +426,7 @@ describe('DispatchNotificationProcessor', () => {
         event: 'notification_failed',
         outboxId: id,
         attempt: MAX_DISPATCH_ATTEMPTS,
-        reason: 'send_failed',
+        reason: 'attempts_exhausted',
         errType: 'Error',
       });
     });

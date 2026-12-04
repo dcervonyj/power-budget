@@ -22,6 +22,7 @@ describe('an account whose balance was never fetched (F14)', () => {
       id: makeBankAccount().id,
       name: 'Main',
       currency: 'PLN',
+      isPersonal: false,
       connectionId: makeBankAccount().connectionId,
       balance: null,
       lastSyncedAt: null,

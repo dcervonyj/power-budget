@@ -4,6 +4,7 @@ import { readApiError, type HttpClient } from '@power-budget/shared-app';
 import type {
   HouseholdDeletionScheduledDto,
   UpdateUserProfileDto,
+  TotpStatusDto,
   UserProfileDto,
   VerifyTotpDto,
 } from '@power-budget/shared-app/contract';
@@ -65,6 +66,11 @@ export class SettingsStore {
   /** When the API will delete the household (ISO timestamp); set once deletion is scheduled. */
   deletionScheduledFor: string | null = null;
 
+  /** Whether 2FA is on (`GET /auth/totp/status`); null until the status is known. */
+  totpEnabled: boolean | null = null;
+  totpStatusFailed: boolean = false;
+  private totpStatusRequest = 0;
+
   profileLoaded: boolean = false;
   /** The last profile request failed; screens that need the profile offer a retry. */
   profileLoadFailed: boolean = false;
@@ -122,6 +128,20 @@ export class SettingsStore {
       this.markProfileLoadFailed(session);
     } finally {
       this.markProfileLoaded(session);
+    }
+  }
+
+  /** Reads whether 2FA is on, for the Security section. */
+  async loadTotpStatus(): Promise<void> {
+    const session = this.session;
+    this.totpStatusRequest += 1;
+    const request = this.totpStatusRequest;
+    this.totpStatusFailed = false;
+    try {
+      const res = await this.http.get<TotpStatusDto>('/auth/totp/status');
+      this.applyTotpStatus(session, request, res.data);
+    } catch {
+      this.markTotpStatusFailed(session, request);
     }
   }
 
@@ -256,6 +276,24 @@ export class SettingsStore {
     this.deletionScheduledFor = null;
     this.profileLoaded = false;
     this.profileLoadFailed = false;
+    this.totpEnabled = null;
+    this.totpStatusFailed = false;
+  }
+
+  private applyTotpStatus(session: number, request: number, status: TotpStatusDto): void {
+    runInAction(() => {
+      if (session === this.session && request === this.totpStatusRequest) {
+        this.totpEnabled = status.enabled;
+      }
+    });
+  }
+
+  private markTotpStatusFailed(session: number, request: number): void {
+    runInAction(() => {
+      if (session === this.session && request === this.totpStatusRequest) {
+        this.totpStatusFailed = true;
+      }
+    });
   }
 
   private async patchProfile(body: UpdateUserProfileDto): Promise<void> {

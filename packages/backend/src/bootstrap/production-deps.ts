@@ -8,6 +8,7 @@ import { initSentry } from '../infrastructure/sentry/initSentry.js';
 import { SentryExceptionFilter } from '../infrastructure/sentry/SentryExceptionFilter.js';
 import { createRootLogger, PinoNestLogger } from '../infrastructure/observability/app-logger.js';
 import type { ApiBootstrapDeps } from './api-bootstrap.js';
+import { EmbeddedWorkerStatus } from '../health/EmbeddedWorkerStatus.js';
 import { embeddedWorkerDeps } from './embedded-worker.js';
 import { createHttpAdapter } from './http-logging.js';
 import { configureHttpSecurity } from './http-security.js';
@@ -41,7 +42,10 @@ export function productionApiDeps(): ApiBootstrapDeps<AppConfig, PinoNestLogger>
 
       // Response compression is deliberately NOT registered here (CLN-056 / PERF-16): Render's
       // edge already compresses application/json. See docs/mvp/adr/ADR-003-render-starter-always-on.md.
-      return app;
+      return {
+        listen: (port, host) => app.listen(port, host),
+        workerStatus: nestApp.get(EmbeddedWorkerStatus),
+      };
     },
     workerDeps: embeddedWorkerDeps,
   };

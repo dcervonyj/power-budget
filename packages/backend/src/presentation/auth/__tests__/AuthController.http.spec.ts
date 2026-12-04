@@ -12,6 +12,7 @@ import { LoginWithPasswordUseCase } from '../../../application/auth/use-cases/Lo
 import { RequestMagicLinkUseCase } from '../../../application/auth/use-cases/RequestMagicLinkUseCase.js';
 import { ConsumeMagicLinkUseCase } from '../../../application/auth/use-cases/ConsumeMagicLinkUseCase.js';
 import { EnableTotpUseCase } from '../../../application/auth/use-cases/EnableTotpUseCase.js';
+import { GetTotpStatusUseCase } from '../../../application/auth/use-cases/GetTotpStatusUseCase.js';
 import { VerifyTotpUseCase } from '../../../application/auth/use-cases/VerifyTotpUseCase.js';
 import { RefreshTokenUseCase } from '../../../application/auth/use-cases/RefreshTokenUseCase.js';
 import { LogoutUseCase } from '../../../application/auth/use-cases/LogoutUseCase.js';
@@ -30,6 +31,7 @@ async function startApp(clientId: string | null): Promise<HttpTestApp> {
     RequestMagicLinkUseCase,
     ConsumeMagicLinkUseCase,
     EnableTotpUseCase,
+    GetTotpStatusUseCase,
     VerifyTotpUseCase,
     RefreshTokenUseCase,
     LogoutUseCase,

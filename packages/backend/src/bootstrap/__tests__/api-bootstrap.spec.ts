@@ -2,14 +2,14 @@ import { describe, it, expect, vi } from 'vitest';
 import { createMock } from '@golevelup/ts-vitest';
 import type { INestApplicationContext, LoggerService } from '@nestjs/common';
 import { bootstrapApi } from '../api-bootstrap.js';
-import type { EmbeddedWorkerState } from '../../infrastructure/observability/worker-status.js';
+import { EmbeddedWorkerStatus } from '../../health/EmbeddedWorkerStatus.js';
 
 function makeRun(startWorker: boolean) {
   const events: string[] = [];
-  const reported: EmbeddedWorkerState[] = [];
+  const workerStatus = new EmbeddedWorkerStatus();
   const logger = createMock<LoggerService>();
   const listen = vi.fn(async () => {
-    events.push(`listen:${reported.at(-1)?.status}`);
+    events.push(`listen:${workerStatus.state}`);
   });
   const run = bootstrapApi({
     loadConfig: () => {
@@ -25,7 +25,7 @@ function makeRun(startWorker: boolean) {
     createApp: async () => {
       events.push('app');
 
-      return { listen };
+      return { listen, workerStatus };
     },
     workerDeps: () => ({
       boot: async () => {
@@ -34,13 +34,13 @@ function makeRun(startWorker: boolean) {
         return createMock<INestApplicationContext>();
       },
       log: vi.fn(),
+      logError: vi.fn(),
       workersRunning: () => true,
-      report: (state) => reported.push(state),
+      schedule: vi.fn(),
     }),
-    report: (state) => reported.push(state),
   });
 
-  return { run, events, reported, listen, logger };
+  return { run, events, workerStatus, listen, logger };
 }
 
 describe('bootstrapApi (the only boot path of main.ts)', () => {

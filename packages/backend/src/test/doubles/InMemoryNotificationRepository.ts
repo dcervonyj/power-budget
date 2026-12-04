@@ -8,6 +8,7 @@ import {
   type NewNotificationOutbox,
   type NotificationOutboxRow,
 } from '../../domain/notifications/entities.js';
+import type { NotificationFailureReason } from '../../domain/notifications/email-failure.js';
 import type {
   ClaimedRecipient,
   NotificationClaim,
@@ -30,6 +31,7 @@ interface StoredNotification {
   createdAt: Date;
   sentAt: Date | null;
   failedAt: Date | null;
+  failureReason: NotificationFailureReason | null;
   attempts: number;
 }
 
@@ -49,11 +51,13 @@ class InMemoryNotificationClaim implements NotificationClaim {
 
   async markSent(): Promise<void> {
     this.row.sentAt = new Date();
+    this.row.failureReason = null;
     this.scrubSecrets();
   }
 
-  async markFailed(): Promise<void> {
+  async markFailed(reason: NotificationFailureReason): Promise<void> {
     this.row.failedAt = new Date();
+    this.row.failureReason = reason;
     this.scrubSecrets();
   }
 
@@ -96,6 +100,7 @@ export class InMemoryNotificationRepository implements NotificationRepository, N
       createdAt: new Date(),
       sentAt: null,
       failedAt: null,
+      failureReason: null,
       attempts: 0,
     });
   }
@@ -139,6 +144,7 @@ export class InMemoryNotificationRepository implements NotificationRepository, N
       createdAt: new Date(),
       sentAt: null,
       failedAt: null,
+      failureReason: null,
       attempts: 0,
     });
   }
@@ -147,6 +153,26 @@ export class InMemoryNotificationRepository implements NotificationRepository, N
     const row = this._outbox.find((n) => n.id === id);
 
     return row === undefined ? null : { ...row, payload: { ...row.payload } };
+  }
+
+  async withHouseholdLock<T>(
+    _householdId: unknown,
+    work: (assertHeld: () => void) => Promise<T>,
+  ): Promise<T> {
+    return work(() => undefined);
+  }
+
+  async withHouseholdShare<T>(
+    _scope: unknown,
+    work: (assertHeld: () => Promise<void>) => Promise<T>,
+  ): Promise<T> {
+    return work(() => Promise.resolve());
+  }
+
+  async isStillQueued(_householdId: unknown, id: NotificationEventId): Promise<boolean> {
+    const row = this._outbox.find((n) => n.id === id);
+
+    return row !== undefined && this.isPending(row);
   }
 
   async findPendingBatch(limit: number): Promise<NotificationOutboxRow[]> {

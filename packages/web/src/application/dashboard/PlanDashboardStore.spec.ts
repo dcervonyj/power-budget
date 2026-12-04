@@ -87,6 +87,7 @@ describe('PlanDashboardStore', () => {
         description: 'Allegro',
         amount: { amountMinor: -12550n, currency: 'PLN' },
         occurredOn: '2026-10-12',
+        unconverted: false,
       },
     ]);
     expect(store.unplannedExpenses.nextCursor).toBe('cursor-2');

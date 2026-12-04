@@ -211,6 +211,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/auth/totp/status': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Whether TOTP 2FA is enabled for the current user */
+    get: operations['AuthController_totpStatusOf'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/auth/totp/enable': {
     parameters: {
       query?: never;
@@ -763,6 +780,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/accounts/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Mark one of the caller's own accounts personal, or share it again
+     * @description A personal account's transactions stay out of shared household totals, shared plan actuals and household emails; the owner still sees them in their own views (transactions list, personal plans). The rule is retroactive: totals are computed on read, so every period (past ones included) follows the current flag. Only the account owner can change it; a partner's account answers 404.
+     */
+    patch: operations['AccountsController_update'];
+    trace?: never;
+  };
   '/plans': {
     parameters: {
       query?: never;
@@ -1152,6 +1189,10 @@ export interface components {
        * @example 123456
        */
       totp?: string;
+    };
+    TotpStatusDto: {
+      /** @description True once a TOTP enrolment was confirmed with a code */
+      enabled: boolean;
     };
     TotpEnrollmentDto: {
       /** @description otpauth:// URI to render as a QR code */
@@ -1607,6 +1648,8 @@ export interface components {
        */
       currency:
         'PLN' | 'EUR' | 'USD' | 'GBP' | 'UAH' | 'RUB' | 'CHF' | 'CZK' | 'SEK' | 'NOK' | 'DKK';
+      /** @description Personal account: its transactions stay out of shared household totals, shared plan actuals and household emails */
+      isPersonal: boolean;
       /** @description Bank connection; null for manual */
       connectionId: string | null;
       /** @description Balance reported by the bank; null for a manual account (not tracked) */
@@ -1625,6 +1668,10 @@ export interface components {
        */
       currency:
         'PLN' | 'EUR' | 'USD' | 'GBP' | 'UAH' | 'RUB' | 'CHF' | 'CZK' | 'SEK' | 'NOK' | 'DKK';
+    };
+    UpdateAccountDto: {
+      /** @description true: keep this account out of shared totals, shared plan actuals and household emails; false: share it again. Applies to every period, past ones included. */
+      isPersonal: boolean;
     };
     DateRangeDto: {
       /** @example 2024-06-01 */
@@ -1881,15 +1928,20 @@ export interface components {
       /** @description Transaction description */
       description: string;
       /**
-       * @description Amount in the plan's base currency, minor units as a signed integer string
+       * @description Amount in the plan's base currency, or in the transaction's own currency when `unconverted`; minor units as a signed integer string
        * @example -4250
        */
       amountMinor: string;
       /**
-       * @description The plan's base currency (ISO 4217)
+       * @description The plan's base currency (ISO 4217), or the transaction's own currency when `unconverted`
        * @example PLN
        */
       currency: string;
+      /**
+       * @description True when there was no exchange rate on the booking date, so the amount is not converted
+       * @example false
+       */
+      unconverted: boolean;
       /**
        * @description Booking date (ISO 8601 date)
        * @example 2026-09-10
@@ -2440,6 +2492,33 @@ export interface operations {
       };
       /** @description Too many attempts */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  AuthController_totpStatusOf: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description TOTP status */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TotpStatusDto'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
         headers: {
           [name: string]: unknown;
         };
@@ -3977,6 +4056,51 @@ export interface operations {
         content?: never;
       };
       /** @description The caller has no household */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  AccountsController_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpdateAccountDto'];
+      };
+    };
+    responses: {
+      /** @description Account updated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AccountDto'];
+        };
+      };
+      /** @description Invalid id or body */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not one of the caller's accounts */
       404: {
         headers: {
           [name: string]: unknown;

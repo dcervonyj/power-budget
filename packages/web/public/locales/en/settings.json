@@ -3,5 +3,11 @@
   "settings.tabs.label": "Settings sections",
   "settings.appearance.title": "Appearance",
   "settings.appearance.description": "Choose Night, Day, or follow your device. The choice is kept on this device.",
-  "screen.auditLog.error": "Failed to load the audit log"
+  "screen.auditLog.error": "Failed to load the audit log",
+  "settings.tab.security": "Security",
+  "settings.security.title": "Two-factor authentication",
+  "settings.security.status.on": "Status: on",
+  "settings.security.status.off": "Status: off",
+  "settings.security.setUp": "Set up two-factor authentication",
+  "settings.security.loadFailed": "Could not load the two-factor authentication status."
 }

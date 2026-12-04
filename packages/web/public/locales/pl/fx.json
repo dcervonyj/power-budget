@@ -1,0 +1,7 @@
+{
+  "fx.unconverted.actual": "Nieprzeliczone: {amounts}. Brak kursu na datę transakcji, więc ta kwota nie wchodzi do podsumowań.",
+  "fx.unconverted.expenses": "Nieprzeliczone wydatki: {amounts}. Brak kursu na datę transakcji, więc ta kwota nie wchodzi do podsumowań.",
+  "fx.unconverted.income": "Nieprzeliczony przychód: {amounts}. Brak kursu na datę transakcji, więc ta kwota nie wchodzi do podsumowań.",
+  "fx.unconverted.planned": "Nieprzeliczona kwota planowana: {amounts}. Brak kursu, więc ta kwota nie wchodzi do planowanych podsumowań.",
+  "fx.unconverted.row": "Nieprzeliczone: brak kursu na tę datę, więc transakcja nie wchodzi do podsumowań."
+}

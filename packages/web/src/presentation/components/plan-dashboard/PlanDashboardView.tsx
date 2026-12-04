@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { ErrorBanner } from '../shared/ErrorBanner.js';
 import { EmptyState } from '../shared/EmptyState.js';
 import { SkeletonList } from '../shared/SkeletonList.js';
+import { UnconvertedNote } from '../shared/UnconvertedNote.js';
 import { AmountText } from '../../glass/atoms/AmountText.js';
 import { GlassPanel } from '../../glass/material/GlassPanel.js';
 import { formatAmount, formatIsoDate } from '../../i18n/formatAmount.js';
@@ -64,6 +65,7 @@ export const PlanDashboardView = observer(function PlanDashboardView({
     <div style={COLUMN_STYLE}>
       <ErrorState store={store} onRetry={onRetry} />
       <OverviewHeader dashboard={dashboard} overview={overview} />
+      <UnconvertedTotals dashboard={dashboard} />
       {isEmpty ? <EmptyPlan planId={dashboard.planId} /> : null}
       {isEmpty ? null : <OverviewHero dashboard={dashboard} overview={overview} />}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
@@ -166,6 +168,21 @@ function OverviewHeader({
         </span>
       </p>
     </header>
+  );
+}
+
+/** Income and spending with no exchange rate for their date: named, and left out of the totals. */
+function UnconvertedTotals({ dashboard }: { dashboard: PlanDashboard }): React.JSX.Element | null {
+  const { unconvertedIncome, unconvertedExpenses } = dashboard.totals;
+  if (unconvertedIncome.length === 0 && unconvertedExpenses.length === 0) {
+    return null;
+  }
+
+  return (
+    <div style={{ display: 'grid', gap: 4, padding: '0 6px' }}>
+      <UnconvertedNote kind="expenses" amounts={unconvertedExpenses} />
+      <UnconvertedNote kind="income" amounts={unconvertedIncome} />
+    </div>
   );
 }
 

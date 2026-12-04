@@ -45,6 +45,10 @@ export interface OverviewLabels {
   categoriesEmpty(): string;
   showAll(count: number): string;
   showFewer(): string;
+  unconvertedActual(amounts: readonly MinorUnitAmount[]): string;
+  unconvertedPlanned(amounts: readonly MinorUnitAmount[]): string;
+  unconvertedIncome(amounts: readonly MinorUnitAmount[]): string;
+  unconvertedExpenses(amounts: readonly MinorUnitAmount[]): string;
   unplannedTitle(): string;
   unplannedHint(): string;
   noActivePlan(): string;
@@ -77,6 +81,10 @@ export function useOverviewLabels(): OverviewLabels {
 
   function date(iso: string): string {
     return formatDayMonth(iso, locale, false);
+  }
+
+  function amountList(amounts: readonly MinorUnitAmount[]): string {
+    return intl.formatList(amounts.map(amount), { type: 'conjunction' });
   }
 
   return {
@@ -322,6 +330,46 @@ export function useOverviewLabels(): OverviewLabels {
         id: 'overview.categories.showFewer',
         defaultMessage: 'Show fewer',
       });
+    },
+    unconvertedActual(amounts) {
+      return intl.formatMessage(
+        {
+          id: 'fx.unconverted.actual',
+          defaultMessage:
+            'Not converted: {amounts}. There is no exchange rate for the transaction date, so this is left out of the totals.',
+        },
+        { amounts: amountList(amounts) },
+      );
+    },
+    unconvertedPlanned(amounts) {
+      return intl.formatMessage(
+        {
+          id: 'fx.unconverted.planned',
+          defaultMessage:
+            'Planned amount not converted: {amounts}. There is no exchange rate, so this is left out of the planned totals.',
+        },
+        { amounts: amountList(amounts) },
+      );
+    },
+    unconvertedIncome(amounts) {
+      return intl.formatMessage(
+        {
+          id: 'fx.unconverted.income',
+          defaultMessage:
+            'Income not converted: {amounts}. There is no exchange rate for the transaction date, so this is left out of the totals.',
+        },
+        { amounts: amountList(amounts) },
+      );
+    },
+    unconvertedExpenses(amounts) {
+      return intl.formatMessage(
+        {
+          id: 'fx.unconverted.expenses',
+          defaultMessage:
+            'Spending not converted: {amounts}. There is no exchange rate for the transaction date, so this is left out of the totals.',
+        },
+        { amounts: amountList(amounts) },
+      );
     },
     unplannedTitle() {
       return intl.formatMessage({ id: 'overview.unplanned.title', defaultMessage: 'Unplanned' });

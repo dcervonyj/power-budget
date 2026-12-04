@@ -1,8 +1,16 @@
 import React from 'react';
+import type { ComponentProps } from 'react';
+import { createMock } from '@golevelup/ts-jest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { ThemeProvider } from '../theme/index.js';
 import { LocaleProvider } from '../LocaleProvider.js';
 import { SettingsScreen } from '../screens/app/SettingsScreen.js';
+
+function settingsProps(): ComponentProps<typeof SettingsScreen> {
+  return createMock<ComponentProps<typeof SettingsScreen>>({
+    navigation: { addListener: () => () => undefined, navigate: jest.fn() },
+  });
+}
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -34,7 +42,8 @@ const PROFILE = {
 
 jest.mock('../../infrastructure/index.js', () => ({
   apiClient: {
-    get: (): Promise<unknown> => Promise.resolve({ data: PROFILE }),
+    get: (url: string): Promise<unknown> =>
+      Promise.resolve({ data: url === '/accounts' ? [] : PROFILE }),
     patch: (_url: string, body: object): Promise<unknown> =>
       Promise.resolve({ data: { ...PROFILE, ...body } }),
     signOut: (): Promise<void> => Promise.resolve(),
@@ -50,7 +59,7 @@ describe('Settings language switch', () => {
     await render(
       <ThemeProvider>
         <LocaleProvider deviceLanguage="en">
-          <SettingsScreen />
+          <SettingsScreen {...settingsProps()} />
         </LocaleProvider>
       </ThemeProvider>,
     );

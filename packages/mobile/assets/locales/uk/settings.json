@@ -26,5 +26,15 @@
   "settings.notifications.error.notInteger": "Лише цілі числа, наприклад 80, 100.",
   "settings.notifications.error.outOfRange": "Кожне значення має бути від 1 до 200.",
   "settings.notifications.error.duplicate": "Кожне значення можна вказати лише один раз.",
-  "settings.notifications.error.notOwner": "Змінити це може лише власник домогосподарства."
+  "settings.notifications.error.notOwner": "Змінити це може лише власник домогосподарства.",
+  "settings.accounts.title": "Рахунки",
+  "settings.accounts.description": "Особистий рахунок не враховується у спільних підсумках домогосподарства, спільних планах і листах домогосподарства. Інші учасники домогосподарства ніколи не бачать його транзакцій і сум. Зміна стосується всіх періодів, минулих і майбутніх.",
+  "settings.accounts.personal": "{name} ({currency}): особистий рахунок",
+  "settings.accounts.empty": "У вас ще немає рахунків.",
+  "settings.accounts.loadError": "Не вдалося завантажити ваші рахунки.",
+  "settings.security.title": "Двофакторна автентифікація",
+  "settings.security.status.on": "Статус: увімкнено",
+  "settings.security.status.off": "Статус: вимкнено",
+  "settings.security.setUp": "Налаштувати двофакторну автентифікацію",
+  "settings.security.loadFailed": "Не вдалося завантажити статус двофакторної автентифікації."
 }

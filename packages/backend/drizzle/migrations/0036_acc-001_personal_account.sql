@@ -1,0 +1,1 @@
+ALTER TABLE "bank_accounts" ADD COLUMN "is_personal" boolean DEFAULT false NOT NULL;

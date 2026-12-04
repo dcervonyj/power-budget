@@ -121,5 +121,12 @@ function ActionErrorText({ action }: { action: BankActionError }): React.JSX.Ele
           defaultMessage="Failed to connect. Please try again."
         />
       );
+    case 'requires_totp_enrollment':
+      return (
+        <FormattedMessage
+          id="bank.error.totpRequired"
+          defaultMessage="Set up two-factor authentication to connect a bank"
+        />
+      );
   }
 }

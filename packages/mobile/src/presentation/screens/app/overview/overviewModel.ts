@@ -61,6 +61,14 @@ export interface OutsideTiming {
 /** The lens, pace and forecast exist only for the current period (Q4). */
 export type OverviewTiming = CurrentTiming | OutsideTiming;
 
+/** Amounts with no exchange rate for their date, one per original currency; in no total. */
+export interface CategoryUnconverted {
+  /** Spending of the category left out of its actual. */
+  readonly actual: readonly MinorUnitAmount[];
+  /** Plan amounts of the category left out of its planned amount. */
+  readonly planned: readonly MinorUnitAmount[];
+}
+
 /** Everything the Overview shows for one plan, derived from `GET /plans/:id/dashboard`. */
 export interface OverviewModel {
   readonly planId: string;
@@ -79,6 +87,12 @@ export interface OverviewModel {
   readonly incomeReceived: MinorUnitAmount;
   readonly incomePlanned: MinorUnitAmount;
   readonly unplannedExpenses: MinorUnitAmount;
+  /** Income with no exchange rate on its booking date, per original currency (FX-001). */
+  readonly unconvertedIncome: readonly MinorUnitAmount[];
+  /** Spending with no exchange rate on its booking date, per original currency (FX-001). */
+  readonly unconvertedExpenses: readonly MinorUnitAmount[];
+  /** Per expense category id; only categories with something left out are in the map. */
+  readonly categoryUnconverted: ReadonlyMap<string, CategoryUnconverted>;
   /** Expense categories, over-plan first, then in the plan's order. */
   readonly categories: readonly CategoryRowData[];
   readonly timing: OverviewTiming;
@@ -125,6 +139,9 @@ export function toOverviewModel(
     ),
     incomePlanned: toMoney(dto.totalPlannedIncome),
     unplannedExpenses,
+    unconvertedIncome: dto.unconvertedIncome.map(toMoney),
+    unconvertedExpenses: dto.unconvertedExpenses.map(toMoney),
+    categoryUnconverted: toCategoryUnconverted(dto.expenseLines),
     categories: toCategories(dto.expenseLines, categoryNames, progress),
     timing: toTiming(progress, dto.asOf, planned, spent, left, leftFraction),
   };
@@ -186,6 +203,44 @@ function spentPercentOf(spent: MinorUnitAmount, planned: MinorUnitAmount): numbe
   const basisPoints = (spent.amountMinor * 10000n) / planned.amountMinor;
 
   return Math.round(Number(basisPoints) / 100);
+}
+
+function toCategoryUnconverted(
+  lines: readonly PlannedItemActualsDto[],
+): ReadonlyMap<string, CategoryUnconverted> {
+  const byCategory = new Map<string, { actual: MoneyDto[]; planned: MoneyDto[] }>();
+  for (const line of lines) {
+    const group = byCategory.get(line.categoryId) ?? { actual: [], planned: [] };
+    group.actual.push(...line.unconvertedActual);
+    if (line.unconvertedPlanned !== null) {
+      group.planned.push(line.unconvertedPlanned);
+    }
+    byCategory.set(line.categoryId, group);
+  }
+  const result = new Map<string, CategoryUnconverted>();
+  for (const [categoryId, group] of byCategory) {
+    if (group.actual.length > 0 || group.planned.length > 0) {
+      result.set(categoryId, {
+        actual: sumPerCurrency(group.actual),
+        planned: sumPerCurrency(group.planned),
+      });
+    }
+  }
+
+  return result;
+}
+
+/** One amount per currency, in the order the currencies first appear. */
+function sumPerCurrency(amounts: readonly MoneyDto[]): MinorUnitAmount[] {
+  const totals = new Map<string, bigint>();
+  for (const amount of amounts) {
+    totals.set(
+      amount.currency,
+      (totals.get(amount.currency) ?? 0n) + parseMinorUnits(amount.amountMinor),
+    );
+  }
+
+  return [...totals.entries()].map(([currency, amountMinor]) => money(amountMinor, currency));
 }
 
 interface CategorySums {

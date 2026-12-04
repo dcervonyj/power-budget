@@ -1,5 +1,5 @@
 import { makeAutoObservable, runInAction } from 'mobx';
-import type { HttpClient } from '@power-budget/shared-app';
+import { readApiError, type HttpClient } from '@power-budget/shared-app';
 import type {
   BankCatalogEntryDto,
   BankConnectionDto,
@@ -15,7 +15,10 @@ import {
 
 export type BankHttp = Pick<HttpClient, 'get' | 'post'>;
 
-export type BankActionError = 'reconnect' | 'refresh' | 'connect';
+/** `requires_totp_enrollment`: the API wants 2FA on before a bank connection (403 with that code). */
+export type BankActionError = 'reconnect' | 'refresh' | 'connect' | 'requires_totp_enrollment';
+
+const TOTP_ENROLLMENT_CODE = 'requires_totp_enrollment';
 
 export class BankConnectionStore {
   connections: BankConnection[] = [];
@@ -96,8 +99,10 @@ export class BankConnectionStore {
       });
 
       return res.data.consentUrl;
-    } catch {
-      this.setActionError('connect');
+    } catch (err) {
+      this.setActionError(
+        readApiError(err).code === TOTP_ENROLLMENT_CODE ? TOTP_ENROLLMENT_CODE : 'connect',
+      );
 
       return null;
     }

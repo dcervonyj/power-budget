@@ -14,6 +14,7 @@ import type {
   NotificationOutboxRow,
   WeeklyDigestSummary,
 } from './entities.js';
+import type { NotificationFailureReason } from './email-failure.js';
 
 /** The account a claimed row addresses, read in the claim transaction. */
 export interface ClaimedRecipient {
@@ -33,7 +34,7 @@ export interface NotificationClaim {
   /** The user behind `notification.recipientUserId`; null for an address-only row or a missing user. */
   readonly recipient: ClaimedRecipient | null;
   markSent(): Promise<void>;
-  markFailed(): Promise<void>;
+  markFailed(reason: NotificationFailureReason): Promise<void>;
 }
 
 /**
@@ -56,9 +57,36 @@ export interface NotificationOutbox {
   enqueueToAddress(notification: NewAddressNotification): Promise<void>;
 }
 
+/** What an evaluation holds the household row for: the plan whose rows a lost lock discards. */
+export interface ShareScope {
+  readonly householdId: HouseholdId;
+  readonly planId: PlanId;
+}
+
 export interface NotificationRepository {
   findById(id: NotificationEventId): Promise<NotificationOutboxRow | null>;
   findPendingBatch(limit: number): Promise<NotificationOutboxRow[]>;
+  /** See the per-household notification lock: the dispatcher, the over-budget check and the personal toggle take it. */
+  withHouseholdLock<T>(
+    householdId: HouseholdId,
+    work: (assertHeld: () => void) => Promise<T>,
+  ): Promise<T>;
+  /**
+   * Runs `work` while holding the household row FOR SHARE on a dedicated connection (no pooled
+   * connection is held): a personal toggle (FOR UPDATE) waits for it, and work that starts after
+   * the toggle committed reads the new flag. `assertHeld` rejects once that connection is lost
+   * (a toggle may then have committed): call it before every enqueue. On a loss the rows of the
+   * plan queued since the start are discarded and `work` runs again under a fresh lock.
+   */
+  withHouseholdShare<T>(
+    scope: ShareScope,
+    work: (assertHeld: () => Promise<void>) => Promise<T>,
+  ): Promise<T>;
+  /**
+   * Final pre-send check for a household over-budget row: still pending (a personal toggle deletes
+   * the queued rows). Reads under FOR SHARE on the household row, one short pooled transaction.
+   */
+  isStillQueued(householdId: HouseholdId, id: NotificationEventId): Promise<boolean>;
   /**
    * Claims a pending row (sent_at and failed_at unset) in one short transaction:
    * counts the attempt and reads the recipient, then commits. Returns null when
@@ -93,6 +121,10 @@ export interface EmailMessage {
   readonly from?: string;
 }
 
+/**
+ * Rejects with EmailSendError when the provider answered with an error, so the
+ * dispatcher can tell a permanent refusal from a transient one (classifyEmailFailure).
+ */
 export interface EmailChannel {
   send(message: EmailMessage): Promise<void>;
 }

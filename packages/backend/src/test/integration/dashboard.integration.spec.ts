@@ -6,8 +6,23 @@ import type { Job } from 'bullmq';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { uuidv7 } from 'uuidv7';
 import { registerVerified } from './test-helpers.js';
-import { startContainers, stopContainers, resetState, getDb, getPool } from './setup.js';
+import {
+  startContainers,
+  stopContainers,
+  resetState,
+  getDb,
+  getHouseholdLock,
+  getPool,
+} from './setup.js';
 import { createTestApp } from './app.js';
+import { HouseholdId, UserId } from '@power-budget/core';
+import { PlanActualsService } from '../../application/plans/PlanActualsService.js';
+import { DrizzlePlannedItemRepository } from '../../infrastructure/plans/DrizzlePlannedItemRepository.js';
+import { DrizzlePlanActivityReader } from '../../infrastructure/plans/DrizzlePlanActivityReader.js';
+import { DrizzleFxRateRepository } from '../../infrastructure/fx/DrizzleFxRateRepository.js';
+import { PlanFxRatesLoader } from '../../application/plans/plan-fx-rates.js';
+import { DrizzlePlanRepository } from '../../infrastructure/plans/DrizzlePlanRepository.js';
+import { PlanActualsWeeklyDigestSummaryReader } from '../../infrastructure/notifications/PlanActualsWeeklyDigestSummaryReader.js';
 import { InMemoryEmailChannel } from '../doubles/InMemoryEmailChannel.js';
 import { DrizzleNotificationRepository } from '../../infrastructure/notifications/DrizzleNotificationRepository.js';
 import { MjmlTemplateRenderer } from '../../infrastructure/notifications/MjmlTemplateRenderer.js';
@@ -78,6 +93,7 @@ interface CategoryBody {
     readonly description: string;
     readonly amountMinor: string;
     readonly currency: string;
+    readonly unconverted: boolean;
     readonly bookedAt: string;
   }[];
 }
@@ -362,8 +378,18 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
         transactionCount: 2,
         unconverted: [],
         transactions: expect.arrayContaining([
-          expect.objectContaining({ description: 'Market', amountMinor: '-20000' }),
-          expect.objectContaining({ description: 'Market refund', amountMinor: '5000' }),
+          expect.objectContaining({
+            description: 'Market',
+            amountMinor: '-20000',
+            currency: 'PLN',
+            unconverted: false,
+          }),
+          expect.objectContaining({
+            description: 'Market refund',
+            amountMinor: '5000',
+            currency: 'PLN',
+            unconverted: false,
+          }),
         ]),
       });
       expect(groceries?.transactions).toHaveLength(2);
@@ -379,6 +405,30 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
       expect(res.raw).not.toContain('Market');
       const groceries = res.body.categories.find((c) => c.categoryId === GROCERIES);
       expect(groceries).toMatchObject({ totalAmountMinor: '19200', transactionCount: 1 });
+    });
+
+    it('flags an own transaction without a rate as unconverted in its own currency, a converted one not', async () => {
+      const early = await insertTx(anna, annaAccount, '2026-09-05', -700n, 'EUR', 'Early coffee');
+      await insertMapping(early, groceriesItem, anna);
+
+      const res = await get<{ categories: CategoryBody[] }>(
+        anna,
+        `/households/${anna.householdId}/dashboard?planId=${planId}`,
+      );
+
+      expect(res.status).toBe(200);
+      const groceries = res.body.categories.find((c) => c.categoryId === GROCERIES);
+      expect(groceries?.transactions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            description: 'Early coffee',
+            amountMinor: '-700',
+            currency: 'EUR',
+            unconverted: true,
+          }),
+          expect.objectContaining({ description: 'Market', currency: 'PLN', unconverted: false }),
+        ]),
+      );
     });
 
     it('answers 200 and lists the amount with no rate apart from the category total', async () => {
@@ -494,6 +544,7 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
         description: 'Bob secret',
         amountMinor: '-4200',
         currency: 'PLN',
+        unconverted: false,
         bookedAt: '2026-09-10',
       });
       expect(full.raw).not.toContain(bobAccount);
@@ -603,6 +654,204 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
     });
   });
 
+  /**
+   * ACC-001: Bob marks his EUR account personal. Before the mark the shared plan counts his
+   * mapped groceries (42.00 PLN of the 192.00) and his unplanned taxi (86.00 PLN).
+   */
+  describe('personal accounts (ACC-001)', () => {
+    interface AccountBody {
+      readonly id: string;
+      readonly isPersonal: boolean;
+    }
+
+    async function setPersonal(
+      member: Member,
+      account: string,
+      isPersonal: unknown,
+    ): Promise<{ status: number; body: AccountBody }> {
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/accounts/${account}`,
+        headers: member.auth,
+        payload: { isPersonal },
+      });
+
+      return { status: res.statusCode, body: res.json<AccountBody>() };
+    }
+
+    async function bobAccountId(): Promise<string> {
+      const res = await get<AccountBody[]>(bob, '/accounts');
+      expect(res.body.map((a) => a.isPersonal)).toEqual([false]);
+
+      return res.body[0]!.id;
+    }
+
+    async function storedFlag(account: string): Promise<boolean> {
+      const { rows } = await getPool().query<{ is_personal: boolean }>(
+        'SELECT is_personal FROM bank_accounts WHERE id = $1',
+        [account],
+      );
+
+      return rows[0]!.is_personal;
+    }
+
+    it('AC1: the owner marks and unmarks the account; GET /accounts shows the flag', async () => {
+      const account = await bobAccountId();
+
+      const marked = await setPersonal(bob, account, true);
+      expect(marked.status).toBe(200);
+      expect(marked.body).toMatchObject({ id: account, isPersonal: true });
+      expect((await get<AccountBody[]>(bob, '/accounts')).body[0]!.isPersonal).toBe(true);
+
+      const unmarked = await setPersonal(bob, account, false);
+      expect(unmarked.body.isPersonal).toBe(false);
+      expect(await storedFlag(account)).toBe(false);
+    });
+
+    it('AC1: the partner cannot change it (404, nothing written); a non-boolean is rejected', async () => {
+      const account = await bobAccountId();
+
+      expect((await setPersonal(anna, account, true)).status).toBe(404);
+      expect(await storedFlag(account)).toBe(false);
+      expect((await setPersonal(bob, account, 'yes')).status).toBe(400);
+      expect(await storedFlag(account)).toBe(false);
+    });
+
+    it('AC2/AC3: the shared plan dashboard leaves the personal account out, for the partner and the owner', async () => {
+      const before = await get<DashboardBody>(anna, `/plans/${planId}/dashboard`);
+      expect(before.body.totalActualExpenses).toEqual({ amountMinor: '19200', currency: 'PLN' });
+      expect(before.body.unplannedExpenses).toEqual({ amountMinor: '8600', currency: 'PLN' });
+
+      await setPersonal(bob, await bobAccountId(), true);
+
+      for (const viewer of [anna, bob]) {
+        const res = await get<DashboardBody>(viewer, `/plans/${planId}/dashboard`);
+        expect(res.status).toBe(200);
+        expect(res.body.totalActualExpenses).toEqual({ amountMinor: '15000', currency: 'PLN' });
+        expect(res.body.unplannedExpenses).toEqual({ amountMinor: '0', currency: 'PLN' });
+        expect(
+          res.body.expenseLines.find((l) => l.plannedItemId === groceriesItem)?.actual,
+        ).toEqual({ amountMinor: '15000', currency: 'PLN' });
+      }
+    });
+
+    it('AC3: the household dashboard shows the partner no amount or count of the personal account', async () => {
+      await setPersonal(bob, await bobAccountId(), true);
+
+      const annaView = await get<{ categories: CategoryBody[] }>(
+        anna,
+        `/households/${anna.householdId}/dashboard?planId=${planId}`,
+      );
+      const bobView = await get<{ categories: CategoryBody[] }>(
+        bob,
+        `/households/${bob.householdId}/dashboard?planId=${planId}`,
+      );
+
+      expect(annaView.raw).not.toContain('Bob secret');
+      expect(annaView.body.categories.find((c) => c.categoryId === GROCERIES)).toMatchObject({
+        totalAmountMinor: '15000',
+        transactionCount: 2,
+      });
+      // Shared totals are the same for the owner: his personal row is not in them either.
+      expect(bobView.body.categories.find((c) => c.categoryId === GROCERIES)).toMatchObject({
+        totalAmountMinor: '15000',
+        transactionCount: 0,
+      });
+    });
+
+    it('AC2: the owner still sees the personal account in his own views', async () => {
+      const personal = await createPlan(bob, 'personal', 'PLN');
+      await setPersonal(bob, await bobAccountId(), true);
+
+      const own = await get<DashboardBody>(bob, `/plans/${personal}/dashboard`);
+      const ownList = await get<{ items: { description: string }[] }>(
+        bob,
+        `/plans/${personal}/dashboard/unplanned?direction=expense`,
+      );
+      const sharedList = await get<{ items: { description: string }[] }>(
+        bob,
+        `/plans/${planId}/dashboard/unplanned?direction=expense`,
+      );
+      const transactions = await get<{ items: { description: string }[] }>(bob, '/transactions');
+
+      // The taxi (20.00 EUR = 86.00 PLN) still counts in his personal plan.
+      expect(own.body.unplannedExpenses).toEqual({ amountMinor: '8600', currency: 'PLN' });
+      expect(ownList.body.items.map((i) => i.description)).toEqual(['Bob private taxi']);
+      expect(sharedList.body.items).toEqual([]);
+      expect(transactions.body.items.map((i) => i.description).sort()).toEqual([
+        'Bob private taxi',
+        'Bob secret',
+      ]);
+    });
+
+    it('AC2: the weekly digest numbers drop the personal account (positive control: they include it before)', async () => {
+      // Admin connection: the cron worker runs outside a request, so no tenant scope applies.
+      const db = getDb();
+      const reader = new PlanActualsWeeklyDigestSummaryReader(
+        new DrizzlePlanRepository(db),
+        new PlanActualsService(
+          new DrizzlePlannedItemRepository(db),
+          new DrizzlePlanActivityReader(db),
+          new PlanFxRatesLoader(new DrizzleFxRateRepository(db)),
+        ),
+      );
+      const digestFor = async (member: Member) =>
+        reader.startRun(new Date('2026-09-30T06:00:00Z')).read({
+          householdId: HouseholdId.of(member.householdId),
+          userId: UserId.of(member.userId),
+        });
+
+      // Control: Anna 150.00 PLN + Bob's 10.00 EUR groceries (42.00 PLN) = 192.00 PLN.
+      expect((await digestFor(anna))?.totalSpent).toEqual({ amountMinor: 19200n, currency: 'PLN' });
+
+      await setPersonal(bob, await bobAccountId(), true);
+
+      for (const member of [anna, bob]) {
+        expect((await digestFor(member))?.totalSpent).toEqual({
+          amountMinor: 15000n,
+          currency: 'PLN',
+        });
+      }
+    });
+
+    it('AC4: the flag is retroactive both ways: unmarking restores the totals, a past period follows too', async () => {
+      const account = await bobAccountId();
+      const august = await app.inject({
+        method: 'POST',
+        url: '/plans',
+        headers: anna.auth,
+        payload: {
+          name: 'August',
+          type: 'household',
+          periodKind: 'monthly',
+          periodStart: '2026-08-01',
+          baseCurrency: 'PLN',
+        },
+      });
+      const augustPlan = august.json<{ id: string }>().id;
+      await getPool().query(
+        `INSERT INTO fx_rates (id, base, quote, rate_on_date, rate, source)
+         VALUES ($1, 'EUR', 'PLN', '2026-08-10', '4.00', 'ecb')`,
+        [uuidv7()],
+      );
+      await insertTx(bob, account, '2026-08-10', -500n, 'EUR', 'Bob August');
+      async function unplannedOf(plan: string): Promise<string> {
+        const res = await get<DashboardBody>(anna, `/plans/${plan}/dashboard`);
+
+        return res.body.unplannedExpenses.amountMinor;
+      }
+      expect(await unplannedOf(augustPlan)).toBe('2000');
+
+      await setPersonal(bob, account, true);
+      expect(await unplannedOf(augustPlan)).toBe('0');
+      expect(await unplannedOf(planId)).toBe('0');
+
+      await setPersonal(bob, account, false);
+      expect(await unplannedOf(augustPlan)).toBe('2000');
+      expect(await unplannedOf(planId)).toBe('8600');
+    });
+  });
+
   async function get<T>(
     member: Member,
     url: string,
@@ -665,7 +914,7 @@ describe('Plan and household dashboards (real app, 2-member household)', () => {
   async function deliverInviteEmail(address: string): Promise<string> {
     const channel = new InMemoryEmailChannel();
     const dispatcher = new DispatchNotificationProcessor(
-      new DrizzleNotificationRepository(getDb()),
+      new DrizzleNotificationRepository(getDb(), getHouseholdLock()),
       channel,
       new MjmlTemplateRenderer(TEMPLATE_DIR),
     );

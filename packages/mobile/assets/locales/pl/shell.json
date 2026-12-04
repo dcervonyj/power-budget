@@ -15,5 +15,6 @@
   "shell.title.transaction": "Transakcja",
   "shell.title.planEditor": "Edytuj plan",
   "shell.title.planDashboard": "Plan",
-  "shell.title.addBank": "Dodaj bank"
+  "shell.title.addBank": "Dodaj bank",
+  "shell.title.totpEnrollment": "Uwierzytelnianie dwuskładnikowe"
 }

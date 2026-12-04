@@ -8,6 +8,7 @@ export const LOG_EVENTS: ReadonlySet<string> = new Set([
   'api_listening',
   'worker_started',
   'embedded_worker_started',
+  'embedded_worker_error',
   'readiness_check_failed',
   'unhandled_exception',
   'unhandled_error',
