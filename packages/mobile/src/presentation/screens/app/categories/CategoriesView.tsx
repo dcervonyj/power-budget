@@ -26,7 +26,8 @@ export interface CategoriesViewProps {
   readonly categories: readonly CategoryDto[];
   readonly loading: boolean;
   readonly loadFailed: boolean;
-  readonly actionError: CategoryActionError | null;
+  /** Every refusal not yet cleared by a new action, in the order they came. */
+  readonly actionErrors: readonly CategoryActionError[];
   readonly adding: boolean;
   readonly onRetry: () => void;
   readonly onUpdate: (category: CategoryDto, changes: UpdateCategoryDto) => void;
@@ -68,7 +69,7 @@ export function CategoriesView({
   categories,
   loading,
   loadFailed,
-  actionError,
+  actionErrors,
   adding,
   onRetry,
   onUpdate,
@@ -81,7 +82,7 @@ export function CategoriesView({
 
   return (
     <ScrollView contentContainerStyle={shared.page} keyboardShouldPersistTaps="handled">
-      {actionError !== null ? <ActionError error={actionError} /> : null}
+      {actionErrors.map(renderActionError)}
 
       {loading ? (
         <View style={shared.centered}>
@@ -374,6 +375,10 @@ function AddCategoryForm({
       </Button>
     </GlassPanel>
   );
+}
+
+function renderActionError(error: CategoryActionError, index: number): React.JSX.Element {
+  return <ActionError key={`${index}-${error}`} error={error} />;
 }
 
 function ActionError({ error }: { readonly error: CategoryActionError }): React.JSX.Element {

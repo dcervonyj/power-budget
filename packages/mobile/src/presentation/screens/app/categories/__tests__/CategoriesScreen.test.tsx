@@ -323,6 +323,56 @@ describe('CategoriesScreen rename, privacy, archive (AC2)', () => {
     await screen.findByText('Could not save the category. Please try again.');
   });
 
+  it('shows both errors when two queued privacy levels are refused differently (F6)', async () => {
+    await mountWithList([groceries]);
+    const refuseFirst = failLater(403, { statusCode: 403, message: 'Forbidden' });
+    failWith(500, { statusCode: 500, message: 'Internal server error' });
+
+    await openEditor('Groceries');
+    await fireEvent.press(screen.getByText('Totals only'));
+    await fireEvent.press(screen.getByText('Totals and counts'));
+    refuseFirst();
+
+    await screen.findByText('Built-in categories cannot be changed.');
+    await screen.findByText('Could not save the category. Please try again.');
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+  });
+
+  it('still shows the error of a refused rename when a later rename is saved (F5)', async () => {
+    await mountWithList([groceries]);
+    const refuseFirst = failLater(409, { statusCode: 409, message: 'Conflict' });
+    answerWith({ ...groceries, name: 'Food too' });
+
+    await openEditor('Groceries');
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Food');
+    await fireEvent.press(screen.getByText('Done'));
+    await openEditor('Food');
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Food too');
+    await fireEvent.press(screen.getByText('Done'));
+    refuseFirst();
+
+    await screen.findByText('Food too');
+    await screen.findByText('A category with this name already exists.');
+  });
+
+  it('shows both errors when two queued renames are refused differently (F6)', async () => {
+    await mountWithList([groceries]);
+    const refuseFirst = failLater(409, { statusCode: 409, message: 'Conflict' });
+    failWith(403, { statusCode: 403, message: 'Forbidden' });
+
+    await openEditor('Groceries');
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Food');
+    await fireEvent.press(screen.getByText('Done'));
+    await openEditor('Food');
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Food too');
+    await fireEvent.press(screen.getByText('Done'));
+    refuseFirst();
+
+    await screen.findByText('A category with this name already exists.');
+    await screen.findByText('Built-in categories cannot be changed.');
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+  });
+
   it('sends two overlapping renames in order and ends on the newer name even if the older answer is late', async () => {
     await mountWithList([groceries]);
     const releaseFirst = answerLater();

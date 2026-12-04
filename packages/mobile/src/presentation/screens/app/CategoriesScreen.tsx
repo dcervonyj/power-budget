@@ -28,6 +28,19 @@ function toActionError(err: unknown): CategoryActionError {
   }
 }
 
+const reportedFailures = new WeakSet<object>();
+
+/** Marks a failure reported and says whether it was before. Primitives cannot be tracked: always new. */
+function isReported(failure: unknown): boolean {
+  if (typeof failure !== 'object' || failure === null) {
+    return false;
+  }
+  const seen = reportedFailures.has(failure);
+  reportedFailures.add(failure);
+
+  return seen;
+}
+
 function withPrivacy(list: CategoryDto[], id: string, privacy: CategoryPrivacyDto): CategoryDto[] {
   return list.map((category) => (category.id === id ? { ...category, privacy } : category));
 }
@@ -51,7 +64,12 @@ export function CategoriesScreen(): React.JSX.Element {
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [adding, setAdding] = useState(false);
-  const [actionError, setActionError] = useState<CategoryActionError | null>(null);
+  const [actionErrors, setActionErrors] = useState<CategoryActionError[]>([]);
+  /** Adds one message per refusal; a refusal already reported (callers share a queue outcome) is skipped. */
+  const reportFailures = useCallback((failures: readonly unknown[]): void => {
+    const fresh = failures.filter((failure) => !isReported(failure));
+    setActionErrors((prev) => [...prev, ...fresh.map(toActionError)]);
+  }, []);
   const fetchCategories = useCallback(async (): Promise<void> => {
     setLoadState('loading');
     try {
@@ -76,17 +94,17 @@ export function CategoriesScreen(): React.JSX.Element {
    */
   const update = useCallback(
     async (category: CategoryDto, changes: UpdateCategoryDto): Promise<void> => {
-      setActionError(null);
+      setActionErrors([]);
       setCategories((prev) => applyChanges(prev, category.id, changes));
       const outcome = await categoryWrites.request(category, changes);
       if (outcome.settled) {
         setCategories((prev) => replaceKeepingPrivacy(prev, outcome.row));
       }
       if (outcome.failed) {
-        setActionError(toActionError(outcome.failure));
+        reportFailures([outcome.failure]);
       }
     },
-    [],
+    [reportFailures],
   );
 
   /**
@@ -96,20 +114,18 @@ export function CategoriesScreen(): React.JSX.Element {
    */
   const updatePrivacy = useCallback(
     async (category: CategoryDto, privacy: CategoryPrivacyDto): Promise<void> => {
-      setActionError(null);
+      setActionErrors([]);
       setCategories((prev) => withPrivacy(prev, category.id, privacy));
       const outcome = await ownPrivacyWrites.request(category, privacy);
       setCategories((prev) => withPrivacy(prev, category.id, outcome.level));
-      if (outcome.failed) {
-        setActionError(toActionError(outcome.failure));
-      }
+      reportFailures(outcome.failures);
     },
-    [],
+    [reportFailures],
   );
 
   async function add(name: string, kind: CategoryKindDto): Promise<boolean> {
     setAdding(true);
-    setActionError(null);
+    setActionErrors([]);
     try {
       const created = await categoriesApi.create({ name, kind });
       categoryWrites.confirm([created]);
@@ -117,7 +133,7 @@ export function CategoriesScreen(): React.JSX.Element {
 
       return true;
     } catch (err) {
-      setActionError(toActionError(err));
+      reportFailures([err]);
 
       return false;
     } finally {
@@ -142,7 +158,7 @@ export function CategoriesScreen(): React.JSX.Element {
       categories={categories}
       loading={loadState === 'loading'}
       loadFailed={loadState === 'error'}
-      actionError={actionError}
+      actionErrors={actionErrors}
       adding={adding}
       onRetry={retry}
       onUpdate={handleUpdate}
