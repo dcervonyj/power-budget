@@ -22,13 +22,27 @@ export class HouseholdDashboardTransactionDto {
 
   @ApiProperty({
     type: String,
-    description: "Amount in the plan's base currency, minor units as a signed integer string",
+    description:
+      "Amount in the plan's base currency, or in the transaction's own currency when `unconverted`; minor units as a signed integer string",
     example: '-4250',
   })
   amountMinor!: string;
 
-  @ApiProperty({ type: String, description: "The plan's base currency (ISO 4217)", example: 'PLN' })
+  @ApiProperty({
+    type: String,
+    description:
+      "The plan's base currency (ISO 4217), or the transaction's own currency when `unconverted`",
+    example: 'PLN',
+  })
   currency!: string;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'True when there was no exchange rate on the booking date, so the amount is not converted',
+    example: false,
+  })
+  unconverted!: boolean;
 
   @ApiProperty({ type: String, description: 'Booking date (ISO 8601 date)', example: '2026-09-10' })
   bookedAt!: string;
@@ -116,6 +130,7 @@ function toHouseholdDashboardTransactionDto(
     description: summary.description,
     amountMinor: minorUnitsToString(summary.amount.amountMinor),
     currency: summary.amount.currency,
+    unconverted: summary.unconverted,
     bookedAt: summary.bookedAt,
   };
 }
