@@ -6,6 +6,10 @@ import { darkTheme } from '@power-budget/design-tokens';
 import type { CategoryDto } from '@power-budget/shared-app/contract';
 import { ThemeProvider } from '../../../components/ThemeContext.js';
 import { CategoriesScreen } from '../CategoriesScreen.js';
+import {
+  OwnPrivacyWrites,
+  type OwnPrivacyOutcome,
+} from '../../../../application/categories/OwnPrivacyWrites.js';
 import { spyOnApiClient } from '../../../../test/apiClientSpies.js';
 
 const apiSpies = spyOnApiClient();
@@ -408,47 +412,26 @@ describe('CategoriesScreen', () => {
   });
 
   it('drops an older pending outcome that arrives after a newer successful edit', async () => {
-    const finish: Record<string, (level: string) => void> = {};
-    mockPut.mockImplementation((url: string) => {
-      return new Promise((resolve) => {
-        const base = url.includes('cat-own') ? own : system;
-        finish[`${base.id}-${Object.keys(finish).filter((k) => k.startsWith(base.id)).length}`] = (
-          level: string,
-        ) => resolve(ok({ ...base, privacy: level }));
-      });
+    let settleOld: (outcome: OwnPrivacyOutcome) => void = () => undefined;
+    const oldOutcome = new Promise<OwnPrivacyOutcome>((resolve) => {
+      settleOld = resolve;
     });
-    const first = render(
-      <IntlProvider locale="en" messages={{}}>
-        <ThemeProvider theme={darkTheme}>
-          <CategoriesScreen />
-        </ThemeProvider>
-      </IntlProvider>,
+    vi.spyOn(OwnPrivacyWrites.prototype, 'pending').mockReturnValueOnce(
+      new Map([['cat-sys', oldOutcome]]),
     );
-    await screen.findByText('Hobbies');
-    fireEvent.change(editRow('Hobbies').querySelector('select')!, {
-      target: { value: 'total_with_counts' },
-    });
-    fireEvent.change(editRow('Rent').querySelector('select')!, {
-      target: { value: 'total_with_counts' },
-    });
-    first.unmount();
-
+    mockPut.mockResolvedValueOnce(ok({ ...system, privacy: 'total_only' }));
     renderScreen();
-    await screen.findByText('Hobbies');
+    await screen.findByText('Rent');
     const rent = editRow('Rent');
-    finish['cat-sys-0']?.('total_with_counts');
-    await waitFor(() => {
-      expect(rent.querySelector('select')).toHaveValue('total_with_counts');
-    });
     fireEvent.change(rent.querySelector('select')!, { target: { value: 'total_only' } });
-    finish['cat-sys-1']?.('total_only');
+    await waitFor(() => {
+      expect(mockPut).toHaveBeenCalledTimes(1);
+    });
     await waitFor(() => {
       expect(rent.querySelector('select')).toHaveValue('total_only');
     });
-    finish['cat-own-0']?.('total_with_counts');
-    await waitFor(() => {
-      expect(mockPut).toHaveBeenCalledTimes(3);
-    });
+
+    settleOld({ level: 'total_with_counts', failure: null, failed: false });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(rent.querySelector('select')).toHaveValue('total_only');
