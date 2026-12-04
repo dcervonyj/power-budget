@@ -65,6 +65,50 @@ function answer(totpEnabled: boolean): (url: string) => Promise<unknown> {
   };
 }
 
+function deferredStatus(): {
+  promise: Promise<unknown>;
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
+} {
+  const handlers: { resolve: (value: unknown) => void; reject: (reason: unknown) => void } = {
+    resolve: ignore,
+    reject: ignore,
+  };
+  const promise = new Promise<unknown>((resolve, reject) => {
+    handlers.resolve = resolve;
+    handlers.reject = reject;
+  });
+
+  return {
+    promise,
+    resolve: (value) => {
+      handlers.resolve(value);
+    },
+    reject: (reason) => {
+      handlers.reject(reason);
+    },
+  };
+}
+
+function ignore(): void {
+  // Replaced by the promise executor, which runs synchronously.
+}
+
+/** The first status read is the slow `stale` one; every later read answers "on". */
+function slowFirstStatus(stale: Promise<unknown>): (url: string) => Promise<unknown> {
+  const state = { statusCalls: 0 };
+
+  return (url) => {
+    if (url === '/auth/totp/status') {
+      state.statusCalls += 1;
+
+      return state.statusCalls === 1 ? stale : answer(true)(url);
+    }
+
+    return answer(true)(url);
+  };
+}
+
 async function renderSettings(navigation: { addListener: jest.Mock; navigate: jest.Mock }) {
   return await render(
     <ThemeProvider>
@@ -110,6 +154,43 @@ describe('Settings Security (mobile)', () => {
     expect(screen.queryByText('Set up two-factor authentication')).toBeNull();
   });
 
+  it('keeps the newer status when an older slower request resolves after it', async () => {
+    const stale = deferredStatus();
+    mockGet.mockImplementation(slowFirstStatus(stale.promise));
+    const navigation = { addListener: jest.fn(() => () => undefined), navigate: jest.fn() };
+    await renderSettings(navigation);
+    const focus = navigation.addListener.mock.calls[0]?.[1];
+    await act(async () => {
+      focus?.();
+    });
+    expect(await screen.findByText('Status: on')).toBeTruthy();
+
+    await act(async () => {
+      stale.resolve({ status: 200, headers: {}, data: { enabled: false } });
+    });
+
+    expect(screen.getByText('Status: on')).toBeTruthy();
+  });
+
+  it('ignores a failure of an older request after a newer one succeeded', async () => {
+    const stale = deferredStatus();
+    mockGet.mockImplementation(slowFirstStatus(stale.promise));
+    const navigation = { addListener: jest.fn(() => () => undefined), navigate: jest.fn() };
+    await renderSettings(navigation);
+    const focus = navigation.addListener.mock.calls[0]?.[1];
+    await act(async () => {
+      focus?.();
+    });
+    expect(await screen.findByText('Status: on')).toBeTruthy();
+
+    await act(async () => {
+      stale.reject(new Error('offline'));
+    });
+
+    expect(screen.getByText('Status: on')).toBeTruthy();
+    expect(screen.queryByText('Could not load the two-factor authentication status.')).toBeNull();
+  });
+
   it('shows an error with a retry when the status cannot be loaded', async () => {
     mockGet.mockImplementation((url: string) =>
       url === '/auth/totp/status' ? Promise.reject(new Error('offline')) : answer(false)(url),
@@ -125,7 +206,7 @@ describe('Settings Security (mobile)', () => {
 
 describe('the enrolment in the logged-in stack returns the user', () => {
   async function finish(returnTo: 'Settings' | 'AddBankConnection') {
-    const navigation = { navigate: jest.fn(), goBack: jest.fn() };
+    const navigation = { popTo: jest.fn(), navigate: jest.fn(), goBack: jest.fn() };
     await render(
       <AppTotpEnrollmentScreen
         {...createMock<ComponentProps<typeof AppTotpEnrollmentScreen>>({
@@ -142,12 +223,14 @@ describe('the enrolment in the logged-in stack returns the user', () => {
   it('goes back to the Settings tab', async () => {
     const navigation = await finish('Settings');
 
-    expect(navigation.navigate).toHaveBeenCalledWith('Tabs', { screen: 'Settings' });
+    expect(navigation.popTo).toHaveBeenCalledWith('Tabs', { screen: 'Settings' });
+    expect(navigation.navigate).not.toHaveBeenCalled();
   });
 
   it('goes back to the bank connection screen', async () => {
     const navigation = await finish('AddBankConnection');
 
-    expect(navigation.navigate).toHaveBeenCalledWith('AddBankConnection');
+    expect(navigation.popTo).toHaveBeenCalledWith('AddBankConnection');
+    expect(navigation.navigate).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TotpStatusDto } from '@power-budget/shared-app/contract';
 import { apiClient } from '../../../../infrastructure/index.js';
 import type { SettingsSecurityProps } from './settingsTypes.js';
@@ -17,13 +17,22 @@ export function useTotpStatus(navigation: SecurityNavigation): SettingsSecurityP
   const [loadState, setLoadState] = useState<SettingsSecurityProps['loadState']>('loading');
   const [enabled, setEnabled] = useState(false);
 
+  const latestRequest = useRef(0);
+
   const load = useCallback(async (): Promise<void> => {
+    latestRequest.current += 1;
+    const request = latestRequest.current;
     try {
       const status = (await apiClient.get<TotpStatusDto>('/auth/totp/status')).data;
-      setEnabled(status.enabled);
-      setLoadState('ready');
+      if (request === latestRequest.current) {
+        setEnabled(status.enabled);
+        setLoadState('ready');
+      }
     } catch {
-      setLoadState('error');
+      // A superseded request must not turn a newer answer into an error.
+      if (request === latestRequest.current) {
+        setLoadState('error');
+      }
     }
   }, []);
 

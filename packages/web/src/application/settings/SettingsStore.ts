@@ -69,6 +69,7 @@ export class SettingsStore {
   /** Whether 2FA is on (`GET /auth/totp/status`); null until the status is known. */
   totpEnabled: boolean | null = null;
   totpStatusFailed: boolean = false;
+  private totpStatusRequest = 0;
 
   profileLoaded: boolean = false;
   /** The last profile request failed; screens that need the profile offer a retry. */
@@ -133,12 +134,14 @@ export class SettingsStore {
   /** Reads whether 2FA is on, for the Security section. */
   async loadTotpStatus(): Promise<void> {
     const session = this.session;
+    this.totpStatusRequest += 1;
+    const request = this.totpStatusRequest;
     this.totpStatusFailed = false;
     try {
       const res = await this.http.get<TotpStatusDto>('/auth/totp/status');
-      this.applyTotpStatus(session, res.data);
+      this.applyTotpStatus(session, request, res.data);
     } catch {
-      this.markTotpStatusFailed(session);
+      this.markTotpStatusFailed(session, request);
     }
   }
 
@@ -277,17 +280,17 @@ export class SettingsStore {
     this.totpStatusFailed = false;
   }
 
-  private applyTotpStatus(session: number, status: TotpStatusDto): void {
+  private applyTotpStatus(session: number, request: number, status: TotpStatusDto): void {
     runInAction(() => {
-      if (session === this.session) {
+      if (session === this.session && request === this.totpStatusRequest) {
         this.totpEnabled = status.enabled;
       }
     });
   }
 
-  private markTotpStatusFailed(session: number): void {
+  private markTotpStatusFailed(session: number, request: number): void {
     runInAction(() => {
-      if (session === this.session) {
+      if (session === this.session && request === this.totpStatusRequest) {
         this.totpStatusFailed = true;
       }
     });
