@@ -1,6 +1,6 @@
 import { NO_SELECTION } from '../../../../domain/display.js';
 import React from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Linking, ScrollView, Text, View } from 'react-native';
 import { useIntl } from 'react-intl';
 import type { IntlShape } from 'react-intl';
 import { Avatar } from '../../../glass/atoms/Avatar.js';
@@ -50,6 +50,9 @@ const useStyles = makeStyles((glass) => ({
 }));
 
 /** Settings: profile, appearance, language, base currency, biometric unlock and sign out. */
+/** Public web page of the privacy policy (the app has no in-app copy). */
+export const PRIVACY_POLICY_URL = 'https://app.power-budget.com/privacy';
+
 export function SettingsView(props: SettingsViewProps): React.JSX.Element {
   const styles = useStyles();
   const intl = useIntl();
@@ -80,6 +83,14 @@ export function SettingsView(props: SettingsViewProps): React.JSX.Element {
       {props.accounts === undefined ? null : <AccountsSection {...props.accounts} />}
       {props.security === undefined ? null : <SecuritySection {...props.security} />}
       {props.biometricAvailable ? <BiometricSection {...props} /> : null}
+      <Button
+        variant="secondary"
+        onPress={() => {
+          void Linking.openURL(PRIVACY_POLICY_URL);
+        }}
+      >
+        {intl.formatMessage({ id: 'settings.privacyPolicy', defaultMessage: 'Privacy policy' })}
+      </Button>
       {signOut}
     </ScrollView>
   );

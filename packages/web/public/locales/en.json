@@ -503,5 +503,7 @@
   "settings.accounts.description": "A personal account stays out of shared household totals, shared plans and household emails. Other household members never see its transactions or amounts. The change applies to all periods, past and future.",
   "settings.accounts.personal": "{name} ({currency}) is personal",
   "settings.accounts.empty": "You have no accounts yet.",
-  "settings.accounts.loadError": "Could not load your accounts."
+  "settings.accounts.loadError": "Could not load your accounts.",
+  "legal.privacy.link": "Privacy policy",
+  "legal.privacy.back": "Back to the app"
 }

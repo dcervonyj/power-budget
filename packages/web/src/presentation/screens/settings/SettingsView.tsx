@@ -1,6 +1,6 @@
 import React from 'react';
 import { defineMessages, FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { ROUTE_PATHS } from '../../../infrastructure/navigation/routePaths.js';
 import { Button } from '../../components/Button.js';
 import '../../glass/controls/controls.css';
@@ -39,6 +39,11 @@ const TABS: readonly SettingsTabLink[] = [
   { to: ROUTE_PATHS.settingsSecurity, label: TAB_MESSAGES.security },
   { to: ROUTE_PATHS.settingsData, label: TAB_MESSAGES.data },
 ];
+
+const FOOTER_LINK_STYLE: React.CSSProperties = {
+  color: 'var(--pb-glass-fg)',
+  fontSize: 'var(--pb-glass-type-small-web)',
+};
 
 const NAV_STYLE: React.CSSProperties = {
   display: 'flex',
@@ -105,6 +110,14 @@ export function SettingsView({
       </nav>
 
       {children}
+
+      <Link
+        to={ROUTE_PATHS.privacyPolicy}
+        data-testid="settings-privacy-link"
+        style={FOOTER_LINK_STYLE}
+      >
+        <FormattedMessage id="legal.privacy.link" defaultMessage="Privacy policy" />
+      </Link>
     </div>
   );
 }

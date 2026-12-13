@@ -114,3 +114,4 @@ psql $DATABASE_URL -c "SELECT COUNT(*) FROM totp_secrets WHERE encrypted_secret 
 
 - For production incidents: follow your organization's incident response playbook
 - Key management owner: platform / infrastructure team
+- A user who lost the authenticator device: [2FA manual reset](2fa-manual-reset.md)

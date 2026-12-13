@@ -36,5 +36,6 @@
   "settings.security.status.on": "Status: on",
   "settings.security.status.off": "Status: off",
   "settings.security.setUp": "Set up two-factor authentication",
-  "settings.security.loadFailed": "Could not load the two-factor authentication status."
+  "settings.security.loadFailed": "Could not load the two-factor authentication status.",
+  "settings.privacyPolicy": "Privacy policy"
 }
